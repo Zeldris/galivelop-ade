@@ -3,7 +3,7 @@ use freya::engine::prelude::{Paint, PaintStyle, PathBuilder, SkColor, SkRect};
 use freya::prelude::{Color, Fill, Shadow};
 // brand: allowed, the one place the brand draws by hand: the grid and the chamfer
 use freya::prelude::{FillRenderContext, RenderCallback, RenderTarget};
-use gvade_core::tokens::{CHAFLAN_PEQUENO, ESPACIO_1, OSCURO, RETICULA, Rgba, Sombra};
+use gvade_core::tokens::{CHAFLAN_PEQUENO, ESPACIO_4, OSCURO, RETICULA, Rgba, Sombra};
 
 /// Converts a brand colour into Freya's colour.
 pub fn color(c: Rgba) -> Color {
@@ -11,10 +11,6 @@ pub fn color(c: Rgba) -> Color {
 }
 
 /// Builds Freya's shadow from the `sombra` token, the only shadow of the brand.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the first floating panel (T4) is its first user")
-)]
 pub fn shadow(sombra: Sombra) -> Shadow {
     let (x, y, blur, spread) = (sombra.x, sombra.y, sombra.blur, sombra.spread);
     // brand: allowed, the one place a shadow is built, from the sombra token
@@ -78,7 +74,7 @@ pub fn chamfer(ground: Rgba, focused: bool) -> Fill {
                 let mut ring = paint(OSCURO.acento_texto);
                 ring.set_style(PaintStyle::Stroke);
                 // Half of the stroke falls outside the path and is clipped.
-                ring.set_stroke_width(ESPACIO_1);
+                ring.set_stroke_width(ESPACIO_4);
                 canvas.draw_path(&path, &ring);
             }
         },

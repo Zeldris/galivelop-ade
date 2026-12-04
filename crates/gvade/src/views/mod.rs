@@ -17,6 +17,17 @@ mod widgets;
 pub mod workspace;
 
 /// The name a pane shows until its contents are written.
+/// The branch or short sha of a workspace, or why it has none.
+fn head_or_status(status: &crate::model::Status) -> String {
+    use crate::model::Status;
+    match status {
+        Status::Ready(workspace) => crate::strings::head(&workspace.head),
+        Status::Loading => crate::strings::LOADING.into(),
+        Status::Missing => crate::strings::MISSING.into(),
+        Status::Unverified(_) => crate::strings::UNVERIFIED.into(),
+    }
+}
+
 fn placeholder(name: &str) -> impl IntoElement {
     rect().padding(ESPACIO_12).child(
         label()

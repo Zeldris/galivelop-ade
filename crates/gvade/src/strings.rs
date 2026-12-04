@@ -203,6 +203,26 @@ pub const REMOVE: &str = "Remove";
 pub const DISMISS: &str = "Dismiss";
 /// The mark of a repository that uses Galivelop-workflow (Q-88).
 pub const WORKFLOW: &str = "workflow";
+/// The name, for assistive technology, of the bar that marks the active workspace.
+pub const ACTIVE_WORKSPACE: &str = "Active workspace";
+/// The name, for assistive technology, of the sidebar's entry that reads [`OPEN`].
+pub const OPEN_ENTRY: &str = "Open a workspace";
+/// The item of a workspace's context menu.
+pub const CLOSE_WORKSPACE: &str = "Close workspace";
+/// The sign on the close button of a workspace.
+pub const CLOSE_SIGN: &str = "\u{d7}";
+/// The button of the workspace header that scans it again.
+pub const REFRESH: &str = "Refresh";
+/// A workspace still being scanned.
+pub const LOADING: &str = "loading";
+/// A workspace `git` could not check.
+pub const UNVERIFIED: &str = "not verified";
+
+/// The name of the button that closes the workspace `name`.
+pub fn close_workspace(name: &str) -> String {
+    format!("Close {name}")
+}
+
 /// The mark of a recent repository that is gone.
 pub const MISSING: &str = "missing";
 /// A recent list with nothing in it.

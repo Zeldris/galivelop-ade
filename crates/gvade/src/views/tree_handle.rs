@@ -9,6 +9,9 @@ use gvade_core::tokens::{
 
 use crate::{strings, theme};
 
+/// More layers than the file view is deep, and fewer than an overlay climbs.
+const ABOVE_THE_VIEW: i16 = 1024;
+
 #[derive(PartialEq)]
 pub struct TreeHandle {
     /// The width of the tree pane.
@@ -31,8 +34,9 @@ impl Component for TreeHandle {
             .width(Size::px(OBJETIVO_TACTIL))
             // Not `fill`: that is what its sibling leaves, nothing.
             .height(Size::percent(100.))
-            // Over the contents of the view, however deep: they would otherwise take the pointer.
-            .layer(Layer::Overlay)
+            // Over the contents of the view, however deep, which would otherwise take the pointer; under the tooltips
+            // and menus, which are overlays.
+            .layer(Layer::Relative(ABOVE_THE_VIEW))
             .cursor(CursorIcon::ColResize)
             .on_pointer_down(move |event: Event<PointerEventData>| {
                 if event.data().is_primary() {

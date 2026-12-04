@@ -261,6 +261,20 @@ fn the_whole_touch_target_of_the_handle_drags() {
 }
 
 #[test]
+fn the_handle_lies_over_the_file_view_only_not_among_the_overlays() {
+    let fixture = fixture();
+    let runner = workspace_window(&fixture, (1280., 800.), 1.);
+    let layer = runner.find(|_, element| {
+        (element.accessibility().builder.label() == Some(strings::RESIZE_TREE))
+            .then(|| element.layer())
+    });
+    assert!(
+        matches!(layer, Some(Layer::Relative(climb)) if climb > 100),
+        "{layer:?}"
+    );
+}
+
+#[test]
 fn a_touch_drags_the_handle() {
     let width = tree_after(2., |runner, x, y| {
         runner.press_touch((x, y));
