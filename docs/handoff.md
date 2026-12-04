@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
-| **Phase / task** | `0.0` — T2 done (stack ADR, workspace, check and CI): Q-50…Q-64, ADR 0006, Linux and Windows CI green on `baf6ef2`. Compaction budget for T2: 1 (used: 1) |
-| **Last stable point** | T1 and T2 closed on `t1-footprint-spike`, merged into `version/0.0.0` by [PR #2](https://github.com/Zeldris/galivelop-ade/pull/2) (the person confirmed the merge, 2026-12-04) |
+| **Branch** | `t3-tokens` (from `version/0.0.0` at `410aec1`) |
+| **Phase / task** | `0.0` — T2 done and merged into `version/0.0.0` ([PR #2](https://github.com/Zeldris/galivelop-ade/pull/2), `410aec1`); spike cleanup (Q-63) done. T3 not started |
+| **Last stable point** | `version/0.0.0` at `410aec1`: T1 and T2, Linux and Windows CI green. Spike worktrees and branches `spike/t1-freya`, `spike/t1-iced`, `spike/t1-tauri` removed (local and remote); `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16, the box kept |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Spike cleanup (Q-63): remove the worktrees and the branches `spike/t1-freya`, `spike/t1-iced`, `spike/t1-tauri` (local and remote, all merged into `spike/t1-footprint`); keep `spike/t1-footprint` until T16 and the box. Then T3 on a new branch from `version/0.0.0` |
+| **Next step** | T3 on this branch: tokens from `docs/marca.md` in a format-neutral JSON and the brand check (roadmap row T3); start with `gw-selector` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
