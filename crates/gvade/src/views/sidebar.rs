@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use freya::prelude::*;
 use gvade_core::tokens::{
@@ -16,6 +17,9 @@ use gvade_core::workspace::initials;
 use super::widgets::scroll;
 use crate::model::Model;
 use crate::{strings, theme};
+
+/// How long a finger stays on an entry for its release to open the context menu instead of switching.
+const LONG_PRESS: Duration = Duration::from_millis(500);
 
 #[derive(PartialEq)]
 pub struct Sidebar {
@@ -123,13 +127,19 @@ impl Component for Entry {
         let mut model = use_consume::<State<Model>>();
         let mut hovered = use_state(|| false);
         let mut menu = use_state(|| false);
+        // By touch: when the finger came down on the entry, and whether the last tap on it still holds it near.
+        let mut touched_at = use_state(|| None::<Instant>);
+        let mut tapped = use_state(|| false);
+        let mut menu_area = use_state(Area::default);
         let body_id = use_a11y();
         let body_focus = use_focus(body_id);
         let close_id = use_a11y();
         let close_focus = use_focus(close_id);
 
         let keyboard = body_focus() == Focus::Keyboard;
-        let near = *hovered.read() || keyboard || close_focus() == Focus::Keyboard;
+        // A finger leaves no hover behind: after a tap the close button stays until a press elsewhere.
+        let near =
+            *hovered.read() || *tapped.read() || keyboard || close_focus() == Focus::Keyboard;
         let open_menu = *menu.read();
         let folded = self.folded;
 
@@ -151,7 +161,23 @@ impl Component for Entry {
                 .height(Size::fill())
                 .overflow(Overflow::Clip)
                 .main_align(Alignment::Center)
-                .on_press(move |_| model.write().switch(&root))
+                .on_pointer_down(move |event: Event<PointerEventData>| {
+                    if matches!(*event.data(), PointerEventData::Touch(_)) {
+                        touched_at.set(Some(Instant::now()));
+                    }
+                })
+                // A finger that drags scrolls the list, which cancels the press: that is no long press either.
+                .on_press(move |event: Event<PressEventData>| {
+                    if matches!(*event.data(), PressEventData::Touch(_)) {
+                        let since = *touched_at.peek();
+                        if since.is_some_and(|since| since.elapsed() >= LONG_PRESS) {
+                            menu.set(true);
+                            return;
+                        }
+                        tapped.set(true);
+                    }
+                    model.write().switch(&root);
+                })
                 .on_key_down(move |event: Event<KeyboardEventData>| {
                     let shifted = event.modifiers.contains(Modifiers::SHIFT);
                     if event.key == Key::Named(NamedKey::ContextMenu)
@@ -215,10 +241,14 @@ impl Component for Entry {
             floating()
                 .position(Position::new_absolute().left(left).top(ESPACIO_4))
                 .padding(ESPACIO_1)
-                .on_global_pointer_up(move |_: Event<PointerEventData>| menu.set(false))
-                .on_pointer_press(|event: Event<PointerEventData>| {
-                    event.stop_propagation();
-                    event.prevent_default();
+                .on_sized(move |event: Event<SizedEventData>| menu_area.set(event.area))
+                // Closed by a release outside it. Nothing is prevented: that would take the release from the whole
+                // window, where a drag may be waiting for it.
+                .on_global_pointer_up(move |event: Event<PointerEventData>| {
+                    let at = event.global_location().to_f32();
+                    if !menu_area.peek().contains(at.cast_unit()) {
+                        menu.set(false);
+                    }
                 })
                 .on_global_key_down(move |event: Event<KeyboardEventData>| {
                     if matches!(event.key, Key::Named(NamedKey::Escape | NamedKey::Tab)) {
@@ -240,6 +270,11 @@ impl Component for Entry {
             .content(Content::Flex)
             .on_pointer_over(move |_| hovered.set_if_modified(true))
             .on_pointer_out(move |_| hovered.set_if_modified(false))
+            .on_global_pointer_down(move |_: Event<PointerEventData>| {
+                if !*hovered.peek() {
+                    tapped.set_if_modified(false);
+                }
+            })
             .on_pointer_press(move |event: Event<PointerEventData>| {
                 if event.data().button() == Some(MouseButton::Right) {
                     menu.set(true);

@@ -250,6 +250,26 @@ fn right_click(runner: &mut TestingRunner, at: (f64, f64)) {
     settle(runner);
 }
 
+/// Longer than a long press takes.
+const HELD: Duration = Duration::from_millis(700);
+
+fn tap(runner: &mut TestingRunner, at: (f64, f64)) {
+    runner.press_touch(at);
+    runner.release_touch(at);
+    settle(runner);
+}
+
+/// A finger that stays down for [`HELD`], moved to `to` on the way.
+fn hold(runner: &mut TestingRunner, from: (f64, f64), to: (f64, f64)) {
+    runner.press_touch(from);
+    if to != from {
+        runner.move_touch(to);
+    }
+    runner.poll(Duration::from_millis(5), HELD);
+    runner.release_touch(to);
+    settle(runner);
+}
+
 fn key(runner: &mut TestingRunner, key: NamedKey) {
     runner.press_key(Key::Named(key));
     settle(runner);
@@ -450,6 +470,84 @@ fn the_context_menu_closes_the_workspace_also_in_the_folded_strip() {
         assert_eq!(saved.open_workspaces(), std::slice::from_ref(&beta));
         assert!(saved.recent().iter().any(|entry| entry.path == alpha));
     }
+}
+
+#[test]
+fn a_tree_drag_released_over_an_open_menu_ends_there() {
+    let (place, ..) = two();
+    let mut runner = start(&place, NARROW, 1.);
+    let entry = one(&runner, "alpha").centre();
+    right_click(&mut runner, entry);
+    let item = one(&runner, strings::CLOSE_WORKSPACE);
+    let from = one(&runner, strings::RESIZE_TREE).centre();
+    let over = item.centre();
+    assert!(from.0 > f64::from(item.right), "{from:?} {item:?}");
+
+    runner.press_cursor(from);
+    runner.move_cursor(over);
+    runner.release_cursor(over);
+    settle(&mut runner);
+    let left = one(&runner, strings::RESIZE_TREE).left;
+    assert!(f64::from(left) < from.0 - 22., "the drag moved the tree");
+    // A release inside the menu leaves it open.
+    one(&runner, strings::CLOSE_WORKSPACE);
+
+    hover(&mut runner, (700., 500.));
+    assert_eq!(one(&runner, strings::RESIZE_TREE).left, left);
+}
+
+#[test]
+fn by_touch_a_long_press_opens_the_context_menu_of_the_folded_strip() {
+    for scale in [1., 2.] {
+        let (place, alpha, beta, _) = two();
+        let mut runner = start(&place, NARROW, scale);
+        // A short tap switches and opens no menu.
+        let first = one(&runner, "alpha").centre();
+        tap(&mut runner, first);
+        assert_eq!(place.saved().active_workspace(), Some(alpha.as_path()));
+        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+
+        // A finger that drags is scrolling the list: neither a menu nor a switch.
+        let second = one(&runner, "beta").centre();
+        hold(
+            &mut runner,
+            second,
+            (second.0, second.1 + 16. * f64::from(scale)),
+        );
+        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        assert_eq!(place.saved().active_workspace(), Some(alpha.as_path()));
+
+        // Held still, it opens the menu without switching, and the release leaves it open.
+        hold(&mut runner, second, second);
+        let item = one(&runner, strings::CLOSE_WORKSPACE);
+        assert_eq!(place.saved().active_workspace(), Some(alpha.as_path()));
+        assert_eq!(place.saved().open_workspaces().len(), 2);
+
+        tap(&mut runner, item.centre());
+        assert!(named(&runner, "beta").is_empty());
+        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        let saved = place.saved();
+        assert_eq!(saved.open_workspaces(), std::slice::from_ref(&alpha));
+        assert!(saved.recent().iter().any(|entry| entry.path == beta));
+    }
+}
+
+#[test]
+fn by_touch_the_wide_sidebar_switches_on_a_tap_and_closes_with_its_button() {
+    let (place, alpha, beta, _) = two();
+    let mut runner = start(&place, WIDE, 1.);
+    let entry = one(&runner, "alpha").centre();
+    tap(&mut runner, entry);
+    assert_eq!(place.saved().active_workspace(), Some(alpha.as_path()));
+    one(&runner, &strings::close_workspace("alpha"));
+    // A tap elsewhere puts the button away; the next one on the entry brings it back.
+    tap(&mut runner, (700., 500.));
+    assert!(named(&runner, &strings::close_workspace("alpha")).is_empty());
+    tap(&mut runner, entry);
+    let close = one(&runner, &strings::close_workspace("alpha"));
+    tap(&mut runner, close.centre());
+    assert!(named(&runner, "alpha").is_empty());
+    assert_eq!(place.saved().open_workspaces(), std::slice::from_ref(&beta));
 }
 
 #[test]
