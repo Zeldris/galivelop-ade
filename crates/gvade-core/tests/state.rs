@@ -360,3 +360,42 @@ fn the_default_location_is_in_the_config_folder() {
         .join("recent.json");
     assert_eq!(file.path(), expected);
 }
+
+#[test]
+fn the_next_and_previous_open_workspace_wrap_around() {
+    let mut state = AppState::default();
+    for root in ["/a", "/b", "/c"] {
+        state.open_workspace(root.into());
+    }
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        state.activate_next();
+        seen.push(state.active_workspace().expect("active").to_path_buf());
+    }
+    assert_eq!(seen, ["/a", "/b", "/c", "/a"].map(PathBuf::from));
+    seen.clear();
+    for _ in 0..3 {
+        state.activate_previous();
+        seen.push(state.active_workspace().expect("active").to_path_buf());
+    }
+    assert_eq!(seen, ["/c", "/b", "/a"].map(PathBuf::from));
+    assert_eq!(
+        state.open_workspaces(),
+        ["/a", "/b", "/c"].map(PathBuf::from)
+    );
+}
+
+#[test]
+fn cycling_with_one_workspace_or_none_active_changes_nothing() {
+    let mut empty = AppState::default();
+    empty.activate_next();
+    empty.activate_previous();
+    assert_eq!(empty, AppState::default());
+    assert_eq!(empty.active_workspace(), None);
+    let mut one = AppState::default();
+    one.open_workspace("/a".into());
+    let before = one.clone();
+    one.activate_next();
+    one.activate_previous();
+    assert_eq!(one, before);
+}

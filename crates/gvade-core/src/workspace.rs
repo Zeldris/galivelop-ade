@@ -86,12 +86,7 @@ impl Workspace {
         }
         let root = git.top_level(path)?;
         let head = git.head(&root)?;
-        // Only a repository at the root of a filesystem has no folder name.
-        let name = root
-            .file_name()
-            .unwrap_or(root.as_os_str())
-            .to_string_lossy()
-            .into_owned();
+        let name = folder_name(&root);
         let uses_workflow = root.join(".claude").join("gw.json").exists();
         Ok(Self {
             root,
@@ -99,5 +94,33 @@ impl Workspace {
             head,
             uses_workflow,
         })
+    }
+}
+
+/// The name of a workspace at `root`: its folder's.
+pub(crate) fn folder_name(root: &Path) -> String {
+    // Only a repository at the root of a filesystem has no folder name.
+    root.file_name()
+        .unwrap_or(root.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The initials of a workspace name, for the folded sidebar: the first character of its first two words, in upper
+/// case. Words are separated by spaces, `-`, `_` or `.`; a name made only of separators gives its first one.
+pub fn initials(name: &str) -> String {
+    let words = name
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '.'))
+        .filter(|word| !word.is_empty());
+    let found: String = words
+        .take(2)
+        .filter_map(|word| word.chars().next())
+        // One character each, also for those whose upper case is longer (`ß`).
+        .filter_map(|first| first.to_uppercase().next())
+        .collect();
+    if found.is_empty() {
+        name.trim().chars().take(1).collect()
+    } else {
+        found
     }
 }

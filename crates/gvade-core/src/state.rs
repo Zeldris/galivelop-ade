@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::git::{Git, GitError};
 use crate::repos::is_top_level;
-use crate::workspace::Workspace;
+use crate::workspace::{OpenError, Workspace, folder_name};
 
 /// The schema written in the file; any other is not read.
 pub const SCHEMA: &str = "gvade.recent/1";
@@ -115,6 +115,42 @@ impl AppState {
         }
     }
 
+    /// Makes the open workspace after the active one active, the first after the last (Ctrl+Tab).
+    pub fn activate_next(&mut self) {
+        self.cycle(1);
+    }
+
+    /// Makes the open workspace before the active one active, the last before the first (Ctrl+Shift+Tab).
+    pub fn activate_previous(&mut self) {
+        self.cycle(self.open_workspaces.len().saturating_sub(1));
+    }
+
+    /// Moves the active one `steps` places forward, wrapping around; with none open there is nothing to activate.
+    fn cycle(&mut self, steps: usize) {
+        let open = &self.open_workspaces;
+        let Some(index) = open
+            .iter()
+            .position(|root| Some(root) == self.active_workspace.as_ref())
+        else {
+            return;
+        };
+        self.active_workspace = Some(open[(index + steps) % open.len()].clone());
+    }
+
+    /// Opens again, in order, the workspaces open at the last close; the active one stays
+    /// [`AppState::active_workspace`]. One that cannot be opened is still returned, and nothing leaves the state. It
+    /// runs git per workspace: the interface calls it on a thread of its own, over a copy of the state.
+    pub fn restore(&self, git: &dyn Git) -> Vec<Restored> {
+        self.open_workspaces
+            .iter()
+            .map(|root| Restored {
+                root: root.clone(),
+                name: folder_name(root),
+                workspace: reopen(git, root),
+            })
+            .collect()
+    }
+
     /// Closes a workspace; it stays in the recent list. Closing the active one activates the next, or else the
     /// previous.
     pub fn close_workspace(&mut self, root: &Path) {
@@ -181,6 +217,43 @@ pub fn presence_of(git: &dyn Git, path: &Path) -> Presence {
         Ok(true) => Presence::Present,
         Ok(false) | Err(GitError::NotAWorkTree { .. } | GitError::Bare { .. }) => Presence::Missing,
         Err(error) => unverified(error.to_string()),
+    }
+}
+
+/// A workspace open at the last close, as found at start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restored {
+    /// Its root as the state holds it.
+    pub root: PathBuf,
+    /// The name of the root folder, also when it could not be opened.
+    pub name: String,
+    /// The workspace, or why there is none.
+    pub workspace: Result<Workspace, Unopened>,
+}
+
+/// Why a workspace was not opened again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unopened {
+    /// As [`Presence::Missing`] (Q-97).
+    Missing,
+    /// As [`Presence::Unverified`], or git failed while opening it.
+    Unverified { reason: String },
+}
+
+/// Opens the workspace at `root` only once it is known to be there: [`Workspace::open`] alone, on a folder that lost
+/// its `.git`, opens a parent repository.
+fn reopen(git: &dyn Git, root: &Path) -> Result<Workspace, Unopened> {
+    match presence_of(git, root) {
+        Presence::Present => Workspace::open(git, root).map_err(|error| match error {
+            OpenError::PathNotFound { .. }
+            | OpenError::NotARepository { .. }
+            | OpenError::BareRepository { .. } => Unopened::Missing,
+            OpenError::Git(error) => Unopened::Unverified {
+                reason: error.to_string(),
+            },
+        }),
+        Presence::Missing => Err(Unopened::Missing),
+        Presence::Unverified { reason } => Err(Unopened::Unverified { reason }),
     }
 }
 

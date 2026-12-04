@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use gvade_core::git::{GitCli, GitError, Head};
-use gvade_core::workspace::{OpenError, Workspace};
+use gvade_core::workspace::{OpenError, Workspace, initials};
 
 fn open(path: &std::path::Path) -> Result<Workspace, OpenError> {
     Workspace::open(&GitCli::default(), path)
@@ -127,4 +127,27 @@ fn a_missing_git_binary_is_reported_as_such() {
         "{error:?}"
     );
     assert!(error.to_string().contains("git was not found"), "{error}");
+}
+
+#[test]
+fn initials_are_the_first_letters_of_the_first_two_words() {
+    for (name, expected) in [
+        ("galivelop-ade", "GA"),
+        ("claude_repo", "CR"),
+        ("site.example.com", "SE"),
+        ("mi proyecto nuevo", "MP"),
+        ("  --a__b ", "AB"),
+        (".config", "C"),
+        ("galivelop", "G"),
+        ("x", "X"),
+        ("ñandú-óscar", "ÑÓ"),
+        ("日本 語", "日語"),
+        ("ß-ok", "SO"),
+        ("2048-game", "2G"),
+        ("---", "-"),
+        ("", ""),
+        ("  ", ""),
+    ] {
+        assert_eq!(initials(name), expected, "{name:?}");
+    }
 }

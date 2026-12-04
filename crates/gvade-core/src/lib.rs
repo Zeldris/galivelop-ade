@@ -19,8 +19,14 @@ pub mod state;
 #[rustfmt::skip]
 pub mod tokens;
 
+/// How long ago a commit was, as a unit and a count.
+pub mod time;
+
 /// The file tree of a workspace and its keyboard moves.
 pub mod tree;
+
+/// The sections of the welcome screen and its filter.
+pub mod welcome;
 
 /// Opening a working tree as a workspace.
 pub mod workspace;
