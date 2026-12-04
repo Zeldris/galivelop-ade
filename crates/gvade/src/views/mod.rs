@@ -6,6 +6,7 @@ use gvade_core::tokens::{ESPACIO_12, LETRA_80, OSCURO};
 
 use crate::theme;
 
+pub mod dialog;
 pub mod file_view;
 pub mod header;
 pub mod sidebar;

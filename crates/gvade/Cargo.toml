@@ -14,8 +14,9 @@ path = "src/main.rs"
 
 [dependencies]
 blocking = "1"
-freya = { version = "=0.5.4" }
+freya = { version = "=0.5.4", features = ["engine"] }
 gvade-core = { path = "../gvade-core" }
+rfd = "0.17"
 
 [dev-dependencies]
 freya-testing = { version = "=0.5.4" }
