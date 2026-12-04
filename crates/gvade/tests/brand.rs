@@ -26,6 +26,7 @@ const COLOUR_CONSTRUCTORS: &[&str] = &[
     "from_hsv(",
     "from_hex(",
     "Color::new(",
+    "Color::from(",
 ];
 const GRADIENTS: &[&str] = &[
     "LinearGradient",
@@ -109,16 +110,54 @@ fn has_number_literal(args: &str) -> bool {
     })
 }
 
-/// `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, not followed by another identifier character.
+/// `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` (also as an integer literal, `0xrrggbb` or `0xrrggbbaa`), not followed
+/// by another identifier character.
 fn has_hex_colour(line: &str) -> bool {
-    line.match_indices('#').any(|(at, _)| {
+    let css = line.match_indices('#').any(|(at, _)| {
         let digits = line[at + 1..]
             .chars()
             .take_while(char::is_ascii_hexdigit)
             .count();
         let next = line[at + 1 + digits..].chars().next();
         matches!(digits, 3 | 4 | 6 | 8) && !next.is_some_and(is_ident)
-    })
+    });
+    let integer = line.match_indices("0x").any(|(at, _)| {
+        let glued = line[..at].chars().next_back().is_some_and(is_ident);
+        let digits = line[at + 2..]
+            .chars()
+            .take_while(char::is_ascii_hexdigit)
+            .count();
+        let next = line[at + 2 + digits..].chars().next();
+        !glued && matches!(digits, 6 | 8) && !next.is_some_and(is_ident)
+    });
+    css || integer
+}
+
+/// A number literal with an optional suffix: `255`, `0x1f`, `0.5`, `255u8`, `1.`, `1_000`.
+fn is_number_literal(item: &str) -> bool {
+    item.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && item.chars().all(|c| is_ident(c) || c == '.')
+}
+
+/// Whether the parenthesis at `open` starts a tuple (not glued to a name: that is a call) of 3 or 4 number literals.
+fn is_literal_tuple(text: &str, open: usize) -> bool {
+    if text[..open].chars().next_back().is_some_and(is_ident) {
+        return false;
+    }
+    let args = paren_args(text, open);
+    if args.contains(['(', '[', '{']) {
+        return false;
+    }
+    let mut items: Vec<&str> = args.split(',').map(str::trim).collect();
+    if items.last() == Some(&"") {
+        items.pop();
+    }
+    matches!(items.len(), 3 | 4) && items.iter().all(|i| is_number_literal(i))
+}
+
+/// A shadow or blur argument is from the token only when it names `sombra` and holds no number literal.
+fn from_sombra(text: &str) -> bool {
+    text.contains("sombra") && !has_number_literal(text)
 }
 
 /// Whether `text[at..]` sits inside a string literal of its line (an unescaped quote opened before it).
@@ -165,6 +204,11 @@ fn scan(source: &str) -> Vec<Violation> {
             add(starts[i], HEX_COLOUR);
         }
     }
+    for at in find_all(source, "(", false) {
+        if is_literal_tuple(source, at) {
+            add(at, COLOUR_LITERAL);
+        }
+    }
     for needle in COLOUR_CONSTRUCTORS {
         for at in find_all(source, needle, false) {
             let open = at + needle.len() - 1;
@@ -194,7 +238,7 @@ fn scan(source: &str) -> Vec<Violation> {
         }
     }
     for at in find_all(source, ".blur(", false) {
-        if !paren_args(source, at + 5).contains("sombra") {
+        if !from_sombra(paren_args(source, at + 5)) {
             add(at, BLUR);
         }
     }
@@ -212,13 +256,13 @@ fn scan(source: &str) -> Vec<Violation> {
         }
     }
     for at in find_all(source, ".shadow(", false) {
-        if !paren_args(source, at + 7).contains("sombra") {
+        if !from_sombra(paren_args(source, at + 7)) {
             add(at, SHADOW);
         }
     }
     for needle in ["Shadow::", "text_shadow("] {
         for at in find_all(source, needle, true) {
-            if !statement(source, at).contains("sombra") {
+            if !from_sombra(statement(source, at)) {
                 add(at, SHADOW);
             }
         }
@@ -305,7 +349,10 @@ mod scanner {
             rules("Color::from_argb(c.a, 0, c.g, c.b)"),
             [(1, COLOUR_LITERAL)]
         );
-        assert_eq!(rules("Color::new(0xff00ff00)"), [(1, COLOUR_LITERAL)]);
+        assert_eq!(
+            rules("Color::new(0xff00ff00)"),
+            [(1, COLOUR_LITERAL), (1, HEX_COLOUR)]
+        );
         assert_eq!(
             rules("Color::from_hsv(\n    210.0,\n    c.s,\n    c.v,\n)"),
             [(1, COLOUR_LITERAL)]
@@ -316,6 +363,41 @@ mod scanner {
     fn colour_constructor_from_token_fields_passes() {
         assert!(rules("Color::from_argb(c.a, c.r, c.g, c.b)").is_empty());
         assert!(rules("Color::from_rgb(t.0, t.1, t.2)").is_empty());
+    }
+
+    #[test]
+    fn colours_built_by_conversion() {
+        assert_eq!(
+            rules("let c = Color::from((1, 2, 3));"),
+            [(1, COLOUR_LITERAL)]
+        );
+        assert_eq!(
+            rules("let c: Color = (1, 2, 3).into();"),
+            [(1, COLOUR_LITERAL)]
+        );
+        assert_eq!(
+            rules("rect().background((255, 0, 0))"),
+            [(1, COLOUR_LITERAL)]
+        );
+        assert_eq!(
+            rules("rect().background((255u8, 0, 0, 0.5))"),
+            [(1, COLOUR_LITERAL)]
+        );
+        assert_eq!(
+            rules("let c = Color::from(0xff0000);"),
+            [(1, COLOUR_LITERAL), (1, HEX_COLOUR)]
+        );
+        assert_eq!(rules("rect().color(0xff0000ff)"), [(1, HEX_COLOUR)]);
+        assert_eq!(rules("let c = 0xFF00FF;"), [(1, HEX_COLOUR)]);
+    }
+
+    #[test]
+    fn conversions_and_tuples_that_are_not_colours_pass() {
+        assert!(rules("let c = Color::from(token);").is_empty());
+        assert!(rules("let p = (1, 2);").is_empty());
+        assert!(rules("let p = point(1, 2, 3);").is_empty());
+        assert!(rules("let b = [0x0d, 0x17];").is_empty());
+        assert!(rules("let mask = 0xdeadbeefu32;").is_empty());
     }
 
     #[test]
@@ -370,6 +452,16 @@ mod scanner {
             rules("let s = Shadow::new()\n    .y(t.sombra.y)\n    .blur(t.sombra.blur);")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn sombra_name_alone_does_not_unlock_a_shadow() {
+        let sneaky =
+            "rect().shadow(Shadow::new().blur(50.).color(theme::color(OSCURO.sombra.color)))";
+        let found = rules(sneaky);
+        assert!(found.contains(&(1, SHADOW)), "{found:?}");
+        assert!(rules("let s = Shadow::new().y(4.).blur(sombra.blur);").contains(&(1, SHADOW)));
+        assert!(rules("rect().shadow(theme::shadow(OSCURO.sombra))").is_empty());
     }
 
     #[test]
