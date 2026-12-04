@@ -12,7 +12,7 @@
 | **Phase / task** | `0.0` — T1 footprint spike, record [`docs/tasks/T1.md`](tasks/T1.md). Compaction budget: 2 (session so far: 1) |
 | **Last stable point** | F0 merged into `version/0.0.0` (pull request #1, merge `a912d89`), CI green |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Q-46…Q-48 answered (box `gvade-build`, Tauri measured in the box, Windows later on another machine: MVP is Linux). In progress: creating the box; then the `measure` harness and the three shells on `spike/t1-footprint` (steps 3-4 of [`docs/tasks/T1.md`](tasks/T1.md)) |
+| **Next step** | Box `gvade-build` ready (Rust 1.100.1, Node 26, WebKitGTK 4.1). `spike/t1-footprint` (pushed, `d1f425e`) has `spike/SPEC.md`, fixtures and `spike/measure/measure.py` (self-tested). In progress: three subagents (sonnet medium) build the shells on `spike/t1-freya`, `spike/t1-iced`, `spike/t1-tauri`, worktrees `../galivelop-ade-spike-<toolkit>`. Then: merge them into `spike/t1-footprint`, sequential clean builds timed and `measure.py` 5 runs each, figures into `docs/research/footprint.md` (steps 4-5 of [`docs/tasks/T1.md`](tasks/T1.md)) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
-2. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
-3. 2026-12-04 — F0 research complete: agent-tools and ui-stack notes added.
-4. 2026-12-04 — F0 research: workflow, repos and brand notes in `docs/research/` (subagents, sonnet low).
-5. 2026-12-04 — F0 scope restated, gaps listed and Q-1…Q-10 asked; nothing researched or designed yet.
+1. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
+2. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
+3. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
+4. 2026-12-04 — F0 research complete: agent-tools and ui-stack notes added.
+5. 2026-12-04 — F0 research: workflow, repos and brand notes in `docs/research/` (subagents, sonnet low).
 
 ## Pending
 
