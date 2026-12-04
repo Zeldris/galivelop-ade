@@ -1,0 +1,17 @@
+[package]
+name = "gvade-spike-iced"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "gvade-spike-iced"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14.0", features = ["tokio", "advanced"] }
+iced_term = "0.8.0"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
