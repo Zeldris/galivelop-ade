@@ -3,9 +3,15 @@
 /// WCAG contrast ratios between brand colours.
 pub mod contrast;
 
+/// Git through the `git` binary.
+pub mod git;
+
 /// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
 #[rustfmt::skip]
 pub mod tokens;
+
+/// Opening a working tree as a workspace.
+pub mod workspace;
 
 /// The product name shown in the window title and the headline.
 pub fn app_name() -> &'static str {

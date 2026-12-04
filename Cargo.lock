@@ -1690,6 +1690,9 @@ dependencies = [
 [[package]]
 name = "gvade-core"
 version = "0.0.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "half"
