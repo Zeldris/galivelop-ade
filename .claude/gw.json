@@ -309,7 +309,14 @@
   "ciYamlCheck": true,
   "ciActionlint": "auto",
   "actionlintVersion": "1.7.12",
-  "generated": [],
+  "generated": [
+    {
+      "command": "python3 tools/tokens.py generate",
+      "paths": [
+        "crates/gvade-core/src/tokens.rs"
+      ]
+    }
+  ],
   "ciNodeDirs": [
     "."
   ],
