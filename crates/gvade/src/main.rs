@@ -1,11 +1,20 @@
 //! Galivelop ADE desktop shell: views and input only; the domain lives in `gvade-core`.
 use freya::prelude::*;
+use gvade_core::tokens::OSCURO;
+
+mod theme;
 
 fn app() -> impl IntoElement {
     rect()
         .expanded()
         .center()
-        .child(label().text(gvade_core::banner()).font_size(24.))
+        .background(theme::color(OSCURO.fondo))
+        .child(
+            label()
+                .text(gvade_core::banner())
+                .font_size(24.)
+                .color(theme::color(OSCURO.tinta)),
+        )
 }
 
 fn main() {
@@ -33,5 +42,17 @@ mod tests {
         let found = runner
             .find(|_, element| Label::try_downcast(element).filter(|label| label.text == expected));
         assert!(found.is_some(), "banner label missing");
+    }
+
+    #[test]
+    fn window_uses_the_dark_theme_colours() {
+        let mut runner = launch_test(app);
+        runner.sync_and_update();
+        let ink = crate::theme::color(gvade_core::tokens::OSCURO.tinta);
+        let found = runner.find(|_, element| {
+            Label::try_downcast(element)
+                .filter(|label| label.text_style_data.color == Some(ink.into()))
+        });
+        assert!(found.is_some(), "banner label is not in the ink colour");
     }
 }
