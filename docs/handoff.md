@@ -12,12 +12,12 @@
 | **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Research done: eight notes in `docs/research/` (`[U]` items there are unverified); cross-repo synthesis in `repos.md` §3. Q-1…Q-9 answered (`docs/questions.md`), Q-10 applied as recommended. Key answers: MVP Linux + Windows; private; own harness for local models is the core goal; idle RAM under 180 MB; no black boxes |
 | **Last stable point** | F0 research complete (all notes committed); remote created: private GitHub repo `galivelop-ade` |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | F0 grilling round 1 asked: Q-11…Q-18 (`docs/questions.md`); wait for the answers, record them with `questions.py answer`, then round 2 (MVP slice, domain terms for `GLOSSARY.md`, ADRs) |
+| **Next step** | F0 grilling round 1 asked: Q-11…Q-18 (`docs/questions.md`); wait for the answers, record them with `questions.py answer`, then round 2 (MVP slice, domain terms for `GLOSSARY.md`, ADRs). When the DDD is finished, split it into versions in `docs/roadmap.md` as the sibling repos do (the person, 2026-12-04) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
 
-The workflow install. `main` does not exist on the remote yet: it waits for the three phases (review, environment, close).
+The workflow install. `main` does not exist on the remote yet. The person wants `main` as the default branch, created from the install commit `15ed205`; the `review-before-main` guard blocks the agent from creating it through the API, so the person runs it (`gh api -X POST repos/Zeldris/galivelop-ade/git/refs -f ref=refs/heads/main -f sha=15ed205…` then `gh repo edit --default-branch main`).
 
 ## F0 scope (as stated by the person, 2026-12-04)
 
