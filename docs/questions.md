@@ -895,7 +895,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-100
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Responsive across desktop resolutions: logical pixels with the system scale; the Deck's 1280x800 as the design size but a window minimum of 960x600 (1366x768 laptops and a window snapped to half of a 1920 screen fit); the file view takes the extra room; below 1280 px wide the sidebar folds and the tree can be hidden; tested headless at six sizes and two scales?
 - Recommendation: Yes: sizes in logical pixels with the system scale factor (Deck 1.0, 1440p 1.25-1.5, 4K 2.0). The 1280x800 of marca.md (Q-43) stays the size each view is designed for, but the window minimum becomes 960x600, because 1366x768 laptops (about 728 px usable height) and a window snapped to half of a 1920 screen (960 px) are below 1280x800; marca.md is updated to say so. Above 1280x800 the file view takes the extra width and height, the sidebar and tree keep their widths (tree resizable 200-480 px). Below 1280 px wide the sidebar folds to a 56 px strip with each workspace's initials (name and branch in a tooltip) and Ctrl+B hides the tree; nothing is cut or overlaps at any size. Tested headless with freya-testing at 960x600, 1280x800, 1366x768, 1920x1080, 2560x1440 and 3840x2160, at scale 1.0 and 2.0; seen by the person on the Deck and on a desktop screen (pending in the record, not claimed by tests)
+- Answer: ok, 960x600
+- Answered: 2026-12-04
