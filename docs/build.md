@@ -7,7 +7,7 @@ on first use. Every command uses `--locked`.
 ## Linux
 
 Install rustup, `pkg-config`, a C compiler and the development packages of fontconfig, freetype, libxkbcommon, Wayland
-and X11, plus Mesa (OpenGL/EGL). The names CI installs on Ubuntu are in `ciInstall` of `.claude/gw.json`. Then:
+and X11, plus Mesa (OpenGL/EGL). The names CI installs on Ubuntu are in `ciInstall` of `.claude/gw.json`; they are Ubuntu 24.04's names (ubuntu-latest), checked 2026-12-04: if ubuntu-latest moves, recheck them. Then:
 
 ```
 bash tools/cargo.sh build -p gvade          # or: cargo build -p gvade

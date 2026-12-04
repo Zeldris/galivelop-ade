@@ -271,7 +271,8 @@
   "checkOutputGrace": 5,
   "worktreeLinks": [
     "node_modules",
-    ".venv"
+    ".venv",
+    "target"
   ],
   "worktreeDir": "",
   "reviewMark": "docs/records/reviewed.txt",
@@ -374,7 +375,7 @@
   "testMap": {
     "rules": [
       {
-        "paths": "^(crates/|Cargo\\.toml$|Cargo\\.lock$|rust-toolchain\\.toml$)",
+        "paths": "^(crates/|Cargo\\.toml$|Cargo\\.lock$|rust-toolchain\\.toml$|tools/cargo\\.sh$)",
         "tests": [
           "Cargo.toml"
         ]

@@ -141,8 +141,9 @@ plans, decides and reviews. This line is the authorisation the agent's own instr
 <!-- The project fills this in: stack, how to run it, what must never be done, domain rules, where each thing lives. Keep it short. -->
 
 - Goal: galivelop-ade is an ADE (agentic development environment) for several agent CLIs, APIs and local models.
-- Stack: not decided yet (it comes out of F0). Install: —. No build or test command yet: the check only runs the
-  workflow's own scripts; add the real one with the first build file (`check` in `.claude/gw.json`).
+- Stack: Rust (edition 2024, toolchain 1.100.1) with Freya 0.5.4 over a UI-free core (ADR 0006,
+  `docs/adr/0006-rust-and-freya.md`). Build, lint and test with `bash tools/cargo.sh …` (cargo on the host or inside the
+  `gvade-build` box), see `docs/build.md`; the cargo commands are in `check` of `.claude/gw.json`.
 - Languages: docs in English with Spanish as secondary; code and identifiers in English.
 - Task ids: a capital letter and a number (`F0`, `D12`). Own skills and commands use the `gvade-` prefix; the CLI is `gvade`.
 - Branch flow: work branch → pull request → `version/<x.y.z>` → pull request → `main` (`pushToProtected: "pr"`).
