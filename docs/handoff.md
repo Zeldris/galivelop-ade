@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t4-workspaces`, from `version/0.1.0` (cut from `main` at `8203216` and pushed 2026-12-04), with `p0-release`'s last log commit merged in |
-| **Phase / task** | `0.1` (shell), T4 in progress (workspaces), record `docs/tasks/T4.md`, design Q-78 to Q-100. Block 1 core (done-when 1-7) implemented in `gvade-core`: `git`, `workspace`, `repos`, `state`, `tree`, `content`, tests in `crates/gvade-core/tests/`. Chunks B (`22c163f..2f712c2`) and C (`06ae0e8..b0831cb`) reviewed, minor findings in `docs/records/pending.md`. Chunk D (closing the core: `welcome`, `time`, restore, workspace cycling, initials) reviewed (`0a936f4..77ae23e`), minor logged there. Block 2 (done-when 15: tokens, window) built and reviewed (`ec87bf5..abded5f`), no findings. Done-when 8-14 being dealt as chunks E-J (table in `docs/tasks/T4.md`); E (model, strings) done, reviewed and merged (`d893da2..26e061c`). Windows run of these tests not seen (`windows.yml`: pull requests only). Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell), T4 in progress (workspaces), record `docs/tasks/T4.md`, design Q-78 to Q-100. Core (done-when 1-7) and tokens/window (15) built and reviewed (`22c163f..abded5f`), minors in `docs/records/pending.md`. Interface (8-14) dealt as chunks E-J (table in the record): E (model, strings) and F (layout shell) done, reviewed and merged; G-J left. Windows run of the tests not seen (`windows.yml`: pull requests only). Compaction budget: 2 |
 | **Last stable point** | `t4-workspaces` at the commit that carries this line: check green locally (8/8). `version/0.1.0` at `8203216`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Chunk F of block 3 (layout shell, `gw-worker` in a worktree), review, merge; then G-J. The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | Chunk G of block 3 (welcome screen, done-when 8, `gw-worker` in a worktree), review, merge; then H-J. The person disconnects unused MCP connectors (Q-72) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
