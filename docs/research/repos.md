@@ -258,5 +258,6 @@ Checked against `gh repo list`: every `galivelop-*` repo on GitHub is cloned loc
    CLI; the first keeps the ADE self-contained.
 8. **Cross-repo spend.** Every repo has `docs/metrics/ledger.jsonl`; the ADE can aggregate API spend and add the local
    cost `gvc` measures (time, watts), feeding GVW-Presentation's figures.
-9. **Open:** what `galivelop-marketplace` (empty folder) is meant for: skills, mods, models or world packs; the ADE
-   could be its client.
+9. **`galivelop-marketplace`** (empty folder) will be the installer from which Galivelop's tools are downloaded
+   (the person, 2026-12-04). The ADE and that installer share the problem of discovering, installing and updating
+   the tools: the repo manifest of point 3 could serve both.
