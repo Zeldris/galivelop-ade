@@ -12,7 +12,7 @@
 | **Phase / task** | `0.0` — T1 footprint spike, record [`docs/tasks/T1.md`](tasks/T1.md). Compaction budget: 2 (session so far: 1) |
 | **Last stable point** | F0 merged into `version/0.0.0` (pull request #1, merge `a912d89`), CI green |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | The three shells are built and merged into `spike/t1-footprint` (`2352dc1`, pushed; Freya 0.5.4, iced 0.14 + iced_term 0.8, Tauri 2 + xterm.js). In progress: `spike/measure/run-all.sh` in the box (timed clean build, then 5 runs with 30 s idle per shell; results in `spike/measure/results/`). Then: figures into `docs/research/footprint.md` with each shell's deviations from its README, Tauri screenshot taken alone, the person looks at the accent on the Deck (step 5 of [`docs/tasks/T1.md`](tasks/T1.md)) |
+| **Next step** | Deck figures measured (`docs/research/footprint.md`, from `spike/t1-footprint` `58616c0`): idle PSS Freya 60.4 MB, iced 73.5 MB, Tauri 306.5 MB (over the 180 MB limit); start 295 / 314 / 877 ms; all hold 60 Hz. Waiting for the person's answer to Q-49 (the petrol accent seen on the Deck). Then: close T1 (status done, roadmap), review of the block, and T2 (stack ADR from the figures) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
-2. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
-3. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
-4. 2026-12-04 — F0 research complete: agent-tools and ui-stack notes added.
-5. 2026-12-04 — F0 research: workflow, repos and brand notes in `docs/research/` (subagents, sonnet low).
+1. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
+2. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
+3. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
+4. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
+5. 2026-12-04 — F0 research complete: agent-tools and ui-stack notes added.
 
 ## Pending
 

@@ -433,3 +433,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) GitHub Actions builds the three Windows binaries as artifacts on the spike branch (windows-latest, uses CI minutes of the private repo), and you run a PowerShell 'measure' on your Windows machine; b) you build them yourself there with Rust installed; c) leave Windows for after T2 and decide on the Deck only
 - Answer: Windows is measured later on another machine by the person; the MVP is Linux, so T1 closes on the Deck figures and Windows stays pending (not blocking T2)
 - Answered: 2026-12-04
+
+## Q-49
+- Refs: T1
+- Status: open
+- Asked: 2026-12-04
+- Question: The petrol accent #0097ac on the Deck's screen: in the strip at the top of each spike shell, next to the Portal's celeste #1aa6df, does it read as its own hue, without banding, with the label legible? (T1 asks for this observation by you)
+- Recommendation: Run each shell on the Deck (distrobox enter gvade-build -- bash -lc 'cd ~/Desktop/Desarrollos/galivelop-ade-spike && spike/freya/target/release/gvade-spike-freya', same with spike/iced/target/release/gvade-spike-iced and spike/tauri/src-tauri/target/release/gvade-spike-tauri) and answer: ok, or what is wrong (hue, banding, legibility of the 'petrol #0097ac' label, too close to the Portal's celeste or galivelop-developer's teal)
