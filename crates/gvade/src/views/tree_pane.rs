@@ -8,7 +8,7 @@ use gvade_core::tokens::{
     ESPACIO_2, ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_16, LETRA_80, LETRA_90, OBJETIVO_TACTIL,
     OSCURO, Rgba,
 };
-use gvade_core::tree::Kind;
+use gvade_core::tree::{Kind, Move};
 
 use super::widgets::{action, scroll, scrollbar};
 use crate::model::{Model, Status};
@@ -23,6 +23,14 @@ pub struct TreePane;
 impl Component for TreePane {
     fn render(&self) -> impl IntoElement {
         let model = use_consume::<State<Model>>();
+        let wanted = use_state(|| None);
+        let scroll_to = use_scroll_controller(ScrollConfig::default);
+        let mut viewport = use_state(|| 0.);
+        use_provide_context(move || Cursor {
+            wanted,
+            scroll: scroll_to,
+            viewport,
+        });
         let read = model.read();
         let pane = rect().expanded();
         let Some(session) = read.active() else {
@@ -53,12 +61,15 @@ impl Component for TreePane {
                     note(empty.into(), OSCURO.tinta_2).into_element()
                 } else {
                     // brand: allowed, Freya's virtual scroll with a scrollbar of our own
-                    VirtualScrollView::new(|item: VirtualItem, _: &()| Row(item.index).into())
-                        .length(count)
-                        .item_size(OBJETIVO_TACTIL)
-                        .scroll_with_arrows(false)
-                        .scrollbar(scrollbar)
-                        .into_element()
+                    VirtualScrollView::new_controlled(
+                        |item: VirtualItem, _: &()| Row(item.index).into(),
+                        scroll_to,
+                    )
+                    .length(count)
+                    .item_size(OBJETIVO_TACTIL)
+                    .scroll_with_arrows(false)
+                    .scrollbar(scrollbar)
+                    .into_element()
                 };
                 pane.content(Content::Flex)
                     .maybe_child(error.map(|why| note(why, OSCURO.tinta)))
@@ -66,10 +77,48 @@ impl Component for TreePane {
                         rect()
                             .width(Size::fill())
                             .height(Size::flex(1.))
+                            .on_sized(move |event: Event<SizedEventData>| {
+                                viewport.set_if_modified(event.area.height())
+                            })
                             .child(rows),
                     )
             }
         }
+    }
+}
+
+/// Where the arrows take the focus.
+#[derive(Clone, Copy)]
+struct Cursor {
+    /// The row to focus once it is drawn.
+    wanted: State<Option<usize>>,
+    scroll: ScrollController,
+    /// The height the rows are seen through.
+    viewport: State<f32>,
+}
+
+impl Cursor {
+    /// Brings the row at `index` into sight and asks it to take the focus.
+    fn go(mut self, index: usize) {
+        let (top, seen) = (index as f32 * OBJETIVO_TACTIL, *self.viewport.peek());
+        let from = -self.scroll.position().y;
+        if top < from {
+            self.scroll.scroll_to_y(-top as i32);
+        } else if top + OBJETIVO_TACTIL > from + seen {
+            self.scroll
+                .scroll_to_y((seen - top - OBJETIVO_TACTIL).floor() as i32);
+        }
+        self.wanted.set(Some(index));
+    }
+}
+
+fn arrow(key: &Key) -> Option<Move> {
+    match key {
+        Key::Named(NamedKey::ArrowUp) => Some(Move::Up),
+        Key::Named(NamedKey::ArrowDown) => Some(Move::Down),
+        Key::Named(NamedKey::ArrowLeft) => Some(Move::Left),
+        Key::Named(NamedKey::ArrowRight) => Some(Move::Right),
+        _ => None,
     }
 }
 
@@ -134,6 +183,14 @@ impl Component for Row {
         let mut model = use_consume::<State<Model>>();
         let a11y_id = use_a11y();
         let focus = use_focus(a11y_id);
+        let mut cursor = use_consume::<Cursor>();
+        let index = self.0;
+        use_side_effect(move || {
+            if *cursor.wanted.read() == Some(index) {
+                cursor.wanted.set(None);
+                a11y_id.request_focus();
+            }
+        });
         let read = model.read();
         let shown = read.active().and_then(|session| {
             let row = session.tree.rows().get(self.0)?;
@@ -150,6 +207,7 @@ impl Component for Row {
         };
         let indent = ESPACIO_8 + row.depth.min(INDENTED_LEVELS) as f32 * ESPACIO_12;
         let path = row.path.clone();
+        let own = row.path.clone();
         let line = rect()
             .a11y_id(a11y_id)
             .a11y_focusable(true)
@@ -165,6 +223,32 @@ impl Component for Row {
             .on_press(move |_| {
                 a11y_id.request_focus();
                 model.write().activate_row(&path);
+            })
+            // This takes the place of the key handler of `on_press`, so it presses the row too (Enter). The arrows
+            // move from the row, and are not left to move the focus on their own.
+            .on_key_down(move |event: Event<KeyboardEventData>| {
+                if event.is_press_event() {
+                    a11y_id.request_focus();
+                    model.write().activate_row(&own);
+                    return;
+                }
+                let Some(movement) = arrow(&event.key).filter(|_| event.modifiers.is_empty())
+                else {
+                    return;
+                };
+                event.stop_propagation();
+                event.prevent_default();
+                let reached = {
+                    let mut model = model.write();
+                    model.select_row(&own);
+                    model.tree_move(movement);
+                    model
+                        .active()
+                        .and_then(|session| session.tree.selected_index())
+                };
+                if let Some(reached) = reached {
+                    cursor.go(reached);
+                }
             })
             .child(
                 rect().width(Size::px(ESPACIO_16)).child(

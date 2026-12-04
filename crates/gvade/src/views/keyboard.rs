@@ -1,0 +1,103 @@
+//! The shortcuts of the window (Q-85, Q-96, Q-101) and the refresh when it gets the focus of the system. The arrows of
+//! the tree belong to its rows.
+
+use std::cell::Cell;
+use std::path::Path;
+use std::rc::Rc;
+
+use freya::prelude::*;
+
+use super::dialog::FolderPicker;
+use super::welcome;
+use crate::model::{Model, Screen};
+
+/// What a key asks of the window, whatever has the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    /// Ctrl+O.
+    OpenFolder,
+    /// Ctrl+Tab.
+    NextWorkspace,
+    /// Ctrl+Shift+Tab.
+    PreviousWorkspace,
+    /// Ctrl+W.
+    CloseWorkspace,
+    /// F5.
+    Refresh,
+    /// Ctrl+B.
+    ToggleTree,
+}
+
+/// The shortcut that `key` with `modifiers` is, if any. The letters are held with Ctrl (Cmd on macOS) and neither Alt
+/// nor Shift: on Windows AltGr arrives as Ctrl+Alt, and what it types is not a shortcut.
+pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
+    match key {
+        Key::Named(NamedKey::F5) if modifiers.is_empty() => Some(Shortcut::Refresh),
+        Key::Named(NamedKey::Tab)
+            if modifiers.contains(Modifiers::CONTROL)
+                && !modifiers.intersects(Modifiers::ALT | Modifiers::META) =>
+        {
+            Some(if modifiers.contains(Modifiers::SHIFT) {
+                Shortcut::PreviousWorkspace
+            } else {
+                Shortcut::NextWorkspace
+            })
+        }
+        Key::Character(letter)
+            if modifiers.contains(Modifiers::ctrl_or_meta())
+                && !modifiers.intersects(Modifiers::ALT | Modifiers::SHIFT) =>
+        {
+            [
+                ("o", Shortcut::OpenFolder),
+                ("w", Shortcut::CloseWorkspace),
+                ("b", Shortcut::ToggleTree),
+            ]
+            .into_iter()
+            .find_map(|(wanted, found)| letter.eq_ignore_ascii_case(wanted).then_some(found))
+        }
+        _ => None,
+    }
+}
+
+/// Does what `wanted` asks. Closing and hiding the tree are of the workspace screen: elsewhere they do nothing.
+pub(crate) fn run(
+    wanted: Shortcut,
+    mut model: State<Model>,
+    picker: &FolderPicker,
+    mut tree_hidden: State<bool>,
+) {
+    let in_workspace = model.peek().screen() == Screen::Workspace;
+    match wanted {
+        Shortcut::OpenFolder => welcome::open_folder(model, picker),
+        Shortcut::NextWorkspace => model.write().activate_next(),
+        Shortcut::PreviousWorkspace => model.write().activate_previous(),
+        Shortcut::Refresh => model.write().refresh(),
+        Shortcut::CloseWorkspace if in_workspace => {
+            let active = model
+                .peek()
+                .state()
+                .active_workspace()
+                .map(Path::to_path_buf);
+            if let Some(root) = active {
+                model.write().close(&root);
+            }
+        }
+        Shortcut::ToggleTree if in_workspace => {
+            let hidden = *tree_hidden.peek();
+            tree_hidden.set(!hidden);
+        }
+        Shortcut::CloseWorkspace | Shortcut::ToggleTree => {}
+    }
+}
+
+/// Looks again at the active workspace each time the window gets the focus of the system.
+pub(crate) fn use_refresh_on_focus(mut model: State<Model>) {
+    let focused = Platform::get().current_window().is_app_focused;
+    let before = use_hook(|| Rc::new(Cell::new(*focused.peek())));
+    use_side_effect(move || {
+        let now = *focused.read();
+        if !before.replace(now) && now {
+            model.write().refresh();
+        }
+    });
+}

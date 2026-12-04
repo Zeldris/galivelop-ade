@@ -11,6 +11,7 @@ use gvade_core::tokens::{
 
 use model::{Model, Screen, SharedGit};
 use views::dialog::FolderPicker;
+use views::keyboard;
 use views::welcome::Welcome;
 use views::workspace::Workspace;
 
@@ -56,16 +57,29 @@ pub fn app_with(
     move || {
         use_provide_context(|| picker.clone());
         let model = use_model(&git, state_file.as_ref());
-        // Held here so that it outlives a visit to the welcome screen.
+        // Held here so that they outlive a visit to the welcome screen.
         let tree_width = use_state(|| ARBOL_ANCHO);
+        let tree_hidden = use_state(|| false);
+        keyboard::use_refresh_on_focus(model);
+        let picker = picker.clone();
+        let on_key = move |event: Event<KeyboardEventData>| {
+            if let Some(wanted) = keyboard::shortcut(&event.key, event.modifiers) {
+                keyboard::run(wanted, model, &picker, tree_hidden);
+            }
+        };
         let screen = match model.read().screen() {
             Screen::Welcome => Welcome.into_element(),
-            Screen::Workspace => Workspace { tree_width }.into_element(),
+            Screen::Workspace => Workspace {
+                tree_width,
+                tree_hidden,
+            }
+            .into_element(),
         };
         let root = rect()
             .expanded()
             .background(theme::color(OSCURO.fondo))
-            .color(theme::color(OSCURO.tinta));
+            .color(theme::color(OSCURO.tinta))
+            .on_global_key_down(on_key);
         FUENTE_DATOS
             .iter()
             .fold(root, |root, family| root.font_family(*family))

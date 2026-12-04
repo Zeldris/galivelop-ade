@@ -64,7 +64,7 @@ impl Component for Welcome {
             .child(
                 row()
                     .child(action(strings::OPEN_FOLDER, move || {
-                        ask(&open_picker, move |folder| open(model, &folder))
+                        open_folder(model, &open_picker)
                     }))
                     .child(rect().width(Size::flex(1.)).child(field(
                         strings::PATH_FIELD,
@@ -119,9 +119,14 @@ impl Component for Welcome {
     }
 }
 
-/// Asks for a folder and gives it to `then`, without holding the interface.
+/// Asks for a folder and opens it ("Open folder" and Ctrl+O).
+pub(super) fn open_folder(model: State<Model>, picker: &FolderPicker) {
+    ask(picker, move |folder| open(model, &folder));
+}
+
+/// Asks for a folder and gives it to `then`, without holding the interface; nothing while a dialog is open.
 fn ask(picker: &FolderPicker, then: impl FnOnce(PathBuf) + 'static) {
-    let picking = picker.pick();
+    let Some(picking) = picker.pick() else { return };
     spawn_in_window(async move {
         if let Some(folder) = picking.await {
             then(folder);

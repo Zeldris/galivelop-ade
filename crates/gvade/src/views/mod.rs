@@ -4,6 +4,7 @@
 pub mod dialog;
 pub mod file_view;
 pub mod header;
+pub mod keyboard;
 pub mod sidebar;
 pub mod tree_handle;
 pub mod tree_pane;

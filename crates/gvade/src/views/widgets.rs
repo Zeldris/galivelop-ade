@@ -7,6 +7,7 @@ use gvade_core::tokens::{
     ESPACIO_1, ESPACIO_2, ESPACIO_4, ESPACIO_12, ESPACIO_16, LETRA_100, OBJETIVO_TACTIL, OSCURO,
 };
 
+use super::keyboard::shortcut;
 use crate::theme;
 
 #[derive(PartialEq)]
@@ -136,6 +137,10 @@ impl Component for Field {
         let on_key_down = move |event: Event<KeyboardEventData>| {
             let key = event.key.clone();
             let modifiers = event.modifiers;
+            // The shortcuts of the window go on to it.
+            if shortcut(&key, modifiers).is_some() {
+                return;
+            }
             match &key {
                 Key::Named(NamedKey::Tab) => return,
                 Key::Named(NamedKey::Enter) => {
