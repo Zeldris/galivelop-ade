@@ -168,3 +168,14 @@ pub fn broken_repo(repo: &BrokenRepo) -> String {
         git_error(&repo.error)
     )
 }
+
+/// The workspaces sidebar.
+pub const SIDEBAR: &str = "Workspaces";
+/// The workspace header.
+pub const HEADER: &str = "Workspace";
+/// The tree pane.
+pub const TREE: &str = "Files";
+/// The file view.
+pub const FILE_VIEW: &str = "File";
+/// The handle that resizes the tree pane.
+pub const RESIZE_TREE: &str = "Resize the file tree";

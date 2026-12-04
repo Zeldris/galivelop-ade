@@ -297,6 +297,11 @@ impl Model {
         }
     }
 
+    /// Whether there are jobs to take.
+    pub fn has_jobs(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+
     /// The jobs queued since the last call, to be taken after any action.
     pub fn take_jobs(&mut self) -> Vec<Job> {
         std::mem::take(&mut self.jobs)

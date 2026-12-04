@@ -13,6 +13,7 @@ name = "gvade"
 path = "src/main.rs"
 
 [dependencies]
+blocking = "1"
 freya = { version = "=0.5.4" }
 gvade-core = { path = "../gvade-core" }
 

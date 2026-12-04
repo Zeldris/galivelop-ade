@@ -1,31 +1,71 @@
 //! Galivelop ADE desktop shell: views and input only; the domain lives in `gvade-core`.
+use std::sync::Arc;
+
 use freya::prelude::*;
+use gvade_core::git::GitCli;
+use gvade_core::state::StateFile;
 use gvade_core::tokens::{
-    LETRA_150, OSCURO, VENTANA_DISENO_ALTO, VENTANA_DISENO_ANCHO, VENTANA_MINIMA_ALTO,
-    VENTANA_MINIMA_ANCHO,
+    ARBOL_ANCHO, FUENTE_DATOS, OSCURO, VENTANA_DISENO_ALTO, VENTANA_DISENO_ANCHO,
+    VENTANA_MINIMA_ALTO, VENTANA_MINIMA_ANCHO,
 };
+
+use model::{Model, Screen, SharedGit};
+use views::welcome::Welcome;
+use views::workspace::Workspace;
 
 pub mod model;
 pub mod strings;
 mod theme;
+pub mod views;
 
-/// The root component of the window.
-pub fn app() -> impl IntoElement {
-    rect()
-        .expanded()
-        .center()
-        .background(theme::color(OSCURO.fondo))
-        .child(
-            label()
-                .text(gvade_core::banner())
-                .font_size(LETRA_150)
-                .color(theme::color(OSCURO.tinta)),
-        )
+/// The model of the interface, loaded once from `state_file` and provided to every view below as `State<Model>`. The
+/// jobs it queues, at load and after any later change, run off the UI thread and their answers come back to it (Q-92).
+pub fn use_model(git: &SharedGit, state_file: Option<&StateFile>) -> State<Model> {
+    let model = use_state(|| Model::load(git.clone(), state_file.cloned()));
+    use_provide_context(move || model);
+    use_side_effect(move || run_jobs(model));
+    model
+}
+
+fn run_jobs(mut model: State<Model>) {
+    // Reading subscribes to the model; it is written only when there is something to take.
+    if !model.read().has_jobs() {
+        return;
+    }
+    let jobs = model.write().take_jobs();
+    for job in jobs {
+        spawn_in_window(async move {
+            let outcome = blocking::unblock(move || job.run()).await;
+            model.write().apply(outcome);
+        });
+    }
+}
+
+/// The root component of the window, over the `git` and the state file it is given.
+pub fn app(git: SharedGit, state_file: Option<StateFile>) -> impl Fn() -> Element + 'static {
+    move || {
+        let model = use_model(&git, state_file.as_ref());
+        // Held here so that it outlives a visit to the welcome screen.
+        let tree_width = use_state(|| ARBOL_ANCHO);
+        let screen = match model.read().screen() {
+            Screen::Welcome => Welcome.into_element(),
+            Screen::Workspace => Workspace { tree_width }.into_element(),
+        };
+        let root = rect()
+            .expanded()
+            .background(theme::color(OSCURO.fondo))
+            .color(theme::color(OSCURO.tinta));
+        FUENTE_DATOS
+            .iter()
+            .fold(root, |root, family| root.font_family(*family))
+            .child(screen)
+            .into_element()
+    }
 }
 
 /// The main window: opens at the design size and does not shrink below the minimum (Q-100).
 pub fn window() -> WindowConfig {
-    WindowConfig::new(app)
+    WindowConfig::new(app(Arc::new(GitCli::default()), StateFile::in_config_dir()))
         .with_title(gvade_core::app_name())
         .with_size(
             f64::from(VENTANA_DISENO_ANCHO),
@@ -43,11 +83,18 @@ mod tests {
     use freya_testing::prelude::*;
     use gvade_core::tokens;
 
-    use super::app;
+    use std::sync::Arc;
+
+    use gvade_core::git::GitCli;
+
+    /// The app with nothing remembered: the welcome screen, and nothing of the person's config.
+    fn app() -> impl Fn() -> Element + 'static {
+        super::app(Arc::new(GitCli::default()), None)
+    }
 
     #[test]
     fn window_content_shows_the_core_banner() {
-        let mut runner = launch_test(app);
+        let mut runner = launch_test(app());
         runner.sync_and_update();
         let expected = gvade_core::banner();
         let found = runner
@@ -79,7 +126,7 @@ mod tests {
 
     #[test]
     fn window_uses_the_dark_theme_colours() {
-        let mut runner = launch_test(app);
+        let mut runner = launch_test(app());
         runner.sync_and_update();
         let ink = crate::theme::color(gvade_core::tokens::OSCURO.tinta);
         let found = runner.find(|_, element| {
