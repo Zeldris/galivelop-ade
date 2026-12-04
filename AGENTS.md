@@ -11,7 +11,7 @@ skills in `.claude/skills/` and its settings in `.claude/gw.json` (read only by 
 1. Read the log, `docs/handoff.md`: branch, task in progress, what is pending and the next step.
 2. `git fetch origin <branch>`; `python3 .claude/gw/scripts/recover.py --state` says under "Remote" whether you are up to date
    with `origin/<branch>`, and the last commit must match what the log says.
-3. Check the state is green before touching anything: `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`.
+3. Check the state is green before touching anything: `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`.
 4. Carry on with the log's **next step**, unless the person asks for something else.
 5. At the start of every task, bring in the protected branch with `python3 .claude/gw/scripts/merge-main.py` (fetch, commit of
    the metrics ledger, refuses with other uncommitted changes, `git merge origin/main`; merge, never rebase:
@@ -50,7 +50,7 @@ Each session may run in a throwaway container: **what is not pushed does not exi
 
 ## Checking
 
-- **The project's check:** `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`. `.githooks/pre-push` runs it on the commit pushed to `main` or that changes
+- **The project's check:** `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`. `.githooks/pre-push` runs it on the commit pushed to `main` or that changes
   the environment; to another branch, only the related tests (`branchCheck`). CI (`.github/workflows/check.yml`) runs it in full
   on every pull request and, unless `ciOnPush` is false, on every push outside `main`.
 - **Before pushing to `main`, run it with `bash .claude/gw/scripts/check.sh`**: it runs the check and, when it

@@ -10,9 +10,9 @@
 |---|---|
 | **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
 | **Phase / task** | `0.0` — T2 in progress (stack ADR): design closed (Q-50…Q-64, all as recommended); ADR 0006 written; skeleton and CI next. Compaction budget for T2: 1 |
-| **Last stable point** | T2 chunk A: workspace skeleton (`gvade-core`, `gvade` on Freya =0.5.4) with green fmt/clippy/test in the box; release binary 25.7 MB |
+| **Last stable point** | T2 chunk B: cargo fmt/clippy/test in `check` through `tools/cargo.sh`, `ciRustDirs`/`ciInstall`, `testMap`, `.github/workflows/windows.yml` (PR-only, not yet run), `docs/build.md`; Linux CI result pending at this commit |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T2 ([record](tasks/T2.md)) chunk B: cargo fmt/clippy/test through `tools/cargo.sh` in `check`, `ciRustDirs`, `ciInstall` (apt packages), a Windows job on PRs, the box setup doc `docs/build.md` (`tools/cargo.sh` names it). Then the block review and the PR to `version/0.0.0`; after it, the spike cleanup (Q-63) |
+| **Next step** | T2 ([record](tasks/T2.md)): confirm the Linux CI job is green (fix `ciInstall` if not); the Windows job first runs on the PR. Then the block review and the PR to `version/0.0.0`; after it, the spike cleanup (Q-63) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
