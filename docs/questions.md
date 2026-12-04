@@ -409,21 +409,27 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-46
 - Refs: T1
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Build environment on the Steam Deck for T1: there is no Rust or C compiler and SteamOS's root is read-only. How do we build? a) distrobox Arch box (recommended); b) rustup in your home plus disabling read-only to install gcc and WebKitGTK with pacman; c) build only in CI and run the binaries on the Deck
 - Recommendation: a) A distrobox Arch box 'gvade-build' with rustup, gcc, clang, pkg-config and webkit2gtk-4.1: it does not touch SteamOS's read-only root and survives system updates; ~6-8 GB of the 36 GB free. The three shells are built and measured inside it, so they share libraries and drivers
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-47
 - Refs: T1
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Tauri on the Deck: SteamOS has no WebKitGTK, so a Tauri build does not run on the stock host. a) measure it inside the box and count the bundling as a cost (recommended); b) also build and measure an AppImage with WebKitGTK bundled; c) drop Tauri from the spike
 - Recommendation: a) Measure Tauri inside the box (with the box's WebKitGTK) like the other two, and write in the results that shipping it on stock SteamOS means bundling WebKitGTK (AppImage, much larger). Measuring an AppImage too is left out unless Tauri comes close to winning
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-48
 - Refs: T1
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Windows figures for T1: a) CI builds the Windows binaries and you run the measure script on your Windows machine (recommended); b) you build on Windows yourself; c) Windows after T2, decide from the Deck only
 - Recommendation: a) GitHub Actions builds the three Windows binaries as artifacts on the spike branch (windows-latest, uses CI minutes of the private repo), and you run a PowerShell 'measure' on your Windows machine; b) you build them yourself there with Rust installed; c) leave Windows for after T2 and decide on the Deck only
+- Answer: Windows is measured later on another machine by the person; the MVP is Linux, so T1 closes on the Deck figures and Windows stays pending (not blocking T2)
+- Answered: 2026-12-04

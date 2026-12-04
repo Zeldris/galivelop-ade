@@ -12,7 +12,7 @@
 | **Phase / task** | `0.0` — T1 footprint spike, record [`docs/tasks/T1.md`](tasks/T1.md). Compaction budget: 2 (session so far: 1) |
 | **Last stable point** | F0 merged into `version/0.0.0` (pull request #1, merge `a912d89`), CI green |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Waiting for the person's answers to Q-46 (build environment on the Deck: distrobox Arch box recommended), Q-47 (Tauri without WebKitGTK on SteamOS) and Q-48 (Windows figures). Then: build environment, `measure` harness and the three shells on `spike/t1-footprint` (steps 2-4 of the record) |
+| **Next step** | Q-46…Q-48 answered (box `gvade-build`, Tauri measured in the box, Windows later on another machine: MVP is Linux). In progress: creating the box; then the `measure` harness and the three shells on `spike/t1-footprint` (steps 3-4 of [`docs/tasks/T1.md`](tasks/T1.md)) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
