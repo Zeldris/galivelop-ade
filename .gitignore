@@ -13,3 +13,6 @@
 
 # Python bytecode of the workflow scripts
 __pycache__/
+
+# Cargo build output
+/target/
