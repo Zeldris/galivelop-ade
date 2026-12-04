@@ -13,7 +13,7 @@ use std::time::SystemTime;
 use gvade_core::content::{self, Content};
 use gvade_core::git::Git;
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
-use gvade_core::state::{AppState, Presence, StateFile, Unopened};
+use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
 use gvade_core::tree::{self, Kind, Move, Tree, TreeState};
 use gvade_core::welcome::Welcome;
 use gvade_core::workspace::Workspace;
@@ -317,9 +317,11 @@ impl Model {
             } if round == self.round && self.state.repos_folders().contains(&folder) => {
                 match listing {
                     Ok(listing) => {
+                        self.folder_errors.remove(&folder);
                         self.listings.insert(folder, listing);
                     }
                     Err(error) => {
+                        self.listings.remove(&folder);
                         self.folder_errors
                             .insert(folder, strings::repos_error(&error));
                     }
@@ -349,9 +351,15 @@ impl Model {
         Ok(())
     }
 
-    /// Opens a repository listed on the welcome screen.
+    /// Opens a repository the welcome screen lists (recent or of a repos folder) by its root; use it instead of
+    /// [`Model::open`], which takes any path inside a repository and so, on a root that lost its `.git`, opens a
+    /// parent one (Q-97).
     pub fn open_known(&mut self, root: &Path) -> Result<(), String> {
-        self.open(root)
+        match presence_of(&*self.git, root) {
+            Presence::Present => self.open(root),
+            Presence::Missing => Err(strings::repository_missing(root)),
+            Presence::Unverified { reason } => Err(strings::repository_unverified(root, &reason)),
+        }
     }
 
     /// Closes the workspace at `root`; closing the last one shows the welcome screen.
