@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
-| **Phase / task** | `0.0` — T1 footprint spike. F0 (design) is done: `docs/questions.md` Q-1…Q-45, `GLOSSARY.md`, `docs/adr/0001`-`0005`, `docs/marca.md`, `docs/roadmap.md`, research in `docs/research/` (`[U]` items unverified) |
+| **Phase / task** | `0.0` — T1 footprint spike, record [`docs/tasks/T1.md`](tasks/T1.md). Compaction budget: 2 (session so far: 1) |
 | **Last stable point** | F0 merged into `version/0.0.0` (pull request #1, merge `a912d89`), CI green |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | F0 done and merged into `version/0.0.0` (pull request #1, 2026-12-04). Next: T1 footprint spike (`docs/roadmap.md`): write `docs/tasks/T1.md` (the same minimal shell in Freya, iced and Tauri; idle RAM under 180 MB, start time, frame time; Steam Deck desktop mode and Windows; petrol accent on screen), on a `spike/` branch per the workflow's exploration rule, then T2's stack ADR from the figures |
+| **Next step** | Waiting for the person's answers to Q-46 (build environment on the Deck: distrobox Arch box recommended), Q-47 (Tauri without WebKitGTK on SteamOS) and Q-48 (Windows figures). Then: build environment, `measure` harness and the three shells on `spike/t1-footprint` (steps 2-4 of the record) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
-2. 2026-12-04 — F0 research complete: agent-tools and ui-stack notes added.
-3. 2026-12-04 — F0 research: workflow, repos and brand notes in `docs/research/` (subagents, sonnet low).
-4. 2026-12-04 — F0 scope restated, gaps listed and Q-1…Q-10 asked; nothing researched or designed yet.
-5. 2026-12-04 — workflow v0.10.1 installed; docs in English (secondary Spanish), code in English.
+1. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
+2. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
+3. 2026-12-04 — F0 research complete: agent-tools and ui-stack notes added.
+4. 2026-12-04 — F0 research: workflow, repos and brand notes in `docs/research/` (subagents, sonnet low).
+5. 2026-12-04 — F0 scope restated, gaps listed and Q-1…Q-10 asked; nothing researched or designed yet.
 
 ## Pending
 
