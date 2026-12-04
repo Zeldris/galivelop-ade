@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t4-workspaces`, from `version/0.1.0` (cut from `main` at `8203216` and pushed 2026-12-04), with `p0-release`'s last log commit merged in |
-| **Phase / task** | `0.1` (shell), T4 in progress (workspaces): design with `grilling`, round 1 (Q-78 to Q-92; Q-90 to Q-92 add repos folders after the person pointed at `../claude-repo.sh`) answered all as recommended; round 2 asked (Q-93 to Q-99: layout, closing, header, keyboard, missing repos, repos-folder management, glossary), waiting for the person's answers. Compaction budget: 1 |
+| **Phase / task** | `0.1` (shell), T4 in progress (workspaces): design with `grilling`, round 1 (Q-78 to Q-92; Q-90 to Q-92 add repos folders after the person pointed at `../claude-repo.sh`) answered all as recommended; round 2 (Q-93 to Q-99) answered all as recommended; the person added that it must be responsive on every desktop resolution with the Deck included, asked as Q-100 (window minimum 960x600 instead of marca.md's 1280x800), waiting for the answer. Compaction budget: 1 |
 | **Last stable point** | `t4-workspaces` at the commit that carries this line: check green locally (8/8). `version/0.1.0` at `8203216`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Record the answers to Q-93…Q-99 with `questions.py answer`, ask a further round only if they open something, then write `docs/tasks/T4.md` and the glossary terms. The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | Record the answer to Q-100 with `questions.py answer` (if accepted, update marca.md's minimum window), then write `docs/tasks/T4.md` and the glossary terms. The person disconnects unused MCP connectors (Q-72) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release

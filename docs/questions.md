@@ -832,49 +832,70 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-93
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Layout: workspaces sidebar (220 px, name and branch, T7 nests sessions there), resizable file tree (280 px) and file view?
 - Recommendation: Yes: three columns at 1280x800: a workspaces sidebar (220 px; each open workspace by name with its branch under it, the active one marked with the accent bar, an 'Open' entry at the bottom that goes to the welcome screen; T7 nests agent sessions under each workspace), the file tree (280 px, resizable from 200 to 480) and the file view filling the rest; square corners, the grid not drawn
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-94
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Closing a workspace from its sidebar entry changes nothing on disk, keeps it in Recent, and the last one closed shows the welcome screen?
 - Recommendation: Yes: each sidebar entry has a close action (button on hover and in its context menu); closing changes nothing on disk and keeps the repo in Recent; closing the last one shows the welcome screen
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-95
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Workspace header with name, branch or short sha, dimmed path, workflow mark and refresh?
 - Recommendation: Yes: a header over the tree and view with the workspace name, its branch (or the short sha when HEAD is detached), the path dimmed, the workflow mark (Q-88) and a refresh button (F5)
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-96
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Keyboard: Ctrl+O, tree arrows and Enter, Ctrl+Tab between workspaces, F5; quick open (Ctrl+P) left for a later task?
 - Recommendation: Yes: Ctrl+O opens the folder dialog; in the tree Up/Down move, Right expands, Left collapses or goes to the parent, Enter opens the file; Ctrl+Tab and Ctrl+Shift+Tab cycle the open workspaces; F5 refreshes. Fuzzy quick open (Ctrl+P) is a new pending task, not T4
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-97
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: A workspace whose path is gone or stopped being a git repo shows a notice with close and remove-from-recent, never removed on its own?
 - Recommendation: Yes: an open or recent workspace whose path is gone or is no longer a git repo shows a notice in place of the tree with 'close' and 'remove from recent'; nothing is removed without the person's action
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-98
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Repos folders added and removed from the welcome screen, no settings screen in T4?
 - Recommendation: Yes: repos folders are added (folder dialog) and removed from the welcome screen, in the header of each 'Repos in <folder>' section; no separate settings screen in T4
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-99
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Glossary terms 'Repos folder' and 'Recent list'?
 - Recommendation: Yes: glossary terms 'Repos folder' (a folder the person names whose direct git children the ADE lists; avoid workspace folder, root, library) and 'Recent list' (the workspaces opened in the ADE, newest first; avoid history)
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-100
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Responsive across desktop resolutions: logical pixels with the system scale; the Deck's 1280x800 as the design size but a window minimum of 960x600 (1366x768 laptops and a window snapped to half of a 1920 screen fit); the file view takes the extra room; below 1280 px wide the sidebar folds and the tree can be hidden; tested headless at six sizes and two scales?
+- Recommendation: Yes: sizes in logical pixels with the system scale factor (Deck 1.0, 1440p 1.25-1.5, 4K 2.0). The 1280x800 of marca.md (Q-43) stays the size each view is designed for, but the window minimum becomes 960x600, because 1366x768 laptops (about 728 px usable height) and a window snapped to half of a 1920 screen (960 px) are below 1280x800; marca.md is updated to say so. Above 1280x800 the file view takes the extra width and height, the sidebar and tree keep their widths (tree resizable 200-480 px). Below 1280 px wide the sidebar folds to a 56 px strip with each workspace's initials (name and branch in a tooltip) and Ctrl+B hides the tree; nothing is cut or overlaps at any size. Tested headless with freya-testing at 960x600, 1280x800, 1366x768, 1920x1080, 2560x1440 and 3840x2160, at scale 1.0 and 2.0; seen by the person on the Deck and on a desktop screen (pending in the record, not claimed by tests)
