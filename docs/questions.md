@@ -688,7 +688,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-77
 - Refs: T3
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Take version/0.0.0 to main now (PR p0-release -> version/0.0.0, then PR version/0.0.0 -> main, each merged only with CI green)?
 - Recommendation: Yes: everything since 1e90f93 is reviewed (trivial, no findings), the retro is applied and the mark is on f6df320; with CI green, merge p0-release into version/0.0.0 and then open and merge version/0.0.0 -> main
+- Answer: sí
+- Answered: 2026-12-04
