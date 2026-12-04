@@ -1,5 +1,8 @@
 //! Domain core of Galivelop ADE. It has no UI dependency and is tested without a display.
 
+/// WCAG contrast ratios between brand colours.
+pub mod contrast;
+
 /// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
 #[rustfmt::skip]
 pub mod tokens;
