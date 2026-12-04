@@ -272,11 +272,12 @@ impl Git for GitCli {
         ];
         let output = self.read(root, &args)?;
         let text = String::from_utf8_lossy(line(&output));
-        let seconds = text.parse().map_err(|_| GitError::Failed {
-            command: format!("git {}", args.join(" ")),
-            stderr: format!("not a commit time: {text}"),
-        })?;
-        Ok(Some(UNIX_EPOCH + Duration::from_secs(seconds)))
+        commit_time(&text)
+            .map(Some)
+            .ok_or_else(|| GitError::Failed {
+                command: format!("git {}", args.join(" ")),
+                stderr: format!("not a commit time: {text}"),
+            })
     }
 
     fn files(&self, root: &Path) -> Result<Vec<PathBuf>, GitError> {
@@ -299,6 +300,12 @@ impl Git for GitCli {
         files.dedup();
         Ok(files)
     }
+}
+
+/// The time `%ct` prints: seconds since the Unix epoch. `None` when it is not a number or past what the clock holds.
+fn commit_time(text: &str) -> Option<SystemTime> {
+    let seconds = text.parse().ok()?;
+    UNIX_EPOCH.checked_add(Duration::from_secs(seconds))
 }
 
 #[cfg(test)]
@@ -352,6 +359,13 @@ mod tests {
             "fatal: cannot use bare repository '/r.git' (safe.bareRepository is 'explicit')";
         let error = GitCli::failure(Path::new("/r.git"), "git rev-parse".into(), stderr);
         assert!(matches!(error, GitError::Bare { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn a_commit_time_past_what_the_clock_holds_is_refused_without_a_panic() {
+        assert_eq!(commit_time("9223372036854775808"), None);
+        assert_eq!(commit_time("soon"), None);
+        assert_eq!(commit_time("1"), Some(UNIX_EPOCH + Duration::from_secs(1)));
     }
 
     #[test]
