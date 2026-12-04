@@ -904,28 +904,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-101
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: The folded strip (56 px) has no close button on its entries. Accept?
 - Recommendation: Accept: no room in 56 px; folded entries close from the context menu
+- Answer: ok, y además Ctrl+W cierra el workspace activo (chunk J)
+- Answered: 2026-12-04
 
 ## Q-102
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: The long-press menu opens when the finger lifts after 500 ms, not while held. Accept?
 - Recommendation: Accept, and try it on a touch screen: opening while held cannot be cancelled reliably when the list scrolls
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-103
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: The ContextMenu key and Shift+F10 on a focused entry open its menu. Keep?
 - Recommendation: Keep; chunk J lists them with the shortcuts
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-104
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: The workspace screen shows only the oldest notice. Keep?
 - Recommendation: Keep: dismissing it reveals the next one
+- Answer: ok
+- Answered: 2026-12-04
