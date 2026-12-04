@@ -91,3 +91,59 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Question: Which repos are reviewed for ideas?
 - Recommendation: All repos in the development folder, read-only, skipping copies such as WMF-*
 - Accepted: 2026-12-04
+
+## Q-11
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Does the ADE drive galivelop-code (gvc) as its local-model harness instead of building a second harness?
+- Recommendation: Yes: one harness for the ecosystem, in galivelop-code (gvc), where the evidence and benches live; the ADE drives it over a structured protocol like any agent CLI and adds the cockpit (gmod picker, grun lock, gve evals)
+
+## Q-12
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is ACP the ADE's internal model for talking to agents?
+- Recommendation: Yes: ACP as the ADE's internal agent model; native adapters (Claude stream-json, Codex app-server) where an agent lacks ACP
+
+## Q-13
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Does Claude access go by API key or by the subscription through the unmodified official CLI, never handling Claude credentials?
+- Recommendation: Yes: two paths, an API key, and the person's subscription only through the unmodified official claude binary; the ADE never reads or stores Claude.ai credentials
+
+## Q-14
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the core in Rust, with the UI toolkit chosen by a footprint spike?
+- Recommendation: Yes: Rust core; a footprint spike of Freya, iced and Tauri on the Deck and on Windows against the 180 MB idle budget decides the UI toolkit
+
+## Q-15
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the Windows machine lock built in galivelop-runtime as a prerequisite?
+- Recommendation: Yes: a Windows implementation of grun.lock/1 is a task in galivelop-runtime, a prerequisite of local models on Windows; the ADE never adds its own lock
+
+## Q-16
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Do repos declare what the ADE controls in a manifest owned by the gade namespace?
+- Recommendation: Yes: each repo declares its services, commands, ports and panels in a manifest whose schema the ADE defines in its gade namespace; the marketplace reuses it later
+
+## Q-17
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Are ADE sessions stored as plain JSONL files outside the repos?
+- Recommendation: Yes: sessions and events stored as plain JSONL files (gade.session/1) in the app data dir per repo, readable outside the ADE; nothing written inside repos except what the workflow already owns
+
+## Q-18
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the product named Galivelop ADE (GVADE, command gade)?
+- Recommendation: Yes: product name Galivelop ADE, acronym GVADE, command gade

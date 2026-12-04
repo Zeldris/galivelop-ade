@@ -12,7 +12,7 @@
 | **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Research done: eight notes in `docs/research/` (`[U]` items there are unverified); cross-repo synthesis in `repos.md` §3. Q-1…Q-9 answered (`docs/questions.md`), Q-10 applied as recommended. Key answers: MVP Linux + Windows; private; own harness for local models is the core goal; idle RAM under 180 MB; no black boxes |
 | **Last stable point** | F0 research complete (all notes committed); remote created: private GitHub repo `galivelop-ade` |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | F0 design session: `grilling` + `domain-modeling` (first decisions: the agent harness boundary, driving CLIs vs subscription terms, UI stack via a footprint spike) |
+| **Next step** | F0 grilling round 1 asked: Q-11…Q-18 (`docs/questions.md`); wait for the answers, record them with `questions.py answer`, then round 2 (MVP slice, domain terms for `GLOSSARY.md`, ADRs) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
