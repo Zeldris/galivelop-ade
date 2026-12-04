@@ -30,6 +30,7 @@ mod tests {
 
     #[test]
     fn ratio_matches_the_wcag_extremes() {
+        // brand: allowed, WCAG black, the extreme the ratio is checked against
         let black = Rgba::new(0, 0, 0, 255);
         assert!((contrast_ratio(black, BLANCO) - 21.0).abs() < 1e-9);
         assert!((contrast_ratio(BLANCO, BLANCO) - 1.0).abs() < 1e-9);

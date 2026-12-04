@@ -29,11 +29,16 @@ mod tests {
 
     #[test]
     fn tokens_keep_known_values_from_the_sheet() {
+        // brand: allowed, the test pins a value of the generated sheet
         assert_eq!(OSCURO.fondo, Rgba::new(0x0d, 0x17, 0x1e, 0xff));
+        // brand: allowed, the test pins a value of the generated sheet
         assert_eq!(CLARO.fondo, Rgba::new(0xfb, 0xfc, 0xfd, 0xff));
+        // brand: allowed, the test pins a value of the generated sheet
         assert_eq!(CLARO.terminal.cursor, Rgba::new(0x6c, 0x5c, 0xe7, 0xff));
+        // brand: allowed, the test pins a value of the generated sheet
         assert_eq!(OSCURO.sombra.color, Rgba::new(0, 0, 0, 0xb3));
         assert_eq!(OSCURO.sombra.blur, 32.0);
+        // brand: allowed, the test pins a value of the generated sheet
         assert_eq!(OSCURO.terminal.ansi[8], Rgba::new(0x8f, 0xb0, 0x9e, 0xff));
         assert_eq!(crate::tokens::CHAFLAN, 14.0);
         assert_eq!(crate::tokens::LETRA_106, 17.0);

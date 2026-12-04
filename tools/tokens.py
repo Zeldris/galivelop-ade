@@ -9,7 +9,8 @@ Subcommands (python3 standard library only):
             Exit 0 on success, 1 when the JSON is invalid (each problem listed).
   compare   Read ../Portal-Galivelop/src/estilos/base.css and ../galivelop-terminal/scripts/build_themes.py (the
             sources of the inherited tokens, found next to this repo or in the directories given with --portal and
-            --gvterm) and list each inherited token whose value differs from design/tokens.json.
+            --gvterm) and list each inherited token whose value differs from design/tokens.json. Every token of
+            origin portal or gvterm is compared or named under "not compared".
             Exit 0 when equal, 1 when values differ, 2 when a source is missing (it is named). Run by hand: it is
             not part of the project's check, because the sibling repos are not always there.
 """
@@ -105,9 +106,10 @@ def validate(doc):
     if all(isinstance(color.get(t), dict) for t in THEMES):
         if shape(color["oscuro"]) != shape(color["claro"]):
             errors.append("themes differ: color.oscuro and color.claro must have the same keys")
-        ansi = color["oscuro"].get("terminal", {}).get("ansi", {})
-        if list(ansi) != ANSI:
-            errors.append("color.<theme>.terminal.ansi must hold the 16 slots in order: " + ", ".join(ANSI))
+        for theme in THEMES:
+            ansi = color[theme].get("terminal", {}).get("ansi", {})
+            if list(ansi) != ANSI:
+                errors.append(f"color.{theme}.terminal.ansi must hold the 16 slots in order: " + ", ".join(ANSI))
     return errors
 
 
@@ -187,7 +189,7 @@ def init(node, indent):
             lines.append(f"{pad}{snake(key)}: {value_of(child)},")
         elif key == "ansi":
             lines.append(f"{pad}ansi: [")
-            lines += [f"{pad}    {rgba(c['$value'])}," for c in child.values() if is_leaf(c)]
+            lines += [f"{pad}    {rgba(child[slot]['$value'])}," for slot in ANSI]
             lines.append(f"{pad}],")
         else:
             lines.append(f"{pad}{snake(key)}: {camel(key)} {{")
@@ -336,6 +338,21 @@ def css_shadow(value):
     return (*(Decimal(m.group(i)) for i in (1, 2, 3, 4)), css_color(m.group(5)))
 
 
+def css_px(value):
+    """A CSS length in px or rem (at 16 px) as Decimal pixels; the text itself when it is neither."""
+    m = re.fullmatch(r"(-?[\d.]+)(px|rem)", value or "")
+    if not m:
+        return value
+    return Decimal(m.group(1)) * (16 if m.group(2) == "rem" else 1)
+
+
+def css_font_list(value):
+    """A CSS font-family list as a list of names, quotes dropped."""
+    if value is None:
+        return None
+    return [part.strip().strip("'\"") for part in value.split(",")]
+
+
 def norm(value):
     return value.lower() if isinstance(value, str) else value
 
@@ -374,11 +391,10 @@ def cmd_compare(args):
     doc = load()
     blocks = css_blocks(portal_css.read_text(encoding="utf-8"))
     consts = python_assignments(gv_script, {"TONES", "NEUTRALS", "CURSOR"})
-    diffs, checked = [], 0
+    diffs, checked = [], set()
 
     def check(label, mine, theirs, source):
-        nonlocal checked
-        checked += 1
+        checked.add(label)
         if norm(mine) != norm(theirs):
             diffs.append(f"{label}: ade {mine} vs {source} {theirs}")
 
@@ -411,12 +427,34 @@ def cmd_compare(args):
             check(f"color.{theme}.terminal.{key}", terminal[key]["$value"], gv[key], "gvterm")
         check(f"color.{theme}.estado.esperando", group["estado"]["esperando"]["$value"], gv["esperando"], "gvterm")
     check("color.blanco", doc["color"]["blanco"]["$value"], css_color(resolve(blocks, "claro", "--blanco")), "portal")
+    space = {"chaflan": "--chaflan", "chaflan-pequeno": "--chaflan-pequeno", "reticula": "--reticula-paso"}
+    for key, var in space.items():
+        check(f"space.{key}", px_dec(doc["space"][key]["$value"]), css_px(resolve(blocks, "claro", var)), "portal")
+    for group in ("espacio", "letra"):
+        for key, node in doc[group].items():
+            if is_leaf(node):
+                check(f"{group}.{key}", px_dec(node["$value"]), css_px(resolve(blocks, "claro", f"--{group}-{key}")),
+                      "portal")
+    for key, node in doc["font"]["family"].items():
+        if is_leaf(node):
+            check(f"font.family.{key}", node["$value"], css_font_list(resolve(blocks, "claro", f"--fuente-{key}")),
+                  "portal")
+    transition = (resolve(blocks, "claro", "--transicion") or "").split()
+    check("duracion.transicion", doc["duracion"]["transicion"]["$value"], transition[0] if transition else None,
+          "portal")
+    not_compared = [".".join(path) for path, node in leaves(doc)
+                    if node.get("$extensions", {}).get("gvade", {}).get("origen") in ("portal", "gvterm")
+                    and ".".join(path) not in checked]
     if diffs:
-        print(f"{len(diffs)} of {checked} inherited tokens differ:")
+        print(f"{len(diffs)} of {len(checked)} inherited tokens differ:")
         for d in diffs:
             print(f"  {d}")
+        if not_compared:
+            print("not compared: " + ", ".join(not_compared))
         return 1
-    print(f"equal: {checked} inherited tokens match the Portal's base.css and GVTerm's build_themes.py")
+    print(f"equal: {len(checked)} inherited tokens match the Portal's base.css and GVTerm's build_themes.py")
+    if not_compared:
+        print("not compared: " + ", ".join(not_compared))
     return 0
 
 
