@@ -616,56 +616,72 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-69
 - Refs: P0
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Phase 0.0 tokens: main sessions averaged 105-121k context per call (ceilings 150-167k, cut-off 160k); lower the auto-compaction window?
 - Recommendation: yes: lower CLAUDE_CODE_AUTO_COMPACT_WINDOW in .claude/settings.json from 200000 to 150000 (cut-off 160k -> 120k); measure the next phase against the baseline
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-70
 - Refs: P0
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Phase 0.0 tokens: research docs and docs/marca.md were read whole in the main session (ui-stack.md ~680k dragged over 2 sessions, brand.md 345k, repos.md 216k, marca.md ~300k); add a reading rule?
 - Recommendation: yes: one line in AGENTS.md Project rules: docs/research/*.md and docs/marca.md are long, read the section needed (grep -n '^#', then sed -n) or via an Explore subagent; brand values live in design/tokens.json
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-71
 - Refs: P0
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Phase 0.0 tokens: docs/handoff.md read whole 6-19 times per session (85-234k dragged) and .claude/gw.json whole 7 times in the F0 session (212k); propose a guard to the workflow?
 - Recommendation: yes, to the workflow (retro, For Galivelop-workflow): a PreToolUse hook that warns on reading .claude/gw.json or the whole log with cat/Read and names config.py get / recover.py --state
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-72
 - Refs: P0
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Phase 0.0 tokens: fixed startup is 18-33k tokens per call (~420 main calls in the phase); disconnect unused MCP connectors for this project?
 - Recommendation: yes: the person runs /context and disconnects the connectors this project does not use (claude-artifacts, Claude Docs, easel); nothing in the repo changes
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-73
 - Refs: P0
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Phase 0.0 retro: sweep of the open brand-scan minors as a task for 0.1?
 - Recommendation: yes: task T33 in 0.1, sweep of the 5 brand-scan minors in crates/gvade/tests/brand.rs (pending.md lines on hex digits, 0x10ffff, Color::TRANSPARENT, tokens.rs skip, multi-line strings)
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-74
 - Refs: P0
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Phase 0.0 retro: sweep of the open tools/tokens.py minors as a task for 0.1?
 - Recommendation: yes: task T34 in 0.1, sweep of the 5 tools/tokens.py minors (malformed JSON, ASCII/CRLF output, compare copies GVTerm arithmetic, no tests, css_blocks); its tests first
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-75
 - Refs: P0
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Phase 0.0 retro: T3's brand scan needed 16 serious/medium fixes over two review passes plus 5 open minors; require a sample-case table for scanner checks?
 - Recommendation: yes: REVIEW.md rule 'a check that scans source text lists must-flag and must-not-flag samples in its task record and its test runs every one'; the general form to the workflow's task template
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-76
 - Refs: P0
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Phase 0.0 retro: the log's state cells were rewritten with ad-hoc python re.sub several times; propose a handoff.py command to the workflow?
 - Recommendation: yes, to the workflow: handoff.py set <field> "text" to rewrite one cell of the state table, instead of ad-hoc python re.sub on docs/handoff.md
+- Answer: yes
+- Answered: 2026-12-04

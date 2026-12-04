@@ -148,3 +148,5 @@ plans, decides and reviews. This line is the authorisation the agent's own instr
 - Task ids: a capital letter and a number (`F0`, `D12`). Own skills and commands use the `gvade-` prefix; the CLI is `gvade`.
 - Branch flow: work branch → pull request → `version/<x.y.z>` → pull request → `main` (`pushToProtected: "pr"`).
   A work branch never goes straight to `main`; the version branch is cut from `main` for each roadmap version.
+- Long docs (`docs/research/*.md`, `docs/marca.md`): read the section the task needs (`grep -n '^#'`, then `sed -n`) or
+  through an `Explore` subagent; brand values come from `design/tokens.json`.

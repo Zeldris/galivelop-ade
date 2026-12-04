@@ -9,15 +9,24 @@ the workflow once; from then on it belongs to the project.
 <!-- One line each, with how to run it. -->
 - `python3 .claude/gw/scripts/recover.py --state` and `--search "<text>"`: get back what a compaction dropped.
 - `gw-orchestrate-dealer`: multi-step work dealt to clean-context subagents.
+- Long docs read by section or through `Explore` (`AGENTS.md`, Project rules; phase 0.0 retro, Q-70).
 
 ## Known costs
 
 <!-- What has been seen to cost a lot in this project (big files read whole, long command outputs...). -->
+- `docs/research/ui-stack.md`, `brand.md`, `repos.md` and `docs/marca.md` read whole in the main session: ~1.5M
+  dragged in phase 0.0.
+- `docs/handoff.md` read whole 6-19 times per session and `.claude/gw.json` whole 7 times in the F0 session; the
+  start hook already prints the log's state (`recover.py --state`). A guard is proposed to the workflow (Q-71).
+- Fixed startup 18-33k tokens per call; unused MCP connectors are disconnected by the person in the client (Q-72).
 
 ## Settings in force
 
-- Auto-compaction window: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in `.claude/settings.json`.
+- Auto-compaction window: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in `.claude/settings.json`, 150000 since the phase 0.0
+  retro (was 200000; Q-69).
 
 ## Baselines
 
 <!-- Measured figures to compare against: date, session, average context, calls, total. -->
+- 2026-12-04, phase 0.0 (5 sessions, window 200000): main 419 calls, 46.6M input, average context 105-121k per
+  session, ceilings 150-167k; subagents 20.9M input. Compare the next phase against it.
