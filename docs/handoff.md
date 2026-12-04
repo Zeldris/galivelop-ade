@@ -12,7 +12,7 @@
 | **Phase / task** | `0.0` — T3 built ([record](tasks/T3.md)): `design/tokens.json`, `tools/tokens.py` (generate, compare), generated `tokens.rs`, brand and contrast tests; review of the worker's diff in session gave 2 findings, fixed in `cd515c8` (that `Findings: 2` is this in-session review, not the block review). Compaction budget: 1 |
 | **Last stable point** | `t3-tokens` at the commit that carries this line: T3 built, check green locally (8/8), `compare` equal on 81 inherited tokens. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T3 block review: a `gw-reviewer` subagent runs `/code-review --max-findings all` on `git diff e249dbe..HEAD` (REVIEW.md criteria, `docs/records/pending.md` excluded); fixes to a `gw-worker`; then the PR `t3-tokens` → `version/0.0.0` with CI green on Linux and Windows |
+| **Next step** | T3 block review done (gw-reviewer, two passes): 14 serious/medium findings dealt to a `gw-worker` (opus medium, scanner rules, `compare` coverage, ANSI order validation); the minor ones are in `docs/records/pending.md`. Then: review its diff, check, push, PR `t3-tokens` → `version/0.0.0` with CI green on Linux and Windows |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
