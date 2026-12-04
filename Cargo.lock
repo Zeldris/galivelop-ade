@@ -1703,6 +1703,7 @@ dependencies = [
 name = "gvade"
 version = "0.0.0"
 dependencies = [
+ "blocking",
  "freya",
  "freya-testing",
  "gvade-core",
