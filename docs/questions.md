@@ -778,3 +778,24 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-04
 - Question: Interface strings in English, all in one module, ready for T15?
 - Recommendation: Yes: interface text in English in T4, every string in one module of the gvade crate, so T15 translates it in one place
+
+## Q-90
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Repos folders: the person names folders whose direct git children the ADE lists like claude-repo.sh (newest commit first, branch, relative time, name filter), next to the dialog and path field of Q-78?
+- Recommendation: Yes: the person adds one or more repos folders (such as ~/Desktop/Desarrollos) in the ADE's settings and from the welcome screen; the ADE lists their direct children with .git (one level, like claude-repo.sh), newest last commit first, each with its branch and the relative time of its last commit, and a filter field that takes part of the name; Enter on a single match opens it. On first run the list is empty with an 'add a repos folder' button. Stored with the recent list in the app config folder
+
+## Q-91
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Linked worktrees (a .git file: galivelop-ade-spike, the WMF-* copies, T7 session worktrees) left out of the repos-folder list?
+- Recommendation: Yes: linked worktrees (a .git file, not a folder: galivelop-ade-spike, the WMF-* copies, and later the T7 session worktrees) are left out of the repos-folder list; they still open through the dialog or the path field, and T7 shows session worktrees under their repo
+
+## Q-92
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Welcome screen with 'Recent' on top and one 'Repos in <folder>' section per repos folder, without repeating a repo, read in the background on each show?
+- Recommendation: Yes: the welcome screen shows two sections, 'Recent' (what was opened in the ADE, Q-82) on top and 'Repos in <folder>' below, one block per repos folder; a repo already in Recent is not repeated below. The repos-folder list is read in the background each time the welcome screen shows (one git log per repo), with no cache
