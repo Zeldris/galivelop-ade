@@ -1,0 +1,16 @@
+[package]
+name = "gvade-spike-freya"
+version = "0.0.0"
+edition = "2021"
+
+[[bin]]
+name = "gvade-spike-freya"
+path = "src/main.rs"
+
+[dependencies]
+freya = { version = "=0.5.4", features = ["terminal-pty"] }
+libc = "0.2"
+freya-winit = { version = "=0.5.4", default-features = false }
+
+[profile.release]
+opt-level = 3
