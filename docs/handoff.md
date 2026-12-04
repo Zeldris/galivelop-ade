@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t3-tokens` (from `version/0.0.0` at `410aec1`) |
-| **Phase / task** | `0.0` — T3 built ([record](tasks/T3.md)): `design/tokens.json`, `tools/tokens.py` (generate, compare), generated `tokens.rs`, brand and contrast tests; review of the worker's diff in session gave 2 findings, fixed in `cd515c8` (that `Findings: 2` is this in-session review, not the block review). Compaction budget: 1 |
-| **Last stable point** | `t3-tokens` at the commit that carries this line: T3 built, check green locally (8/8), `compare` equal on 81 inherited tokens. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Phase / task** | `0.0` — T3 built ([record](tasks/T3.md)) and its block review closed: two gw-reviewer passes, 14 serious/medium findings fixed in `1e90f93` (`Findings: 14`), the minor ones in `docs/records/pending.md`. Compaction budget: 1 |
+| **Last stable point** | `t3-tokens` at the commit that carries this line: check green locally (8/8, tree of `1e90f93`), `compare` equal on 120 inherited tokens, CI green up to `5c0e8f3`. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T3 block review done (gw-reviewer, two passes): 14 serious/medium findings dealt to a `gw-worker` (opus medium, scanner rules, `compare` coverage, ANSI order validation); the minor ones are in `docs/records/pending.md`. Then: review its diff, check, push, PR `t3-tokens` → `version/0.0.0` with CI green on Linux and Windows |
+| **Next step** | PR `t3-tokens` → `version/0.0.0` (description with the `pr` skill, no agent signatures); merge it with CI green on Linux and Windows; then T3 done in the roadmap and the record. Phase 0.0 closes with T3: the retro (`gw-opt-tokens` + `retro`, presented to the person) comes before `main` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
