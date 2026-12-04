@@ -10,9 +10,9 @@
 |---|---|
 | **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
 | **Phase / task** | `0.0` — T2 in progress (stack ADR): design closed (Q-50…Q-64, all as recommended); ADR 0006 written; skeleton and CI next. Compaction budget for T2: 1 |
-| **Last stable point** | T2 chunk B: cargo fmt/clippy/test in `check` through `tools/cargo.sh`, `ciRustDirs`/`ciInstall`, `testMap`, `.github/workflows/windows.yml` (PR-only, not yet run), `docs/build.md`; Linux CI result pending at this commit |
+| **Last stable point** | T2 skeleton and CI on `t1-footprint-spike`: check green locally (8/8, cargo through the box) and Linux CI green on `9d29384` |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T2 ([record](tasks/T2.md)): confirm the Linux CI job is green (fix `ciInstall` if not); the Windows job first runs on the PR. Then the block review and the PR to `version/0.0.0`; after it, the spike cleanup (Q-63) |
+| **Next step** | T2: block review of `t1-footprint-spike` (diff since the last `Findings:` commit, `gw-reviewer`), its fixes, then the PR to `version/0.0.0`, where the Windows job (`.github/workflows/windows.yml`, PRs only) runs for the first time; T2 closes when it is green. After the merge: spike cleanup (Q-63) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
