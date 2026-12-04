@@ -9,9 +9,9 @@
 | Field | Value |
 |---|---|
 | **Branch** | `f0-ddd` |
-| **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Scope stated by the person; research under way in `docs/research/` (done: `workflow.md`, `repos.md`, `brand.md`; running: `ui-stack.md`, `agent-tools.md`); answers to Q-1…Q-9 still open (Q-10 taken as recommended: all repos read-only, skipping `WMF-*`) |
+| **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Scope stated by the person; research under way in `docs/research/` (done: `workflow.md`, `repos.md`, `brand.md`, `agent-tools.md` — its [U] items are unverified; running: `ui-stack.md`); answers to Q-1…Q-9 still open (Q-10 taken as recommended: all repos read-only, skipping `WMF-*`) |
 | **Last stable point** | workflow v0.10.1 installed with `gw-init` |
-| **Next step** | commit `ui-stack.md` and `agent-tools.md` when they land, summarise the five notes to the person, get Q-1…Q-9 answered, then `grilling` + `domain-modeling` |
+| **Next step** | commit `ui-stack.md` when it lands, summarise the five notes to the person, get Q-1…Q-9 answered, then `grilling` + `domain-modeling` |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
