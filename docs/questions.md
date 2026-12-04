@@ -163,3 +163,73 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Yes: product name Galivelop ADE, acronym GVADE, command gade
 - Answer: ok
 - Answered: 2026-12-04
+
+## Q-19
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the version split 0.0 spike, 0.1 shell with one Claude session, 0.2 local models via gvc?
+- Recommendation: 0.0 footprint spike; 0.1 shell: workspaces (any git repo), workflow card, one ACP agent session (Claude Code) with approvals and diff view, git and GitHub basics; 0.2 local models: gvc over ACP, gmod picker, grun turn; later versions widen GitHub, evals, services
+
+## Q-20
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is gvc's ACP mode built in galivelop-developer as part of 0.2?
+- Recommendation: Yes: an ACP mode for gvc is a task in galivelop-developer, planned with 0.2
+
+## Q-21
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Does the ADE run the workflow's guards for every agent it drives?
+- Recommendation: Yes: the ADE runs the workflow's guards for every agent it drives (hook parity), so Codex, Gemini or gvc obey the same rules as Claude Code
+
+## Q-22
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is each agent session its own git worktree and branch?
+- Recommendation: Yes: one agent session = one git worktree and its own branch; the ADE creates and cleans them
+
+## Q-23
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Does GitHub login reuse gh, with device flow as fallback and the token in the keyring?
+- Recommendation: Yes: reuse gh's login when present, else GitHub's device flow; the token goes to the system keyring
+
+## Q-24
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Do API keys live in the system keyring, with a warned 0600 file as fallback?
+- Recommendation: Yes: API keys in the system keyring; where there is none (e.g. Steam Deck game mode), a 0600 file with a visible warning
+
+## Q-25
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: No telemetry, and updates from GitHub releases?
+- Recommendation: Yes: no telemetry at all; updates from GitHub releases, later from the marketplace installer
+
+## Q-26
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Does the ADE read the workflow's files now and ask upstream for JSON outputs later?
+- Recommendation: Yes: the ADE reads the workflow's stable formats (handoff, questions, ledger) now, and asks Galivelop-workflow for --json outputs when a panel needs them
+
+## Q-27
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the interface in Spanish and English from the first version?
+- Recommendation: Yes: interface in Spanish and English from the first version, following the system language
+
+## Q-28
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: On the Steam Deck, is the first target desktop mode without gamepad?
+- Recommendation: Yes: on the Deck, desktop mode at 1280x800 with keyboard, mouse and touch; gamepad and game mode later
