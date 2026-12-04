@@ -9,8 +9,8 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
-| **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Research done: eight notes in `docs/research/` (`[U]` items there are unverified); cross-repo synthesis in `repos.md` §3. Q-1…Q-9 answered (`docs/questions.md`), Q-10 applied as recommended. Key answers: MVP Linux + Windows; private; own harness for local models is the core goal; idle RAM under 180 MB; no black boxes |
-| **Last stable point** | F0 research complete (all notes committed); remote created: private GitHub repo `galivelop-ade` |
+| **Phase / task** | `0.0` — T1 footprint spike. F0 (design) is done: `docs/questions.md` Q-1…Q-45, `GLOSSARY.md`, `docs/adr/0001`-`0005`, `docs/marca.md`, `docs/roadmap.md`, research in `docs/research/` (`[U]` items unverified) |
+| **Last stable point** | F0 merged into `version/0.0.0` (pull request #1, merge `a912d89`), CI green |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
 | **Next step** | F0 done and merged into `version/0.0.0` (pull request #1, 2026-12-04). Next: T1 footprint spike (`docs/roadmap.md`): write `docs/tasks/T1.md` (the same minimal shell in Freya, iced and Tauri; idle RAM under 180 MB, start time, frame time; Steam Deck desktop mode and Windows; petrol accent on screen), on a `spike/` branch per the workflow's exploration rule, then T2's stack ADR from the figures |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
