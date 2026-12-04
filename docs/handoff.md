@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t3-tokens` (from `version/0.0.0` at `410aec1`) |
-| **Phase / task** | `0.0` — T3 done ([record](tasks/T3.md)): PR #3 `t3-tokens` → `version/0.0.0`, Linux and Windows CI green, merge confirmed by the person (2026-12-04). Compaction budget: 1 |
+| **Branch** | `p0-close` (from `version/0.0.0` at `4c6552d`, PR #3 merged): phase 0.0 close |
+| **Phase / task** | `0.0` close: `gw-opt-tokens` and `retro` measured the 5 sessions of the phase and their 8 proposals are open as Q-69..Q-76 in `docs/questions.md`, waiting for the person's answer. Compaction budget: 1 |
 | **Last stable point** | `t3-tokens` at the commit that carries this line: check green locally (8/8, tree of `1e90f93`), `compare` equal on 120 inherited tokens, CI green up to `5c0e8f3`. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Phase 0.0 closes with T3: run `gw-opt-tokens` and `retro` on the phase and present their proposals to the person; what they confirm is applied on a branch from `version/0.0.0`; then the three phases before `main` (AGENTS.md) and the PR `version/0.0.0` → `main` only when the person confirms |
+| **Next step** | Record the person's answers (`questions.py answer`), apply what they approve on `p0-close`, write `docs/records/retro-2026-12-04-phase-0.0.md` with its `**Status:**` line (figures: main 46.6M input, subagents 20.9M, main average context 105-121k), then the three phases before `main` and the PR `version/0.0.0` → `main` only when the person confirms |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
