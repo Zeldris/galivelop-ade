@@ -580,28 +580,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-65
 - Refs: T3
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: T3 tokens file: where it lives and its shape?
 - Recommendation: a) design/tokens.json at the repo root, the Portal's shape (W3C DTCG: nested groups, $value leaves, $type on the group, themes as color.oscuro and color.claro), self-contained (every value copied, no reference to another repo), with the ADE's names: the Portal neutrals (fondo, superficie, superficie-2, filete, borde-campo, tinta, tinta-2, texto-3) taken from the Portal's base.css (what runs, not its docs), accent (vivo, claro, hondo), the six states, the terminal's 16 ANSI colours plus cursor and selection from GVTerm, sombra, chamfers, letra and espacio steps, the three font families and the 200 ms transition; each token says its origin (portal, gvterm or ade) in $extensions.gvade.origen
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-66
 - Refs: T3
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: T3: how does the Rust code get the tokens?
 - Recommendation: a) A stdlib Python generator, tools/tokens.py, writes crates/gvade-core/src/tokens.rs (one Theme struct with an OSCURO and a CLARO constant, colours as plain RGBA bytes so the core stays free of Freya; gvade turns them into Freya colours); the file is committed and generated-check.py (a generated entry in .claude/gw.json) fails when it is stale. Not chosen: build.rs with serde_json (more dependencies and build time) or parsing the JSON at run time (errors show only when the app runs)
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-67
 - Refs: T3
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: T3 brand check: what form and what does it reject?
 - Recommendation: a) A Rust integration test, crates/gvade/tests/brand.rs, so cargo test runs it on Linux and Windows: it scans every .rs under crates/ except the generated tokens.rs and fails on colour literals (hex strings, Color::from_rgb/argb/hsv, Freya's named colours), blur and backdrop, gradients, corner radius and any shadow not built from the sombra token; a line is exempt when the line above says // brand: allowed, <reason> (the Portal's rule). A second test computes the contrasts of docs/marca.md from the tokens (every state and accent text tone >= 4.5:1 on fondo, superficie and superficie-2, except the light accent on superficie-2, which the sheet already forbids). Emoji and exclamation marks in interface strings wait for the i18n task, where the strings will live
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-68
 - Refs: T3
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: T3: how are the inherited values (Portal neutrals, GVTerm terminal palette) kept equal to their sources?
 - Recommendation: a) tools/tokens.py compare: reads ../Portal-Galivelop/src/estilos/base.css and ../galivelop-terminal/scripts/build_themes.py when they are next to the repo and lists every inherited token whose value differs; run by hand (now, and whenever a sibling's brand changes), not in the check, because CI has no sibling repos and a test that passes by skipping would lie
+- Answer: a
+- Answered: 2026-12-04

@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t3-tokens` (from `version/0.0.0` at `410aec1`) |
-| **Phase / task** | `0.0` — T3 in progress: sources read (Portal `front/tokens.json` and `src/estilos/base.css`, GVTerm `scripts/build_themes.py`); format questions Q-65…Q-68 asked, nothing written yet. Compaction budget: 1 |
+| **Phase / task** | `0.0` — T3 in progress ([record](tasks/T3.md)): Q-65…Q-68 answered (all as recommended); record written; implementation dealt to a `gw-worker` (sonnet medium). Compaction budget: 1 |
 | **Last stable point** | `version/0.0.0` at `410aec1`: T1 and T2, Linux and Windows CI green. Spike worktrees and branches `spike/t1-freya`, `spike/t1-iced`, `spike/t1-tauri` removed (local and remote); `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16, the box kept |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T3: record the person's answers to Q-65…Q-68 (`questions.py answer`), write `docs/tasks/T3.md`, then deal the tokens file, generator and brand test to a `gw-worker` (sonnet medium). Note: the Portal's `docs/marca.md` gives dark `--fondo-alterno` `#111f29` but its `base.css` `--superficie-2` is `#16242e`; the CSS (what runs) is taken |
+| **Next step** | T3: review the worker's commits (tokens JSON, `tools/tokens.py`, generated `tokens.rs`, brand and contrast tests), run the check, then `tools/tokens.py compare` on the Deck and write its result in the record |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
