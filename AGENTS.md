@@ -144,4 +144,6 @@ plans, decides and reviews. This line is the authorisation the agent's own instr
 - Stack: not decided yet (it comes out of F0). Install: —. No build or test command yet: the check only runs the
   workflow's own scripts; add the real one with the first build file (`check` in `.claude/gw.json`).
 - Languages: docs in English with Spanish as secondary; code and identifiers in English.
-- Task ids: a capital letter and a number (`F0`, `D12`). Own skills use the `gade-` prefix.
+- Task ids: a capital letter and a number (`F0`, `D12`). Own skills and commands use the `gvade-` prefix; the CLI is `gvade`.
+- Branch flow: work branch → pull request → `version/<x.y.z>` → pull request → `main` (`pushToProtected: "pr"`).
+  A work branch never goes straight to `main`; the version branch is cut from `main` for each roadmap version.

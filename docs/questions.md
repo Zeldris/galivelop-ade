@@ -1,0 +1,408 @@
+# Questions
+
+Questions for the user, one entry each; `python3 .claude/gw/scripts/questions.py` reads and rewrites this
+file (format: header of scripts/questions.py). Answer by number: `questions.py answer "5. a, 6. ok"`.
+
+## Q-1
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Which platforms?
+- Recommendation: Linux first (Steam Deck included), then Windows, macOS later
+- Answer: MVP on Linux and Windows; macOS later and apart
+- Answered: 2026-12-04
+
+## Q-2
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Who is it for: only you or public?
+- Recommendation: Own use first, designed to be publishable (licence, installer, updates, no telemetry)
+- Answer: Private for now; the person decides on making it public once finished
+- Answered: 2026-12-04
+
+## Q-3
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: How are agent CLIs integrated: embedded terminal or own UI over their protocols?
+- Recommendation: Own UI over each CLI's structured protocol, terminal as fallback; subscriptions only through the official CLI
+- Answer: Agent's choice; take galivelop-terminal (the GVTerm mod) into account for reuse without mixing the two
+- Answered: 2026-12-04
+
+## Q-4
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Our own agent loop for APIs and local models?
+- Recommendation: Not in the first version: drive existing agents and leave a seam for our own
+- Answer: Yes: the most important goal of the ADE is using local models in the best way possible and the harness; study galivelop-developer for ideas
+- Answered: 2026-12-04
+
+## Q-5
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: What is the first slice of GitHub control?
+- Recommendation: First repos, branches, pull requests, reviews, issues and Actions; the rest in phases
+- Answer: Start with the primary developer features and widen them in later versions
+- Answered: 2026-12-04
+
+## Q-6
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: What does local-first mean here, and is sync between machines needed?
+- Recommendation: Works offline, data on disk, secrets in the system keyring, no server of ours; no sync yet
+- Answer: Agreed (offline; data on disk; secrets in the keyring; no server of ours; no sync); no black boxes as in every Galivelop project
+- Answered: 2026-12-04
+
+## Q-7
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Which measurable lightness limits?
+- Recommendation: Under 200 MB RAM idle without models, startup under 1 s, binary under 50 MB
+- Answer: Under 180 MB (taken as idle RAM without models; startup and binary targets as recommended)
+- Answered: 2026-12-04
+
+## Q-8
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is a code editor included?
+- Recommendation: File and diff viewer plus the external editor; no full editor
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-9
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Only workflow repos, or any git repo?
+- Recommendation: Any git repo; workflow repos get the extra features
+- Answer: Any git repo; on a workflow repo it shows the workflow options and the panels we add
+- Answered: 2026-12-04
+
+## Q-10
+- Refs: F0
+- Status: accepted-risk
+- Asked: 2026-12-04
+- Question: Which repos are reviewed for ideas?
+- Recommendation: All repos in the development folder, read-only, skipping copies such as WMF-*
+- Accepted: 2026-12-04
+
+## Q-11
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does the ADE drive galivelop-code (gvc) as its local-model harness instead of building a second harness?
+- Recommendation: Yes: one harness for the ecosystem, in galivelop-code (gvc), where the evidence and benches live; the ADE drives it over a structured protocol like any agent CLI and adds the cockpit (gmod picker, grun lock, gve evals)
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-12
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is ACP the ADE's internal model for talking to agents?
+- Recommendation: Yes: ACP as the ADE's internal agent model; native adapters (Claude stream-json, Codex app-server) where an agent lacks ACP
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-13
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does Claude access go by API key or by the subscription through the unmodified official CLI, never handling Claude credentials?
+- Recommendation: Yes: two paths, an API key, and the person's subscription only through the unmodified official claude binary; the ADE never reads or stores Claude.ai credentials
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-14
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the core in Rust, with the UI toolkit chosen by a footprint spike?
+- Recommendation: Yes: Rust core; a footprint spike of Freya, iced and Tauri on the Deck and on Windows against the 180 MB idle budget decides the UI toolkit
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-15
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the Windows machine lock built in galivelop-runtime as a prerequisite?
+- Recommendation: Yes: a Windows implementation of grun.lock/1 is a task in galivelop-runtime, a prerequisite of local models on Windows; the ADE never adds its own lock
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-16
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Do repos declare what the ADE controls in a manifest owned by the gade namespace?
+- Recommendation: Yes: each repo declares its services, commands, ports and panels in a manifest whose schema the ADE defines in its gade namespace; the marketplace reuses it later
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-17
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are ADE sessions stored as plain JSONL files outside the repos?
+- Recommendation: Yes: sessions and events stored as plain JSONL files (gade.session/1) in the app data dir per repo, readable outside the ADE; nothing written inside repos except what the workflow already owns
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-18
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the product named Galivelop ADE (GVADE, command gade)?
+- Recommendation: Yes: product name Galivelop ADE, acronym GVADE, command gade
+- Answer: ok for the name (Galivelop ADE, GVADE); commands, skills and the repo manifest namespace use `gvade` / the `gvade-` prefix instead of `gade` (the person, 2026-12-04, with round 2)
+- Answered: 2026-12-04
+
+## Q-19
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the version split 0.0 spike, 0.1 shell with one Claude session, 0.2 local models via gvc?
+- Recommendation: 0.0 footprint spike; 0.1 shell: workspaces (any git repo), workflow card, one ACP agent session (Claude Code) with approvals and diff view, git and GitHub basics; 0.2 local models: gvc over ACP, gmod picker, grun turn; later versions widen GitHub, evals, services
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-20
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is gvc's ACP mode built in galivelop-developer as part of 0.2?
+- Recommendation: Yes: an ACP mode for gvc is a task in galivelop-developer, planned with 0.2
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-21
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does the ADE run the workflow's guards for every agent it drives?
+- Recommendation: Yes: the ADE runs the workflow's guards for every agent it drives (hook parity), so Codex, Gemini or gvc obey the same rules as Claude Code
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-22
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is each agent session its own git worktree and branch?
+- Recommendation: Yes: one agent session = one git worktree and its own branch; the ADE creates and cleans them
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-23
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does GitHub login reuse gh, with device flow as fallback and the token in the keyring?
+- Recommendation: Yes: reuse gh's login when present, else GitHub's device flow; the token goes to the system keyring
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-24
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Do API keys live in the system keyring, with a warned 0600 file as fallback?
+- Recommendation: Yes: API keys in the system keyring; where there is none (e.g. Steam Deck game mode), a 0600 file with a visible warning
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-25
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: No telemetry, and updates from GitHub releases?
+- Recommendation: Yes: no telemetry at all; updates from GitHub releases, later from the marketplace installer
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-26
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does the ADE read the workflow's files now and ask upstream for JSON outputs later?
+- Recommendation: Yes: the ADE reads the workflow's stable formats (handoff, questions, ledger) now, and asks Galivelop-workflow for --json outputs when a panel needs them
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-27
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the interface in Spanish and English from the first version?
+- Recommendation: Yes: interface in Spanish and English from the first version, following the system language
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-28
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: On the Steam Deck, is the first target desktop mode without gamepad?
+- Recommendation: Yes: on the Deck, desktop mode at 1280x800 with keyboard, mouse and touch; gamepad and game mode later
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-29
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is a Workspace one git repo opened in the ADE?
+- Recommendation: Yes: Workspace = one git repo opened in the ADE, with or without the workflow; avoid project and folder
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-30
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are Agent, Model and Provider three separate terms?
+- Recommendation: Yes: Agent = a program that works on a workspace for the person (Claude Code, Codex, gvc); Model = the LLM it uses; Provider = where a model runs (Anthropic API, Ollama, llama-server); avoid backend and engine
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-31
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does Turn keep gvc's meaning, with grun's turn shown as the GPU lock?
+- Recommendation: Yes: Turn keeps gvc's meaning (one model reply and what the harness does with it); grun's Ollama turn is shown as the GPU lock (holder, queue)
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-32
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Do API models go through gvc, with no tool loop of the ADE's own?
+- Recommendation: Yes: the ADE has no tool loop of its own; API models go through gvc once it has an OpenAI-compatible engine (asked of galivelop-developer), meanwhile through agents that support them; no plain chat in 0.x
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-33
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Do approval rules start from .claude/settings.json permissions for every agent?
+- Recommendation: Yes: approval rules start from the permissions in .claude/settings.json for every agent (guard parity), ADE additions in the repo manifest, personal overrides in the app data folder
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-34
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does an ended session keep its worktree and branch until merged or discarded?
+- Recommendation: Yes: an ended session keeps its worktree and branch until merged or discarded by the person; its transcript stays; a cleanup view lists them
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-35
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are repo panels declarative, with no repo code inside the ADE?
+- Recommendation: Yes: panels are declarative (a file or a command's output shown as table, list or log); no repo code runs inside the ADE; commands run as visible processes
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-36
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Can a session be tied to a workflow task id, with spend per task and session?
+- Recommendation: Yes: a session may be tied to one workflow task id, and spend from the ledger is shown per task and per session
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-37
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are these five decisions recorded as ADRs?
+- Recommendation: Yes: five ADRs: ACP as the one agent model; gvc as the local harness, no own tool loop; Claude only by API key or the unmodified CLI; guard parity; one session per worktree and branch. The stack waits for the 0.0 spike
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-38
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does the ADE's marca.md derive from Portal-Galivelop's, dark first?
+- Recommendation: Yes: docs/marca.md for the ADE derives from Portal-Galivelop's canonical one, adds tokens for dense UI (code, diff, terminal, states), dark first and light too, written in F0
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-39
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the ADE's accent petrol (hue 211, #0097ac / #008094)?
+- Recommendation: Petrol, OKLCH hue 211, the widest free gap between developer teal (189) and Portal celeste (233): vivo #0097ac, hondo #008094 (4.53:1 on paper, white on it 4.65:1), claro #0097ac (5.20:1 on night); computed with the Portal's OKLCH rule; the accent marks titles, the active item and selection, and carries no meaning (as in Terminal)
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-40
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: No red: removed lines and ANSI red as magenta with a glyph, palette shared with GVTerm?
+- Recommendation: Yes: no red in the ADE; removed lines and ANSI red show as the family magenta, always with a +/- glyph or cross; the terminal palette is shared with GVTerm from one data file
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-41
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: No spinners: running shown as a filled circle plus elapsed time?
+- Recommendation: Yes: no spinners or blinking; a running state is a fixed filled circle plus elapsed time as text; streamed text appears as it arrives; reduced motion respected
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-42
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Mono for code and data, Literata for agent prose, Big Shoulders only for large headings?
+- Recommendation: Yes: JetBrains Mono for code, terminal, data and labels; Literata for agent prose and Markdown previews; Big Shoulders only for large headings (welcome, about); a compact UI scale on the Portal's --letra steps, code size adjustable
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-43
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Grid only in empty states; chamfer on buttons and cards only; one shadow for floating layers?
+- Recommendation: Yes: visible 24 px grid only in empty states, welcome and about; chamfer on buttons and cards only; square corners on panes, lists, tabs and inputs; one shadow for floating menus, command palette and dialogs
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-44
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Agent states: idle, working, awaiting approval, failed, done, cancelled, each with icon and colour as proposed?
+- Recommendation: Yes: idle dotted circle (neutral), working filled circle (celeste), awaiting approval triangle (amber, Terminal's exception), failed cross (magenta), done check (ok green), cancelled dash (neutral); always icon plus text
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-45
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Short name GVADE and monogram GVA, with a plain accent square meanwhile?
+- Recommendation: Yes: short name GVADE, monogram GVA (GV + one letter, like GVT); until galivelop-image-generator draws it, a plain chamfered square in the accent
+- Answer: ok
+- Answered: 2026-12-04

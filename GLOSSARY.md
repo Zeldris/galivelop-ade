@@ -26,3 +26,62 @@ them up to date (skill `domain-modeling`). The workflow never overwrites this fi
 ## Project terms
 
 <!-- **Term**: definition, and where it lives in the code. -->
+
+**Workspace**:
+One git repository opened in the ADE, whether or not it uses Galivelop-workflow.
+_Avoid_: project, folder
+
+**Agent**:
+A program that works on a workspace for the person, such as Claude Code, Codex or `gvc`.
+_Avoid_: bot, assistant, backend
+
+**Model**:
+The language model an agent uses.
+_Avoid_: engine, AI
+
+**Provider**:
+Where a model runs: a remote API (Anthropic, OpenAI-compatible) or a local server (Ollama, llama-server).
+_Avoid_: backend, engine, host
+
+**Agent session**:
+One conversation between the person and one agent, working in its own worktree and branch of a repo.
+_Avoid_: chat, thread, run
+
+**Harness**:
+The program that turns a model's replies into actions on a repo (read, search, edit, finish) under the person's
+rules; for local models it is `gvc`, not the ADE.
+_Avoid_: wrapper, runner, agent loop
+
+**Guard parity**:
+The rule that every agent the ADE drives obeys the same workflow guards as Claude Code does.
+
+**Approval**:
+The person's yes or no to one action an agent asks to take.
+_Avoid_: permission prompt, confirmation
+
+**Workflow card**:
+The ADE's summary of a repo that uses Galivelop-workflow: branch, task, next step, check and open questions.
+_Avoid_: dashboard, status panel
+
+**Repo manifest**:
+The file in which a repo declares, in the `gvade` namespace, what the ADE can show and run for it.
+_Avoid_: project config, plugin file
+
+**Turn**:
+One model reply and what the harness does with it.
+_Avoid_: round, step
+
+**GPU lock**:
+The machine-wide reservation of the GPU that local model work takes in turns; the ADE shows who holds it and who
+waits.
+_Avoid_: Ollama turn, GPU turn
+
+**Panel**:
+A view a repo manifest declares: a file or a command's output shown as a table, list or log, with no repo code
+running inside the ADE.
+_Avoid_: plugin, widget, extension
+
+**Task**:
+A unit of planned work with a workflow id (`F0`, `D12`); an agent session may be tied to one, and spend is counted
+per task and per session.
+_Avoid_: ticket, issue (an issue is GitHub's)

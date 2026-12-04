@@ -1,0 +1,112 @@
+# Roadmap
+
+Versions of Galivelop ADE, from the F0 design (`docs/questions.md` Q-1 to Q-45, `GLOSSARY.md`, `docs/adr/`,
+`docs/marca.md`). Each version is a goal line and a table of tasks; the order inside a version is the order of work.
+
+## Identifiers
+
+- `F0` is the design phase. Tasks are `T<n>`, numbered across versions and never reused; each task that gets code
+  has its record in `docs/tasks/T<n>.md`.
+- Work that belongs to another repo is listed under "External blockers" with that repo's name, never as a `T` task.
+
+## Version rule
+
+- Semver; while in `0.x`, a breaking change bumps the minor version. Tags are `vX.Y.Z`.
+- Branch flow: work branch → pull request → `version/<x.y.0>` → pull request → `main`. The version branch is cut
+  from `main` when its version starts.
+- A task's status is `pending`, `in progress`, `done (YYYY-MM-DD)`, `postponed` or `dropped`, with the reason for
+  the last two.
+
+## `0.0` — Design and spike
+
+Decide the stack by measuring it, and leave the project ready to build.
+
+| Id | Task | Status |
+|---|---|---|
+| F0 | Domain-driven design: research, questions Q-1 to Q-45, glossary, ADRs 0001-0005, brand sheet, this roadmap | done (2026-12-04) |
+| T1 | Footprint spike: the same minimal shell (window, file list, text view, terminal pane, a streamed text pane) in Freya, iced and Tauri; idle RAM (limit 180 MB), start time and frame time measured on the Steam Deck in desktop mode and on Windows; the petrol accent seen on screen | pending |
+| T2 | ADR with the stack chosen from T1's figures; build, test and lint commands in the check (`check` in `.claude/gw.json`) and in CI for Linux and Windows | pending |
+| T3 | Tokens from `docs/marca.md` in a format-neutral JSON, and the brand check (colours only from tokens, no blur, gradients or rounded corners) | pending |
+
+## `0.1` — Shell
+
+Open any repo, see its workflow state and work in it with one Claude Code session, with approvals, diffs, git and
+the basics of GitHub.
+
+| Id | Task | Status |
+|---|---|---|
+| T4 | Workspaces: open any git repo, recent list, file tree and a read-only file view | pending |
+| T5 | Workflow card: branch, task, next step, check and open questions, read from the workflow's files | pending |
+| T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md)) | pending |
+| T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)) | pending |
+| T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)) | pending |
+| T9 | Diff view of a session's changes, with accept, reject and commit | pending |
+| T10 | Terminal pane with the GVTerm palette | pending |
+| T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts | pending |
+| T12 | GitHub login (reuse `gh`, else device flow; token in the system keyring), pull requests (list, create, view) and CI status | pending |
+| T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | pending |
+| T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
+| T15 | Interface in Spanish and English, following the system language | pending |
+| T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit | pending |
+| T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md` | pending |
+
+## `0.2` — Local models
+
+Local models through `gvc` as the harness, with the GPU shared fairly between tools. This is the ADE's main goal.
+
+| Id | Task | Status |
+|---|---|---|
+| T17 | `gvc` adapter over ACP, model picker from `gvc`'s measured catalogue and the machine level ([ADR 0002](adr/0002-gvc-is-the-local-harness.md)) | pending |
+| T18 | GPU lock view: who holds it and who waits (`grun.lock/1`); warning before starting heavy work while it is held | pending |
+| T19 | Turn trace: rendered prompt, token counts, sampling settings, actions and their results per turn (`gdev.event/1`) | pending |
+| T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
+
+## `0.3` — GitHub
+
+The rest of what GitHub offers for daily work, in the ADE's own views.
+
+| Id | Task | Status |
+|---|---|---|
+| T21 | Pull request review: files, comments, suggestions, review submit, merge with the workflow's guards | pending |
+| T22 | Issues: list, filter, create, comment, link to a task id | pending |
+| T23 | Actions: runs, failed jobs with the failing lines only, re-run | pending |
+| T24 | Releases and tags; notifications | pending |
+
+## `0.4` — Ecosystem
+
+What each Galivelop repo exposes, shown and run from the ADE without its code running inside.
+
+| Id | Task | Status |
+|---|---|---|
+| T25 | Repo manifest (`gvade` namespace): schema, reading and validation | pending |
+| T26 | Declarative panels from the manifest: a file or a command's output as a table, list or log | pending |
+| T27 | Services: start, stop and watch the processes a manifest declares (queues, servers, watchers), output visible | pending |
+| T28 | Evaluations: `gve` runs and their results per model and task | pending |
+
+## `0.5` — More agents
+
+Several agents and sessions side by side.
+
+| Id | Task | Status |
+|---|---|---|
+| T29 | Adapters for Codex, Gemini CLI and opencode, and any agent that speaks ACP | pending |
+| T30 | API models through `gvc`'s OpenAI-compatible engine | pending |
+| T31 | Parallel sessions: several at once, their state and spend in one view | pending |
+
+## External blockers
+
+| Repo | Needed for | What | Status |
+|---|---|---|---|
+| galivelop-developer | `0.2` (T17) | ACP mode for `gvc` | to ask |
+| galivelop-runtime | `0.2` (T18) on Windows | a Windows implementation of `grun.lock/1` | to ask |
+| galivelop-developer | `0.5` (T30) | an OpenAI-compatible engine in `gvc` | to ask |
+| Galivelop-workflow | `0.1` (T5, T8) when a panel needs it | `--json` output of the scripts the ADE reads; guards callable outside Claude Code's hook runner | to ask |
+| galivelop-terminal | `0.1` (T10) | the ANSI palette as a shared data file | to ask |
+| galivelop-image-generator | brand | the GVA monogram | to ask |
+
+## Later
+
+- macOS.
+- Steam Deck game mode and gamepad.
+- Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
+- Making the repository public (the person decides when the ADE is finished).
