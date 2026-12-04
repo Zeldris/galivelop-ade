@@ -71,6 +71,8 @@ pub struct OpenWorkspace {
     pub loading: bool,
     /// The number of the last scan asked for.
     ticket: u64,
+    /// A refresh was asked for while a scan was on its way: another follows its answer.
+    again: bool,
 }
 
 impl OpenWorkspace {
@@ -438,10 +440,22 @@ impl Model {
         }
     }
 
-    /// Looks again at the active workspace (F5 and window focus).
+    /// Looks again at the active workspace (F5 and window focus). While a scan of it is on its way, however often this
+    /// is asked, one more follows the answer.
     pub fn refresh(&mut self) {
-        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
-            self.queue_scan(&root);
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        match self.sessions.get_mut(&root) {
+            Some(session) if session.loading => session.again = true,
+            _ => self.queue_scan(&root),
+        }
+    }
+
+    /// Selects a visible row of the active tree without opening anything, for the keyboard to move from it.
+    pub fn select_row(&mut self, path: &Path) {
+        if let Some(session) = self.ready() {
+            session.tree.select(path);
         }
     }
 
@@ -510,6 +524,7 @@ impl Model {
             file_revision: 0,
             loading: false,
             ticket: 0,
+            again: false,
         };
         self.sessions.insert(root.to_path_buf(), session);
     }
@@ -528,6 +543,7 @@ impl Model {
         self.tickets += 1;
         session.ticket = self.tickets;
         session.loading = true;
+        session.again = false;
         let file = session.file.as_ref().map(|file| file.path.clone());
         self.queue(Work::Scan {
             root: root.to_path_buf(),
@@ -551,6 +567,7 @@ impl Model {
             return;
         }
         session.loading = false;
+        let again = std::mem::take(&mut session.again);
         match found {
             Ok(scanned) => {
                 session.status = Status::Ready(scanned.workspace);
@@ -570,6 +587,9 @@ impl Model {
             }
             Err(Unopened::Missing) => session.status = Status::Missing,
             Err(Unopened::Unverified { reason }) => session.status = Status::Unverified(reason),
+        }
+        if again {
+            self.queue_scan(root);
         }
     }
 

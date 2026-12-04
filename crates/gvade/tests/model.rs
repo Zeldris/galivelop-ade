@@ -290,10 +290,34 @@ fn a_late_answer_does_not_undo_a_newer_one() {
     model.refresh();
     let older = model.take_jobs().pop().expect("a job").run();
     write(&alpha, "newer.txt", "");
-    model.refresh();
+    // Opening it again asks anew, whatever is on its way.
+    model.open(&alpha).expect("opens");
     settle(&mut model);
     model.apply(older);
     assert_eq!(rows(&model), ["src", "newer.txt", "readme.txt"]);
+}
+
+#[test]
+fn refreshes_asked_while_one_is_on_its_way_become_a_single_one_after_it() {
+    let scratch = scratch();
+    let alpha = project(scratch.path(), "alpha");
+    let mut model = start(scratch.path());
+    open(&mut model, &alpha);
+    model.refresh();
+    let first = model.take_jobs().pop().expect("a job").run();
+    write(&alpha, "later.txt", "");
+    model.refresh();
+    model.refresh();
+    model.refresh();
+    assert!(!model.has_jobs(), "nothing piles up");
+
+    model.apply(first);
+    let mut jobs = model.take_jobs();
+    assert_eq!(jobs.len(), 1);
+    assert!(model.active().expect("active").loading);
+    model.apply(jobs.pop().expect("a job").run());
+    assert!(!model.has_jobs());
+    assert!(rows(&model).contains(&"later.txt".to_string()));
 }
 
 #[test]

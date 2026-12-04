@@ -12,13 +12,15 @@ use super::sidebar::Sidebar;
 use super::tree_handle::TreeHandle;
 use super::tree_pane::TreePane;
 use super::widgets::action;
-use crate::model::Model;
+use crate::model::{Model, Status};
 use crate::{strings, theme};
 
 #[derive(PartialEq)]
 pub struct Workspace {
     /// The width of the tree pane, which the handle changes.
     pub tree_width: State<f32>,
+    /// Whether the person hid the tree pane (Ctrl+B).
+    pub tree_hidden: State<bool>,
 }
 
 impl Component for Workspace {
@@ -31,6 +33,13 @@ impl Component for Workspace {
             BARRA_LATERAL_ANCHO
         };
 
+        let model = use_consume::<State<Model>>();
+        // The tree pane is where a workspace that cannot be used says why and is closed: that is never hidden.
+        let unusable = model.read().active().is_some_and(|session| {
+            matches!(session.status, Status::Missing | Status::Unverified(_))
+        });
+        let show_tree = unusable || !*self.tree_hidden.read();
+
         let sidebar = region(strings::SIDEBAR, OSCURO.superficie_2)
             .width(Size::px(sidebar_width))
             .height(Size::fill())
@@ -39,21 +48,30 @@ impl Component for Workspace {
             .width(Size::fill())
             .height(Size::px(ESPACIO_56))
             .child(Header);
-        let tree = region(strings::TREE, OSCURO.superficie)
-            .width(Size::px(*self.tree_width.read()))
-            .height(Size::fill())
-            .child(TreePane);
+        let tree = show_tree.then(|| {
+            region(strings::TREE, OSCURO.superficie)
+                .key(1)
+                .width(Size::px(*self.tree_width.read()))
+                .height(Size::fill())
+                .child(TreePane)
+        });
         let view = region(strings::FILE_VIEW, OSCURO.fondo)
             .expanded()
             .child(FileView);
-        // The handle lies over the view, so that the tree and its scrollbar keep their whole width.
-        let view_and_handle = rect().expanded().child(view).child(TreeHandle {
-            width: self.tree_width,
-        });
+        // The handle lies over the view, so that the tree and its scrollbar keep their whole width. The keys keep the
+        // view as it is when the tree beside it comes and goes.
+        let view_and_handle =
+            rect()
+                .key(2)
+                .expanded()
+                .child(view)
+                .maybe_child(show_tree.then_some(TreeHandle {
+                    width: self.tree_width,
+                }));
         let panes = rect()
             .expanded()
             .horizontal()
-            .child(tree)
+            .maybe_child(tree)
             .child(view_and_handle);
 
         rect().expanded().horizontal().child(sidebar).child(
