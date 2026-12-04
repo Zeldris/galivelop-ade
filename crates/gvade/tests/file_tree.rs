@@ -228,7 +228,9 @@ fn choose(runner: &mut TestingRunner, name: &str) {
 }
 
 /// The paragraphs of the file view: what each reads, where it is and what is selected in it.
-fn lines(runner: &TestingRunner) -> Vec<(String, Bounds, Vec<(usize, usize)>)> {
+type Line = (String, Bounds, Vec<(usize, usize)>);
+
+fn lines(runner: &TestingRunner) -> Vec<Line> {
     runner.find_many(|node, element| {
         let paragraph = Paragraph::try_downcast(element)?;
         let read: String = paragraph
@@ -292,7 +294,8 @@ fn a_tree_of_thousands_of_rows_draws_only_those_in_sight() {
     let rows = |runner: &TestingRunner| {
         runner
             .find_many(|_, element| {
-                let name = element.accessibility().builder.label()?;
+                let node = element.accessibility();
+                let name = node.builder.label()?;
                 (name.starts_with('f') && name.ends_with(".txt")).then_some(())
             })
             .len()
@@ -341,7 +344,8 @@ fn enter_on_the_focused_row_opens_the_file() {
     });
     let (mut runner, _) = start(&place, WIDE, 1.);
     choose(&mut runner, "one.txt");
-    // The next stop of the focus after a row is the row below it.
+    // The next stops of the focus after a row are the rows below it: the repository's own file, then the other.
+    key(&mut runner, NamedKey::Tab);
     key(&mut runner, NamedKey::Tab);
     key(&mut runner, NamedKey::Enter);
     assert!(reads(&runner, "second file"));
@@ -473,7 +477,10 @@ fn a_missing_workspace_offers_close_and_remove_from_recent_in_place_of_the_tree(
     click(&mut runner, at);
     assert!(place.saved().recent().is_empty());
     assert!(shows(&runner, &notice), "it stays open");
-    assert!(named(&runner, strings::REMOVE_FROM_RECENT).is_empty(), "done");
+    assert!(
+        named(&runner, strings::REMOVE_FROM_RECENT).is_empty(),
+        "done"
+    );
 
     let at = one(&runner, strings::CLOSE).centre();
     click(&mut runner, at);
@@ -524,18 +531,17 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
     for size in [NARROW, WIDE] {
         for scale in [1., 2.] {
             let (mut runner, _) = start(&place, size, scale);
-                wait(&mut runner, "the tree", |r| !named(r, "deep").is_empty());
+            wait(&mut runner, "the tree", |r| !named(r, "deep").is_empty());
             for folder in folders.split(' ') {
-                // The deeper folders may be below the window.
-                if named(&runner, folder).is_empty() {
-                    let at = one(&runner, strings::TREE).centre();
-                    runner.scroll(at, (0., -100_000.));
-                    settle(&mut runner);
-                }
-                if named(&runner, "leaf.txt").is_empty() {
-                    choose(&mut runner, folder);
-                }
+                // The deeper folders are below the window, or partly so: from the bottom of the tree they are whole.
+                let at = one(&runner, strings::TREE).centre();
+                runner.scroll(at, (0., -100_000.));
+                settle(&mut runner);
+                choose(&mut runner, folder);
             }
+            wait(&mut runner, "the deepest file", |r| {
+                !named(r, "leaf.txt").is_empty()
+            });
             let tree = one(&runner, strings::TREE);
             let at = tree.centre();
             runner.scroll(at, (0., -100_000.));
@@ -549,7 +555,10 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             let leaf = one(&runner, "leaf.txt");
             let text = label_in(&runner, strings::TREE, "leaf.txt");
             assert!(text.inside(leaf), "{text:?} {leaf:?}");
-            assert!(text.width() > 40. * scale, "deep names stay readable: {text:?}");
+            assert!(
+                text.width() > 40. * scale,
+                "deep names stay readable: {text:?}"
+            );
 
             choose(&mut runner, &name);
             let view = one(&runner, strings::FILE_VIEW);
@@ -557,7 +566,10 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             assert!(notice.inside(view), "{notice:?} in {view:?}");
             let shown = line(&runner, &long);
             let number = label_in(&runner, strings::FILE_VIEW, "1");
-            assert!(shown.top >= notice.bottom - 0.5, "{shown:?} under {notice:?}");
+            assert!(
+                shown.top >= notice.bottom - 0.5,
+                "{shown:?} under {notice:?}"
+            );
             assert!(number.inside(view) && number.right <= shown.left + 0.5);
             assert!(shown.width() > view.width(), "one row, not wrapped");
             assert!(shown.height() <= 24. * scale + 0.5, "{shown:?}");
@@ -566,7 +578,8 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             runner.scroll(view.centre(), (-1_000_000., 0.));
             settle(&mut runner);
             let shown = line(&runner, &long);
-            assert!(shown.right <= view.right + 0.5, "{shown:?} in {view:?}");
+            // The scroll moves by whole pixels.
+            assert!(shown.right < view.right + scale, "{shown:?} in {view:?}");
         }
     }
 }

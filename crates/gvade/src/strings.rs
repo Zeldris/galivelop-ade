@@ -263,3 +263,20 @@ pub fn ago(time: RelativeTime) -> String {
     let unit = if time.count == 1 { one } else { many };
     format!("{} {unit} ago", time.count)
 }
+
+// The tree and the file view.
+pub const FOLDER_OPEN_MARK: &str = "▾";
+pub const FOLDER_CLOSED_MARK: &str = "▸";
+pub const NO_FILES: &str = "No files";
+pub const NOTHING_OPEN: &str = "Choose a file in the tree to see it here.";
+pub const TRUNCATED: &str = "This file is too large: only its beginning is shown.";
+pub const LOSSY: &str = "This file is not valid UTF-8: some characters are replaced.";
+pub const FILE_TEXT: &str = "File contents";
+pub const CLOSE: &str = "Close";
+pub const REMOVE_FROM_RECENT: &str = "Remove from recent";
+
+/// What a binary file of `size` bytes shows.
+pub fn binary_file(size: u64) -> String {
+    let unit = if size == 1 { "byte" } else { "bytes" };
+    format!("Binary file of {size} {unit}: its contents are not shown.")
+}
