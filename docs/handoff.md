@@ -11,6 +11,7 @@
 | **Branch** | `f0-ddd` |
 | **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Scope stated by the person; research done: five notes in `docs/research/` (`workflow.md`, `repos.md`, `brand.md`, `agent-tools.md` — its [U] items are unverified, `ui-stack.md`), summarised to the person; answers to Q-1…Q-9 still open (Q-10 taken as recommended: all repos read-only, skipping `WMF-*`) |
 | **Last stable point** | workflow v0.10.1 installed with `gw-init` |
+| **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
 | **Next step** | get Q-1…Q-9 answered, then `grilling` + `domain-modeling` (first decisions: driving CLIs vs subscription terms, UI stack via a footprint spike on the Deck) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
