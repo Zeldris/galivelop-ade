@@ -116,5 +116,9 @@ plus:
 ## Where it applies
 
 The app shell, the terminal pane, code and diff views, the installer, the "about" screen, the README and any web page
-of the ADE. The tokens live in a format-neutral JSON (like the Portal's `front/tokens.json`) once the stack is chosen,
-and a check like the Portal's `marca.test.ts` rejects colours outside the tokens, blur, gradients and rounded corners.
+of the ADE. The tokens live in the format-neutral [`design/tokens.json`](../design/tokens.json) (the Portal's
+`front/tokens.json` shape, an origin on every token); `python3 tools/tokens.py generate` writes
+`crates/gvade-core/src/tokens.rs` from it (`generated-check.py` fails when it is stale) and `python3 tools/tokens.py
+compare` checks the inherited values against the Portal and GVTerm. `crates/gvade/tests/brand.rs` rejects colours
+outside the tokens, blur, gradients, rounded corners and shadows not built from `sombra`, and
+`crates/gvade-core/src/contrast.rs` checks the contrast pairs of this sheet.
