@@ -409,7 +409,7 @@
   ],
   "installLocal": false,
   "workerHint": true,
-  "projectSkillPrefix": "gade-",
+  "projectSkillPrefix": "gvade-",
   "prepushCiWarn": true,
   "prepushCiWarnTimeout": 10,
   "prepushClashBranches": 10,
