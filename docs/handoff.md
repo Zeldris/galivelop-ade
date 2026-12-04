@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `p0-release` (from `p0-close` at `d53ac27`, `version/0.0.0` at `768c2ef`, PR #4 merged): release of `version/0.0.0` to `main` |
-| **Phase / task** | `0.0` release: retro decided and applied ([record](records/retro-2026-12-04-phase-0.0.md)); PR #4 merged with Linux and Windows CI green; phase 1 review of `1e90f93..d53ac27` trivial (13 code lines), no findings (2026-12-04). Compaction budget: 1 |
+| **Branch** | `p0-release` (merged into `version/0.0.0` by PR #5; `version/0.0.0` merged into `main` by PR #6 at `8203216`) |
+| **Phase / task** | `0.0` closed (2026-12-04): PR #5 `p0-release` → `version/0.0.0` and PR #6 `version/0.0.0` → `main` merged, both with Linux and Windows CI green; the person confirmed going to `main` (Q-77). Compaction budget: 1 |
 | **Last stable point** | `t3-tokens` at the commit that carries this line: check green locally (8/8, tree of `1e90f93`), `compare` equal on 120 inherited tokens, CI green up to `5c0e8f3`. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | The person confirmed going to `main` (Q-77, 2026-12-04): PR `p0-release` → `version/0.0.0` with CI green, merge, then PR `version/0.0.0` → `main` with CI green and merge. The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | Phase `0.1` (shell): cut `version/0.1.0` from `main` (`8203216`), then a work branch for T4 (workspaces: open a repo, recent list, file tree, read-only file view), a design task (`grilling` + `domain-modeling`). The person disconnects unused MCP connectors (Q-72) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
