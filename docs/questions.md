@@ -937,3 +937,24 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Keep: dismissing it reveals the next one
 - Answer: ok
 - Answered: 2026-12-04
+
+## Q-105
+- Refs: T4
+- Status: open
+- Asked: 2026-12-05
+- Question: File view selection: none by touch, and dragging past the edge scrolls only vertically and only while the pointer moves. Accept?
+- Recommendation: Accept and keep as pending: a finger drag has to scroll; revisit after trying it on the Deck
+
+## Q-106
+- Refs: T4
+- Status: open
+- Asked: 2026-12-05
+- Question: File view limits: line numbers scroll sideways with the text, tabs show as spaces (copied as tabs), CRLF copies as LF, tree indentation stops at 8 levels. Accept?
+- Recommendation: Accept for 0.1; the fixed line-number gutter stays logged as a minor in pending
+
+## Q-107
+- Refs: T4
+- Status: open
+- Asked: 2026-12-05
+- Question: 'Remove from recent' on a missing workspace leaves it open and hides that button; an unverified repository shows its reason and Close. Accept?
+- Recommendation: Accept: closing stays an explicit action
