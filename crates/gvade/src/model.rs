@@ -65,10 +65,22 @@ pub struct OpenWorkspace {
     /// Why the last listing of the tree failed; the tree is then the one before.
     pub tree_error: Option<String>,
     pub file: Option<OpenFile>,
+    /// Changes each time `file` comes to hold something else, so that a view knows to start over.
+    pub file_revision: u64,
     /// A scan has been asked for and not yet answered.
     pub loading: bool,
     /// The number of the last scan asked for.
     ticket: u64,
+}
+
+impl OpenWorkspace {
+    /// Shows `file`; reading again what is already shown changes nothing.
+    fn show(&mut self, file: OpenFile) {
+        if self.file.as_ref() != Some(&file) {
+            self.file = Some(file);
+            self.file_revision += 1;
+        }
+    }
 }
 
 /// How the reading of a repos folder went.
@@ -442,7 +454,7 @@ impl Model {
         let rows = session.tree.rows();
         match session.tree.selected_index().map(|row| rows[row].kind) {
             Some(Kind::Folder) => session.tree.toggle(path),
-            Some(Kind::File) => session.file = Some(read(&session.root, path.to_path_buf())),
+            Some(Kind::File) => session.show(read(&session.root, path.to_path_buf())),
             None => {}
         }
     }
@@ -451,7 +463,7 @@ impl Model {
     pub fn tree_move(&mut self, movement: Move) {
         let Some(session) = self.ready() else { return };
         if let Some(path) = session.tree.apply(movement) {
-            session.file = Some(read(&session.root, path));
+            session.show(read(&session.root, path));
         }
     }
 
@@ -495,6 +507,7 @@ impl Model {
             tree: TreeState::default(),
             tree_error: None,
             file: None,
+            file_revision: 0,
             loading: false,
             ticket: 0,
         };
@@ -552,7 +565,7 @@ impl Model {
                 if let Some(file) = scanned.file
                     && session.file.as_ref().is_some_and(|f| f.path == file.path)
                 {
-                    session.file = Some(file);
+                    session.show(file);
                 }
             }
             Err(Unopened::Missing) => session.status = Status::Missing,

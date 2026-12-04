@@ -4,7 +4,7 @@ use freya::elements::paragraph::ParagraphCursorExt;
 use freya::prelude::*;
 use freya::text_edit::{EditableConfig, EditableEvent, EditorLine, TextEditor, use_editable};
 use gvade_core::tokens::{
-    ESPACIO_1, ESPACIO_2, ESPACIO_12, ESPACIO_16, LETRA_100, OBJETIVO_TACTIL, OSCURO,
+    ESPACIO_1, ESPACIO_2, ESPACIO_4, ESPACIO_12, ESPACIO_16, LETRA_100, OBJETIVO_TACTIL, OSCURO,
 };
 
 use crate::theme;
@@ -13,6 +13,7 @@ use crate::theme;
 pub struct Action {
     text: &'static str,
     on_press: EventHandler<()>,
+    wide: bool,
 }
 
 /// A button reading `text`.
@@ -20,6 +21,15 @@ pub fn action(text: &'static str, mut on_press: impl FnMut() + 'static) -> Actio
     Action {
         text,
         on_press: EventHandler::new(move |()| on_press()),
+        wide: false,
+    }
+}
+
+impl Action {
+    /// As wide as its place, with a text that takes a second line rather than being cut.
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
+        self
     }
 }
 
@@ -28,14 +38,19 @@ impl Component for Action {
         let a11y_id = use_a11y();
         let focus = use_focus(a11y_id);
         let on_press = self.on_press.clone();
-        rect()
+        let (padding, lines) = if self.wide {
+            (ESPACIO_4, 2)
+        } else {
+            (ESPACIO_16, 1)
+        };
+        let button = rect()
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_role(AccessibilityRole::Button)
             .a11y_alt(self.text)
             .min_width(Size::px(OBJETIVO_TACTIL))
             .height(Size::px(OBJETIVO_TACTIL))
-            .padding((0., ESPACIO_16))
+            .padding((0., padding))
             .center()
             .background(theme::chamfer(
                 OSCURO.superficie_2,
@@ -45,10 +60,16 @@ impl Component for Action {
             .child(
                 label()
                     .text(self.text)
-                    .max_lines(1)
+                    .max_lines(lines)
+                    .text_align(TextAlign::Center)
                     .font_size(LETRA_100)
                     .color(theme::color(OSCURO.tinta)),
-            )
+            );
+        if self.wide {
+            button.width(Size::fill())
+        } else {
+            button
+        }
     }
 }
 
@@ -296,24 +317,40 @@ pub fn scroll(content: impl IntoElement) -> impl IntoElement {
         .child(content.into_element())
 }
 
-fn scrollbar(bar: ScrollBarContext) -> Element {
+/// The square scrollbar of the brand, along either axis.
+pub fn scrollbar(bar: ScrollBarContext) -> Element {
     let down = bar.thumb_events.on_pointer_down.clone();
     let press = bar.thumb_events.on_pointer_press.clone();
-    rect()
+    let thumb = rect()
+        .background(theme::color(OSCURO.borde_campo))
+        .on_pointer_down(move |event| down.call(event))
+        .on_pointer_press(move |event| press.call(event));
+    let track = rect()
         .position(Position::new_absolute())
-        .width(Size::px(ESPACIO_12))
-        .height(bar.track_size.clone())
-        .offset_x(-ESPACIO_12)
         .layer(Layer::Overlay)
-        .on_pointer_down(|event: Event<PointerEventData>| event.stop_propagation())
-        .child(
-            rect()
-                .width(Size::fill())
-                .height(Size::px(bar.thumb_length))
-                .offset_y(bar.thumb_offset)
-                .background(theme::color(OSCURO.borde_campo))
-                .on_pointer_down(move |event| down.call(event))
-                .on_pointer_press(move |event| press.call(event)),
-        )
-        .into_element()
+        .on_pointer_down(|event: Event<PointerEventData>| event.stop_propagation());
+    let length = Size::px(bar.thumb_length);
+    match bar.axis {
+        Axis::Y => track
+            .width(Size::px(ESPACIO_12))
+            .height(bar.track_size.clone())
+            .offset_x(-ESPACIO_12)
+            .child(
+                thumb
+                    .width(Size::fill())
+                    .height(length)
+                    .offset_y(bar.thumb_offset),
+            ),
+        Axis::X => track
+            .width(bar.track_size.clone())
+            .height(Size::px(ESPACIO_12))
+            .offset_y(-ESPACIO_12)
+            .child(
+                thumb
+                    .width(length)
+                    .height(Size::fill())
+                    .offset_x(bar.thumb_offset),
+            ),
+    }
+    .into_element()
 }
