@@ -9,11 +9,11 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
-| **Phase / task** | `0.0` — T2 in progress (stack ADR): design closed (Q-50…Q-64, all as recommended); ADR 0006 written; skeleton and CI next. Compaction budget for T2: 1 |
-| **Last stable point** | T2 skeleton and CI on `t1-footprint-spike`: check green locally (8/8, cargo through the box) and Linux CI green on `9d29384`; block review done, its 5 minor findings fixed |
+| **Phase / task** | `0.0` — T2 done (stack ADR, workspace, check and CI): Q-50…Q-64, ADR 0006, Linux and Windows CI green on `baf6ef2`. Compaction budget for T2: 1 (used: 1) |
+| **Last stable point** | T1 and T2 closed on `t1-footprint-spike`, merged into `version/0.0.0` by [PR #2](https://github.com/Zeldris/galivelop-ade/pull/2) (the person confirmed the merge, 2026-12-04) |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T2: the PR to `version/0.0.0`, where the Windows job (`.github/workflows/windows.yml`, PRs only) runs for the first time; T2 closes when it is green. After the merge: spike cleanup (Q-63) |
-| **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
+| **Next step** | Spike cleanup (Q-63): remove the worktrees and the branches `spike/t1-freya`, `spike/t1-iced`, `spike/t1-tauri` (local and remote, all merged into `spike/t1-footprint`); keep `spike/t1-footprint` until T16 and the box. Then T3 on a new branch from `version/0.0.0` |
+| **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
 
