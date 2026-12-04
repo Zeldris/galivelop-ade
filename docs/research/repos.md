@@ -39,6 +39,8 @@ pending PRs) works for all of them with one parser.
   minimum profile.
 - Stack: Python stdlib, drives Aider and Ollama/llama-server.
 - State: design plus benches. F0 skeleton done, README says it does not run tasks yet; many bench gates (N24.*) done.
+- **Correction (see `developer.md`):** the README is stale. It is now `galivelop-code` with its own harness (fixed
+  actions, text tool mode, SEARCH/REPLACE edits, repo map), an orchestrator and real task execution since 0.5.0.
 - Exposes: `python3 -m gdev install [--profile --ollama --systemd]`; `gvc` subcommands: `install`, `bench speed`,
   `bench cache`, `bench stability`, `bench llama`, `bench verdict`; machine-profile and config JSON schemas;
   watch logs (temperatures, memory, swap, cooling pauses, cuts) in the format owned by `gdev/inference/watch.py`.
@@ -226,3 +228,35 @@ pending PRs) works for all of them with one parser.
 - POSIX-only locks: Windows and macOS need a decision (runtime is POSIX only; Instalador targets Windows too).
 - Several repos disagree on CLI maturity (developer "does not run tasks yet", watch is a skeleton): show state
   honestly instead of assuming commands work.
+
+## 3. Synthesis for F0 (main session, 2026-12-04)
+
+Checked against `gh repo list`: every `galivelop-*` repo on GitHub is cloned locally; `galivelop-marketplace`,
+`GVW-Presentation` and `galivelop-ade` itself have no GitHub repo.
+
+1. **The local-model loop already exists in pieces.** `gmod` (which model fits this machine) → `grun` (machine lock,
+   Ollama turn) → `gvc` (harness) → `gvwatch` (thermal and memory log) → `gve` (pass^k, regressions) → `gforge`
+   (prompt → Modelfile → LoRA → DPO when the lower rung fails) → back to the catalogue. Nothing shows or drives the
+   loop as a whole. The ADE can be that cockpit, which matches the person's core goal (local models used as well as
+   possible).
+2. **Integrate by contract, not by code.** The repos talk through versioned JSON KindIds (`grun.lock/1`,
+   `grun.run/1`, `gve.agent-run/1`, `gmod` catalogue, `gdev` watch logs). The ADE should read and write those
+   contracts and own a `gade.*` namespace in `gart` (for example a session record and an event stream), so GVE can
+   evaluate ADE runs and forge can take ADE sessions as datasets with licence and provenance.
+3. **Repo manifest instead of 20 hand-written integrations.** An operations catalogue "for agents",
+   generalised: each repo declares its services, commands, ports and panels in
+   one file (a `gade.repo/1` KindId or a key in `.claude/gw.json`), and the ADE builds its panels from it. Needs a
+   decision and changes in other repos and in the workflow.
+4. **Harness: engine or source of lessons.** `gvc` has the only measured evidence (only `qwen3.5:9b` edits; text tool
+   mode; thermal guard). Either the ADE drives `gvc` over a structured protocol (ACP or a `gdev.*` event stream), like
+   any other agent CLI, or it rebuilds the harness with those lessons. First decision of the F0 grilling.
+5. **Windows is in the MVP but the shared lock is POSIX-only** (`fcntl.flock` in `grun`). A Windows implementation of
+   `grun.lock/1` is a cross-repo prerequisite; `gimg`, `gvoice` and `gvc` Windows support is unverified.
+6. **Process supervision is shared with Instalador-WMF-Tarkor** (Tauri, child processes, Ollama sidecar, phase 0). If
+   both end up in Rust, a shared crate for supervising local services is worth considering.
+7. **`gart` is Python.** A Rust ADE needs either a Rust validator of the `gart` schema subset or to call the `gart`
+   CLI; the first keeps the ADE self-contained.
+8. **Cross-repo spend.** Every repo has `docs/metrics/ledger.jsonl`; the ADE can aggregate API spend and add the local
+   cost `gvc` measures (time, watts), feeding GVW-Presentation's figures.
+9. **Open:** what `galivelop-marketplace` (empty folder) is meant for: skills, mods, models or world packs; the ADE
+   could be its client.
