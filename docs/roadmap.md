@@ -48,6 +48,7 @@ the basics of GitHub.
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
 | T15 | Interface in Spanish and English, following the system language | pending |
 | T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit | pending |
+| T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md` | pending |
 
 ## `0.2` — Local models
 
@@ -107,5 +108,5 @@ Several agents and sessions side by side.
 
 - macOS.
 - Steam Deck game mode and gamepad.
-- Installing the ADE from the Galivelop marketplace installer.
+- Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
 - Making the repository public (the person decides when the ADE is finished).
