@@ -12,7 +12,7 @@
 | **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Research done: eight notes in `docs/research/` (`[U]` items there are unverified); cross-repo synthesis in `repos.md` §3. Q-1…Q-9 answered (`docs/questions.md`), Q-10 applied as recommended. Key answers: MVP Linux + Windows; private; own harness for local models is the core goal; idle RAM under 180 MB; no black boxes |
 | **Last stable point** | F0 research complete (all notes committed); remote created: private GitHub repo `galivelop-ade` |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Round 4 asked: Q-39…Q-45 (brand decisions the Portal leaves open: accent, red, motion, fonts, grid and corners, agent states, monogram); wait for the answers, then write `docs/marca.md` from them and `docs/research/brand.md` §4, then propose the version split in `docs/roadmap.md` (the person, 2026-12-04). Rounds 1-3 answered: `docs/questions.md`, `GLOSSARY.md`, `docs/adr/` |
+| **Next step** | Round 4 (Q-39…Q-45) answered as recommended; `docs/marca.md` written. Next: propose the version split in `docs/roadmap.md` in the sibling repos' format (the person, 2026-12-04): 0.0 footprint spike, 0.1 shell with one Claude session, 0.2 local models via gvc, then the rest. Decisions so far: `docs/questions.md`, `GLOSSARY.md`, `docs/adr/` |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
