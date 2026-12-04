@@ -145,3 +145,5 @@ plans, decides and reviews. This line is the authorisation the agent's own instr
   workflow's own scripts; add the real one with the first build file (`check` in `.claude/gw.json`).
 - Languages: docs in English with Spanish as secondary; code and identifiers in English.
 - Task ids: a capital letter and a number (`F0`, `D12`). Own skills use the `gade-` prefix.
+- Branch flow: work branch → pull request → `version/<x.y.z>` → pull request → `main` (`pushToProtected: "pr"`).
+  A work branch never goes straight to `main`; the version branch is cut from `main` for each roadmap version.

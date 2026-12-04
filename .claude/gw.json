@@ -66,7 +66,7 @@
     "gh"
   ],
   "releaseTagPattern": "v[0-9]*",
-  "pushToProtected": "direct",
+  "pushToProtected": "pr",
   "install": [],
   "setup": [],
   "check": [
