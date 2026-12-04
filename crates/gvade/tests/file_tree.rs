@@ -464,6 +464,86 @@ fn a_drag_past_the_bottom_scrolls_and_keeps_selecting() {
 }
 
 #[test]
+fn a_drag_that_leaves_the_rows_selects_up_to_the_nearest_line_and_column() {
+    let place = place(|root| write(root, "a.txt", "one\ntwo\nthree\n"));
+    let (mut runner, copied) = start(&place, WIDE, 1.);
+    choose(&mut runner, "a.txt");
+    let view = one(&runner, strings::FILE_VIEW);
+    let [first, second, third] = ["one", "two", "three"].map(|text| line(&runner, text));
+
+    // Into the blank space under the last line.
+    let under = (after(third).0, f64::from(third.bottom) + 100.);
+    drag(&mut runner, before(first), under);
+    shortcut(&mut runner, "c");
+    assert_eq!(last_copy(&copied), "one\ntwo\nthree");
+
+    // Out to the left, over the tree.
+    let left = (f64::from(view.left) - 50., second.centre().1);
+    drag(&mut runner, after(third), left);
+    shortcut(&mut runner, "c");
+    assert_eq!(last_copy(&copied), "two\nthree");
+
+    // Out to the right.
+    let right = (f64::from(view.right) + 50., second.centre().1);
+    drag(&mut runner, before(first), right);
+    shortcut(&mut runner, "c");
+    assert_eq!(last_copy(&copied), "one\ntwo");
+}
+
+#[test]
+fn the_scrollbars_leave_the_last_line_and_the_end_of_the_longest_in_sight() {
+    let long = "wide ".repeat(1000);
+    let place = place(|root| write(root, "a.txt", &format!("{}{long}\n", numbered(100))));
+    for scale in [1., 2.] {
+        let (mut runner, _) = start(&place, WIDE, scale);
+        choose(&mut runner, "a.txt");
+        let view = one(&runner, strings::FILE_VIEW);
+        runner.scroll(view.centre(), (0., -1_000_000.));
+        settle(&mut runner);
+        runner.scroll(view.centre(), (-1_000_000., 0.));
+        settle(&mut runner);
+        let last = line(&runner, &long);
+        let bar = tokens::ESPACIO_12 * scale;
+        assert!(last.bottom <= view.bottom - bar + 0.5, "{last:?} {view:?}");
+        // The scroll moves by whole pixels.
+        assert!(last.right < view.right - bar + scale, "{last:?} {view:?}");
+    }
+}
+
+#[test]
+fn a_refresh_keeps_the_place_in_an_unchanged_file_and_shows_a_changed_one() {
+    let place = place(|root| write(root, "big.txt", &numbered(500)));
+    let (mut runner, _) = start(&place, WIDE, 1.);
+    choose(&mut runner, "big.txt");
+    let view = one(&runner, strings::FILE_VIEW);
+    runner.scroll(view.centre(), (0., -2000.));
+    settle(&mut runner);
+    assert!(!reads(&runner, "line 1"), "scrolled");
+    let from = (f64::from(view.left) + 100., view.centre().1);
+    drag(&mut runner, from, (from.0 + 100., from.1 + 100.));
+    let shown = format!("{:?}", lines(&runner));
+    assert!(
+        lines(&runner).iter().any(|(.., marked)| !marked.is_empty()),
+        "selected"
+    );
+
+    // The new row says that the refresh has arrived.
+    write(&place.root, "new.txt", "new\n");
+    let refresh = one(&runner, strings::REFRESH).centre();
+    click(&mut runner, refresh);
+    wait(&mut runner, "the new file", |r| {
+        !named(r, "new.txt").is_empty()
+    });
+    settle(&mut runner);
+    assert_eq!(format!("{:?}", lines(&runner)), shown);
+
+    write(&place.root, "big.txt", "changed\n");
+    click(&mut runner, refresh);
+    wait(&mut runner, "the new text", |r| reads(r, "changed"));
+    assert_eq!(lines(&runner).len(), 1);
+}
+
+#[test]
 fn a_missing_workspace_offers_close_and_remove_from_recent_in_place_of_the_tree() {
     let place = place(|_| {});
     fs::remove_dir_all(&place.root).expect("removes");
@@ -552,6 +632,8 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             assert!(row.height() >= tokens::OBJETIVO_TACTIL * scale - 0.5);
             let text = label_in(&runner, strings::TREE, &name);
             assert!(text.inside(row), "{text:?} in {row:?}");
+            let bar = tokens::ESPACIO_12 * scale;
+            assert!(text.right <= tree.right - bar + 0.5, "{text:?} {tree:?}");
             let leaf = one(&runner, "leaf.txt");
             let text = label_in(&runner, strings::TREE, "leaf.txt");
             assert!(text.inside(leaf), "{text:?} {leaf:?}");
@@ -579,7 +661,11 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             settle(&mut runner);
             let shown = line(&runner, &long);
             // The scroll moves by whole pixels.
-            assert!(shown.right < view.right + scale, "{shown:?} in {view:?}");
+            let bar = tokens::ESPACIO_12 * scale;
+            assert!(
+                shown.right < view.right - bar + scale,
+                "{shown:?} in {view:?}"
+            );
         }
     }
 }

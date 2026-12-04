@@ -16,9 +16,7 @@ use freya::text_edit::{
     EditableConfig, EditableEvent, EditorLine, TextEditor, UseEditable, use_editable,
 };
 use gvade_core::content::Content as Held;
-use gvade_core::tokens::{
-    ESPACIO_2, ESPACIO_8, ESPACIO_12, ESPACIO_24, LETRA_80, OBJETIVO_TACTIL, OSCURO,
-};
+use gvade_core::tokens::{ESPACIO_2, ESPACIO_12, ESPACIO_24, LETRA_80, OBJETIVO_TACTIL, OSCURO};
 
 use super::widgets::scrollbar;
 use crate::model::{Model, Status};
@@ -313,7 +311,7 @@ impl Component for FileText {
             if !*dragging.peek() || count == 0 || (!up && y <= area.max_y()) {
                 return;
             }
-            let lowest = (area.height() - count as f32 * LINE_HEIGHT).min(0.);
+            let lowest = (area.height() - (count + 1) as f32 * LINE_HEIGHT).min(0.);
             let step = if up { LINE_HEIGHT } else { -LINE_HEIGHT };
             let to = (scroll.position().y + step).clamp(lowest, 0.);
             scroll.scroll_to_y(to as i32);
@@ -334,7 +332,8 @@ impl Component for FileText {
             },
             scroll,
         )
-        .length(count)
+        // One empty row more, so that the sideways scrollbar does not lie over the last line.
+        .length(count + 1)
         .item_size(LINE_HEIGHT)
         .scroll_with_arrows(false)
         .scrollbar(scrollbar);
@@ -389,6 +388,7 @@ impl Component for Line {
 
     fn render(&self) -> impl IntoElement {
         let holder = use_state(ParagraphHolder::default);
+        let mut area = use_state(Area::default);
         let index = self.index;
         let Shared {
             lines,
@@ -406,23 +406,18 @@ impl Component for Line {
             .editor()
             .read()
             .get_visible_selection(EditorLine::Paragraph(index));
-        let width = (viewport.read().width() - gutter).max(*widest.read());
+        let count = lines.0.len();
+        // The room at the right is that of the vertical scrollbar.
+        let width = (viewport.read().width() - gutter - ESPACIO_12).max(*widest.read());
 
-        // The mouse selects; a finger scrolls.
-        let pointer = move |event: &PointerEventData, down: bool| {
-            let PointerEventData::Mouse(mouse) = event else {
-                return;
-            };
-            if (down && mouse.button != Some(MouseButton::Left)) || (!down && !*dragging.peek()) {
-                return;
-            }
+        // A press on this row, or a drag to it, at `x` from its left edge.
+        let mut select = move |x: f64, down: bool| {
             let holder = holder.peek();
             if holder.0.borrow().is_none() {
                 return;
             }
             // From the row to its text, which starts after the number.
-            let x = (mouse.element_location.x - f64::from(gutter)).max(0.);
-            let location = CursorPoint::new(x, 1.);
+            let location = CursorPoint::new((x - f64::from(gutter)).max(0.), 1.);
             let editor_line = EditorLine::Paragraph(index);
             if down {
                 dragging.set(true);
@@ -440,15 +435,50 @@ impl Component for Line {
                 });
             }
         };
-        let (mut pressed, mut moved) = (pointer, pointer);
+
+        // The mouse selects; a finger scrolls.
+        let pressed = move |event: Event<PointerEventData>| {
+            if let PointerEventData::Mouse(mouse) = &*event
+                && mouse.button == Some(MouseButton::Left)
+            {
+                select(mouse.element_location.x, true);
+            }
+        };
+        // Every row hears every move, since a drag also goes where there is no row: the one level with the pointer
+        // takes it, or the last one under the text, with the pointer brought inside the view sideways.
+        let moved = move |event: Event<PointerEventData>| {
+            let PointerEventData::Mouse(mouse) = &*event else {
+                return;
+            };
+            if !*dragging.peek() {
+                return;
+            }
+            let (view, row) = (*viewport.peek(), *area.peek());
+            let at = mouse.global_location;
+            let y = at.y as f32;
+            // Past the top or the bottom the view scrolls.
+            if y < view.min_y()
+                || y > view.max_y()
+                || y < row.min_y()
+                || (y >= row.max_y() && index + 1 < count)
+            {
+                return;
+            }
+            let x = at.x.clamp(f64::from(view.min_x()), f64::from(view.max_x()));
+            select(x - f64::from(row.min_x()), false);
+        };
 
         rect()
             .horizontal()
             .height(Size::px(LINE_HEIGHT))
             .cross_align(Alignment::Center)
+            .padding((0., ESPACIO_12, 0., 0.))
             .cursor(CursorIcon::Text)
-            .on_pointer_down(move |event: Event<PointerEventData>| pressed(&event, true))
-            .on_pointer_move(move |event: Event<PointerEventData>| moved(&event, false))
+            .on_sized(move |event: Event<SizedEventData>| {
+                area.set_if_modified(event.area);
+            })
+            .on_pointer_down(pressed)
+            .on_global_pointer_move(moved)
             .child(
                 rect()
                     .width(Size::px(gutter))
@@ -475,9 +505,9 @@ impl Component for Line {
                     .on_sized(move |event: Event<SizedEventData>| {
                         let width = event.area.width();
                         if width > *widest.peek() + 0.5
-                            && width > viewport.peek().width() - gutter + 0.5
+                            && width > viewport.peek().width() - gutter - ESPACIO_12 + 0.5
                         {
-                            widest.set(width + ESPACIO_8);
+                            widest.set(width);
                         }
                     })
                     .span(line.clone()),

@@ -160,7 +160,8 @@ impl Component for Row {
             .horizontal()
             .content(Content::Flex)
             .cross_align(Alignment::Center)
-            .padding((0., ESPACIO_8, 0., indent))
+            // The room at the right is that of the scrollbar.
+            .padding((0., ESPACIO_12, 0., indent))
             .on_press(move |_| {
                 a11y_id.request_focus();
                 model.write().activate_row(&path);
