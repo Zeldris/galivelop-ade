@@ -697,105 +697,184 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-78
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: How is a repo opened: native folder dialog plus a path field on the welcome screen?
 - Recommendation: Yes: the native folder dialog (rfd, already in the build through Freya; XDG portal on Linux, Win32 on Windows) plus a path field on the welcome screen; drag and drop later
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-79
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: What opens: any path inside a git working tree opens its top level, linked worktrees as themselves, non-git folders and bare repos refused?
 - Recommendation: Yes: any path inside a git working tree opens its top level (git rev-parse --show-toplevel); a linked worktree opens as itself; a folder outside git or a bare repo is refused with a message; no git init in T4
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-80
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Git access through the git CLI as a subprocess behind a trait in gvade-core, not libgit2 or gix?
 - Recommendation: Yes: the git CLI as a subprocess behind a trait in gvade-core (no libgit2, no gix: no C dependency, no binary growth, same git the workflow scripts use); a missing git is shown as an error
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-81
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Several workspaces open at once, in a left rail, each keeping its state?
 - Recommendation: Yes: several workspaces open at once, listed in a narrow left rail; switching keeps each one's state (expanded folders, open file), since agent sessions (T7) keep working in a repo you are not looking at
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-82
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Recent list as gvade.recent/1 JSON in the app config folder, 20 entries, missing paths dimmed with a remove action?
 - Recommendation: Yes: JSON gvade.recent/1 in the app config folder (~/.config/gvade/ on Linux, %APPDATA%\gvade\ on Windows) with path, name, last opened and uses-workflow; at most 20, newest first; a missing path is shown dimmed with a remove action, never dropped silently; adds serde, serde_json and dirs
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-83
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: At start, reopen the workspaces open at the last close, else the welcome screen?
 - Recommendation: Yes: at start, reopen the workspaces that were open at the last close; with none, the welcome screen (visible grid, recent list, open button and path field)
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-84
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: File tree contents: tracked plus untracked-not-ignored files from git ls-files, ignored and .git hidden, folders first, no status marks?
 - Recommendation: Yes: the tree lists git ls-files --cached --others --exclude-standard -z (tracked plus untracked not ignored); .git and ignored files hidden in T4; folders first, then files, case-insensitive; no git status marks in T4 (T11)
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-85
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Tree refresh on window focus and F5, no file watcher in T4?
 - Recommendation: Yes: the tree refreshes when the window gets focus and with F5; no file watcher in T4 (it comes when agents edit, T7/T9)
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-86
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Read-only file view: plain monospace with line numbers, no highlighting until T9, with binary, size and encoding limits?
 - Recommendation: Yes: plain monospace text with line numbers, read-only, selectable and copyable, virtualized by line; highlighting (freya-code-editor, tree-sitter) comes with T9 and its size is measured there; binary (a NUL in the first 8 KiB) shows 'binary file, N KiB'; over 2 MiB shows the first 2 MiB with a notice; non-UTF-8 is decoded lossy with a notice
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-87
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: One file at a time in the view, no tabs in T4?
 - Recommendation: Yes: one file at a time in the view (clicking another replaces it), no tabs in T4
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-88
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Mark workspaces that use Galivelop-workflow (.claude/gw.json) in the recent list and header, the card being T5?
 - Recommendation: Yes: a workspace with .claude/gw.json gets a small 'workflow' mark in the recent list and the workspace header; reading its state is T5
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-89
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Interface strings in English, all in one module, ready for T15?
 - Recommendation: Yes: interface text in English in T4, every string in one module of the gvade crate, so T15 translates it in one place
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-90
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Repos folders: the person names folders whose direct git children the ADE lists like claude-repo.sh (newest commit first, branch, relative time, name filter), next to the dialog and path field of Q-78?
 - Recommendation: Yes: the person adds one or more repos folders (such as ~/Desktop/Desarrollos) in the ADE's settings and from the welcome screen; the ADE lists their direct children with .git (one level, like claude-repo.sh), newest last commit first, each with its branch and the relative time of its last commit, and a filter field that takes part of the name; Enter on a single match opens it. On first run the list is empty with an 'add a repos folder' button. Stored with the recent list in the app config folder
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-91
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Linked worktrees (a .git file: galivelop-ade-spike, the WMF-* copies, T7 session worktrees) left out of the repos-folder list?
 - Recommendation: Yes: linked worktrees (a .git file, not a folder: galivelop-ade-spike, the WMF-* copies, and later the T7 session worktrees) are left out of the repos-folder list; they still open through the dialog or the path field, and T7 shows session worktrees under their repo
+- Answer: ok
+- Answered: 2026-12-04
 
 ## Q-92
 - Refs: T4
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Welcome screen with 'Recent' on top and one 'Repos in <folder>' section per repos folder, without repeating a repo, read in the background on each show?
 - Recommendation: Yes: the welcome screen shows two sections, 'Recent' (what was opened in the ADE, Q-82) on top and 'Repos in <folder>' below, one block per repos folder; a repo already in Recent is not repeated below. The repos-folder list is read in the background each time the welcome screen shows (one git log per repo), with no cache
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-93
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Layout: workspaces sidebar (220 px, name and branch, T7 nests sessions there), resizable file tree (280 px) and file view?
+- Recommendation: Yes: three columns at 1280x800: a workspaces sidebar (220 px; each open workspace by name with its branch under it, the active one marked with the accent bar, an 'Open' entry at the bottom that goes to the welcome screen; T7 nests agent sessions under each workspace), the file tree (280 px, resizable from 200 to 480) and the file view filling the rest; square corners, the grid not drawn
+
+## Q-94
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Closing a workspace from its sidebar entry changes nothing on disk, keeps it in Recent, and the last one closed shows the welcome screen?
+- Recommendation: Yes: each sidebar entry has a close action (button on hover and in its context menu); closing changes nothing on disk and keeps the repo in Recent; closing the last one shows the welcome screen
+
+## Q-95
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Workspace header with name, branch or short sha, dimmed path, workflow mark and refresh?
+- Recommendation: Yes: a header over the tree and view with the workspace name, its branch (or the short sha when HEAD is detached), the path dimmed, the workflow mark (Q-88) and a refresh button (F5)
+
+## Q-96
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Keyboard: Ctrl+O, tree arrows and Enter, Ctrl+Tab between workspaces, F5; quick open (Ctrl+P) left for a later task?
+- Recommendation: Yes: Ctrl+O opens the folder dialog; in the tree Up/Down move, Right expands, Left collapses or goes to the parent, Enter opens the file; Ctrl+Tab and Ctrl+Shift+Tab cycle the open workspaces; F5 refreshes. Fuzzy quick open (Ctrl+P) is a new pending task, not T4
+
+## Q-97
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: A workspace whose path is gone or stopped being a git repo shows a notice with close and remove-from-recent, never removed on its own?
+- Recommendation: Yes: an open or recent workspace whose path is gone or is no longer a git repo shows a notice in place of the tree with 'close' and 'remove from recent'; nothing is removed without the person's action
+
+## Q-98
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Repos folders added and removed from the welcome screen, no settings screen in T4?
+- Recommendation: Yes: repos folders are added (folder dialog) and removed from the welcome screen, in the header of each 'Repos in <folder>' section; no separate settings screen in T4
+
+## Q-99
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Glossary terms 'Repos folder' and 'Recent list'?
+- Recommendation: Yes: glossary terms 'Repos folder' (a folder the person names whose direct git children the ADE lists; avoid workspace folder, root, library) and 'Recent list' (the workspaces opened in the ADE, newest first; avoid history)

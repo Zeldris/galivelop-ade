@@ -9,7 +9,7 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t4-workspaces`, from `version/0.1.0` (cut from `main` at `8203216` and pushed 2026-12-04), with `p0-release`'s last log commit merged in |
-| **Phase / task** | `0.1` (shell), T4 in progress (workspaces): design with `grilling`, round 1 asked (Q-78 to Q-92; Q-90 to Q-92 add repos folders after the person pointed at `../claude-repo.sh`), waiting for the person's answers. Compaction budget: 1 |
+| **Phase / task** | `0.1` (shell), T4 in progress (workspaces): design with `grilling`, round 1 (Q-78 to Q-92; Q-90 to Q-92 add repos folders after the person pointed at `../claude-repo.sh`) answered all as recommended; round 2 asked (Q-93 to Q-99: layout, closing, header, keyboard, missing repos, repos-folder management, glossary), waiting for the person's answers. Compaction budget: 1 |
 | **Last stable point** | `t4-workspaces` at the commit that carries this line: check green locally (8/8). `version/0.1.0` at `8203216`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
 | **Next step** | Record the answers to Q-78…Q-92 with `questions.py answer`, ask the next round (layout of rail, tree and view; anything the answers open), then write `docs/tasks/T4.md` and the glossary terms. The person disconnects unused MCP connectors (Q-72) |
