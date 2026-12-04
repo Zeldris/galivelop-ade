@@ -3,7 +3,7 @@
 
 use freya::prelude::*;
 use gvade_core::tokens::{
-    BARRA_LATERAL_ANCHO, BARRA_LATERAL_CORTE_ANCHO, ESPACIO_8, ESPACIO_56, OSCURO, Rgba,
+    BARRA_LATERAL_ANCHO, BARRA_LATERAL_CORTE_ANCHO, ESPACIO_8, ESPACIO_56, LETRA_100, OSCURO, Rgba,
 };
 
 use super::file_view::FileView;
@@ -113,6 +113,7 @@ impl Component for Notice {
                         .width(Size::flex(1.))
                         .max_lines(4)
                         .text_overflow(TextOverflow::Ellipsis)
+                        .font_size(LETRA_100)
                         .color(theme::color(OSCURO.tinta)),
                 )
                 .child(action(strings::DISMISS, move || {

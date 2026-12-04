@@ -916,8 +916,63 @@ fn notices_stay_visible_on_the_workspace_screen_until_dismissed() {
     assert!(top >= one(&runner, strings::HEADER).bottom - 0.5);
     let tree = one(&runner, strings::TREE);
     assert!(tree.top >= bottom - 0.5 && tree.height() > 300., "{tree:?}");
+    let size = runner.find(|_, element| {
+        Label::try_downcast(element)
+            .filter(|label| label.text.starts_with(strings::STATE_NOT_SAVED))
+            .map(|label| label.text_style_data.font_size)
+    });
+    assert_eq!(size, Some(Some(tokens::LETRA_100.into())));
     let dismiss = one(&runner, strings::DISMISS);
     assert!(dismiss.right <= NARROW.0);
     click(&mut runner, dismiss.centre());
     assert!(notice(&runner).is_none());
+}
+
+#[test]
+fn escape_and_tab_close_the_context_menu_and_give_the_focus_back_to_its_entry() {
+    for closing in [NamedKey::Escape, NamedKey::Tab] {
+        let (place, ..) = two();
+        let mut runner = start_keyboard(&place, NARROW);
+        let entry = one(&runner, "alpha");
+        let (x, y) = (entry.left + 1., entry.bottom - 8.);
+        let accent = rgb(tokens::OSCURO.acento_texto);
+        tab_to_ring(&mut runner, x, y);
+        key(&mut runner, NamedKey::ContextMenu);
+        assert_ne!(pixel(&mut runner, x, y), accent, "the item has the focus");
+        key(&mut runner, closing);
+        assert!(
+            named(&runner, strings::CLOSE_WORKSPACE).is_empty(),
+            "{closing:?}"
+        );
+        assert_eq!(pixel(&mut runner, x, y), accent, "{closing:?}");
+        assert_eq!(place.saved().open_workspaces().len(), 2);
+    }
+}
+
+#[test]
+fn shift_f10_opens_the_context_menu_and_f10_alone_does_not() {
+    let (place, ..) = two();
+    let mut runner = start_keyboard(&place, NARROW);
+    let entry = one(&runner, "alpha");
+    tab_to_ring(&mut runner, entry.left + 1., entry.bottom - 8.);
+    for (modifiers, opens) in [(Modifiers::empty(), false), (Modifiers::SHIFT, true)] {
+        runner.send_event(PlatformEvent::Keyboard {
+            name: KeyboardEventName::KeyDown,
+            key: Key::Named(NamedKey::F10),
+            code: Code::Unidentified,
+            modifiers,
+        });
+        settle(&mut runner);
+        assert_eq!(!named(&runner, strings::CLOSE_WORKSPACE).is_empty(), opens);
+    }
+}
+
+#[test]
+fn enter_on_a_focused_entry_switches_to_its_workspace() {
+    let (place, alpha, ..) = two();
+    let mut runner = start_keyboard(&place, NARROW);
+    let entry = one(&runner, "alpha");
+    tab_to_ring(&mut runner, entry.left + 1., entry.bottom - 8.);
+    key(&mut runner, NamedKey::Enter);
+    assert_eq!(place.saved().active_workspace(), Some(alpha.as_path()));
 }

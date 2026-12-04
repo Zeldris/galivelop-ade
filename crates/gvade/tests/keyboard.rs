@@ -561,3 +561,44 @@ fn the_tree_scrolls_to_follow_the_arrows() {
     let row = window.named("file10.txt")[0].0;
     assert!(row.min_y() >= tree.min_y() - 0.5 && row.max_y() <= tree.max_y() + 0.5);
 }
+
+#[test]
+fn a_refresh_leaves_the_focus_on_the_same_file_when_rows_appear_above_it() {
+    let place = place();
+    let roots = place.open(&["alpha"]);
+    write(&roots[0], "bbb.txt", "b\n");
+    write(&roots[0], "ccc.txt", "c\n");
+    let mut window = start(&place, &Dialog::default(), WIDE);
+    window.wait("the tree", |window| window.has("ccc.txt"));
+    window.click("ccc.txt");
+    assert_eq!(window.focused(), "ccc.txt");
+    write(&roots[0], "aaa.txt", "a\n");
+    window.key(NamedKey::F5);
+    window.wait("the new file", |window| window.has("aaa.txt"));
+    window.settle();
+    assert_eq!(window.focused(), "ccc.txt");
+    window.key(NamedKey::ArrowUp);
+    assert_eq!(window.focused(), "bbb.txt");
+}
+
+#[test]
+fn another_workspace_does_not_take_the_scroll_of_the_tree() {
+    let place = place();
+    let roots = place.open(&["alpha", "beta"]);
+    for root in &roots {
+        for index in 10..60 {
+            write(root, &format!("file{index}.txt"), "x\n");
+        }
+    }
+    let mut window = start(&place, &Dialog::default(), NARROW);
+    window.wait("the tree", |window| window.has("file10.txt"));
+    let at = window.named(strings::TREE)[0].0.center().to_f64();
+    window.runner.scroll((at.x, at.y), (0., -1_000_000.));
+    window.settle();
+    assert!(!window.has("file10.txt"), "scrolled to the end");
+    window.ctrl_tab(false);
+    assert_eq!(place.active(), Some(roots[0].clone()));
+    window.wait("the top of the other tree", |window| {
+        window.has("file10.txt")
+    });
+}

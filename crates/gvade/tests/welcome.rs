@@ -739,3 +739,75 @@ fn a_field_keeps_the_end_of_a_long_text_in_sight() {
     assert!(text.left < shown.left, "{text:?} {shown:?}");
     assert!(text.right <= shown.right + 1., "{text:?} {shown:?}");
 }
+
+#[test]
+fn a_repo_entry_draws_the_accent_outline_only_when_the_keyboard_focuses_it() {
+    let place = place();
+    place.repo("one", "plain");
+    place.folder("one");
+    let used = place.repo("two", "used");
+    let mut model = Model::load(git_cli(), Some(place.state_file.clone()));
+    model.open(&used).expect("opens");
+    let root = model
+        .state()
+        .active_workspace()
+        .expect("active")
+        .to_path_buf();
+    model.close(&root);
+    drop(model);
+    let state_file = place.state_file.clone();
+    let picker = Dialog::default().picker();
+    // The headless runner does not say that Tab shows the focus, as a window does.
+    let wrapped = move || {
+        let mut mode = use_hook(|| Platform::get().current_window()).navigation_mode;
+        rect()
+            .expanded()
+            .on_global_key_down(move |event: Event<KeyboardEventData>| {
+                if event.key == Key::Named(NamedKey::Tab) {
+                    mode.set(NavigationMode::Keyboard);
+                }
+            })
+            .child(gvade::app_with(
+                git_cli(),
+                Some(state_file.clone()),
+                picker.clone(),
+            )())
+            .into_element()
+    };
+    let mut runner = window(wrapped, SIZE, 1.);
+    wait(&mut runner, "both entries", |r| {
+        !named(r, "plain").is_empty() && !named(r, "used").is_empty()
+    });
+    let ring = |runner: &TestingRunner, name: &str| {
+        runner
+            .find_many(|_, element| {
+                if element.accessibility().builder.label() != Some(name) {
+                    return None;
+                }
+                let border = Rect::try_downcast(element)?
+                    .style
+                    .borders
+                    .first()
+                    .cloned()?;
+                Some((border.width.top, border.fill))
+            })
+            .first()
+            .cloned()
+    };
+    let accent = Some((tokens::ESPACIO_2, colour(tokens::OSCURO.acento_texto)));
+    let mut seen = [false; 2];
+    assert_eq!(
+        (ring(&runner, "used"), ring(&runner, "plain")),
+        (None, None)
+    );
+    for _ in 0..20 {
+        runner.press_key(Key::Named(NamedKey::Tab));
+        settle(&mut runner);
+        let rings = [ring(&runner, "used"), ring(&runner, "plain")];
+        assert!(rings.iter().flatten().count() <= 1, "{rings:?}");
+        for (seen, found) in seen.iter_mut().zip(&rings) {
+            *seen |= *found == accent;
+        }
+    }
+    assert_eq!(seen, [true, true], "a recent entry and one of a folder");
+}

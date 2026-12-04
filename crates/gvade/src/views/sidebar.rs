@@ -9,12 +9,12 @@ use std::time::{Duration, Instant};
 
 use freya::prelude::*;
 use gvade_core::tokens::{
-    ACENTO_VIVO, BARRA_LATERAL_ANCHO, ESPACIO_1, ESPACIO_2, ESPACIO_4, ESPACIO_8, ESPACIO_12,
-    ESPACIO_56, LETRA_75, LETRA_85, LETRA_90, OBJETIVO_TACTIL, OSCURO, Rgba,
+    ACENTO_VIVO, BARRA_LATERAL_ANCHO, ESPACIO_1, ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_56,
+    LETRA_75, LETRA_85, LETRA_90, OBJETIVO_TACTIL, OSCURO, Rgba,
 };
 use gvade_core::workspace::initials;
 
-use super::widgets::scroll;
+use super::widgets::{ringed, scroll};
 use crate::model::Model;
 use crate::{strings, theme};
 
@@ -151,6 +151,7 @@ impl Component for Entry {
         }
 
         let root = self.root.clone();
+        let pressed = self.root.clone();
         let mut body = ringed(
             rect()
                 .a11y_id(body_id)
@@ -178,7 +179,12 @@ impl Component for Entry {
                     }
                     model.write().switch(&root);
                 })
+                // This takes the place of the key handler of `on_press`, so it presses the entry too (Enter).
                 .on_key_down(move |event: Event<KeyboardEventData>| {
+                    if event.is_press_event() {
+                        model.write().switch(&pressed);
+                        return;
+                    }
                     let shifted = event.modifiers.contains(Modifiers::SHIFT);
                     if event.key == Key::Named(NamedKey::ContextMenu)
                         || (shifted && event.key == Key::Named(NamedKey::F10))
@@ -256,6 +262,10 @@ impl Component for Entry {
                     }
                 })
                 .child(MenuItem {
+                    on_dismiss: EventHandler::new(move |()| {
+                        menu.set(false);
+                        body_id.request_focus();
+                    }),
                     on_press: EventHandler::new(move |()| {
                         menu.set(false);
                         model.write().close(&root);
@@ -292,6 +302,8 @@ impl Component for Entry {
 #[derive(PartialEq)]
 struct MenuItem {
     on_press: EventHandler<()>,
+    /// Escape or Tab on it.
+    on_dismiss: EventHandler<()>,
 }
 
 impl Component for MenuItem {
@@ -299,6 +311,7 @@ impl Component for MenuItem {
         let a11y_id = use_a11y();
         let focus = use_focus(a11y_id);
         let on_press = self.on_press.clone();
+        let (pressed, on_dismiss) = (self.on_press.clone(), self.on_dismiss.clone());
         ringed(
             rect()
                 .a11y_id(a11y_id)
@@ -310,7 +323,20 @@ impl Component for MenuItem {
                 .height(Size::px(OBJETIVO_TACTIL))
                 .padding((0., ESPACIO_12))
                 .main_align(Alignment::Center)
-                .on_press(move |_| on_press.call(())),
+                .on_press(move |_| on_press.call(()))
+                // This takes the place of the key handler of `on_press`, so it presses the item too (Enter).
+                .on_key_down(move |event: Event<KeyboardEventData>| {
+                    if event.is_press_event() {
+                        pressed.call(());
+                    } else if matches!(event.key, Key::Named(NamedKey::Escape | NamedKey::Tab))
+                        && !event.modifiers.contains(Modifiers::CONTROL)
+                    {
+                        // Not left to Tab, which would move the focus on from here.
+                        event.stop_propagation();
+                        event.prevent_default();
+                        on_dismiss.call(());
+                    }
+                }),
             focus() == Focus::Keyboard,
         )
         .child(line(strings::CLOSE_WORKSPACE, LETRA_90, OSCURO.tinta))
@@ -330,19 +356,6 @@ fn floating() -> Rect {
         )
         // brand: allowed, the shadow of the sombra token
         .shadow(theme::shadow(OSCURO.sombra))
-}
-
-/// `target` with the accent drawn inside it when it has the keyboard focus.
-fn ringed(target: Rect, focused: bool) -> Rect {
-    if !focused {
-        return target;
-    }
-    target.border(
-        Border::new()
-            .fill(theme::color(OSCURO.acento_texto))
-            .width(ESPACIO_2)
-            .alignment(BorderAlignment::Inner),
-    )
 }
 
 /// One line of text, cut with an ellipsis.

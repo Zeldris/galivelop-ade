@@ -421,3 +421,109 @@ fn the_answers_of_the_jobs_reach_the_model_also_for_later_actions() {
     runner.click_cursor((250., 250.));
     wait(&mut runner, "the refresh", |runner| shows(runner, "rows 2"));
 }
+
+#[test]
+fn with_the_tree_hidden_the_view_takes_its_room_at_every_size_and_scale() {
+    let fixture = fixture();
+    for size in SIZES {
+        for scale in SCALES {
+            let at = format!("{size:?} at scale {scale}");
+            let mut runner = workspace_window(&fixture, size, scale);
+            runner.send_event(PlatformEvent::Keyboard {
+                name: KeyboardEventName::KeyDown,
+                key: Key::Character("b".into()),
+                code: Code::Unidentified,
+                modifiers: Modifiers::ctrl_or_meta(),
+            });
+            runner.sync_and_update();
+            runner.sync_and_update();
+            for name in [strings::TREE, strings::RESIZE_TREE] {
+                assert!(bounds(&runner, scale, name).is_none(), "{name}, {at}");
+            }
+            let sidebar = region(&runner, scale, strings::SIDEBAR);
+            let header = region(&runner, scale, strings::HEADER);
+            let view = region(&runner, scale, strings::FILE_VIEW);
+            assert!(near(sidebar.left, 0.) && near(sidebar.top, 0.), "{at}");
+            assert!(near(sidebar.bottom, size.1), "{at}: {sidebar:?}");
+            assert!(
+                near(header.left, sidebar.right) && near(header.top, 0.),
+                "{at}"
+            );
+            assert!(near(header.right, size.0), "{at}: {header:?}");
+            assert!(near(view.left, sidebar.right), "{at}: {view:?}");
+            assert!(near(view.top, header.bottom), "{at}: {view:?}");
+            assert!(
+                near(view.right, size.0) && near(view.bottom, size.1),
+                "{at}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_welcome_screen_fits_every_window_size_and_scale() {
+    let fixture = fixture();
+    let mut model = Model::load(git_cli(), Some(fixture.state_file.clone()));
+    let root = model
+        .state()
+        .active_workspace()
+        .expect("active")
+        .to_path_buf();
+    model.close(&root);
+    drop(model);
+    let names = [
+        strings::OPEN_FOLDER,
+        strings::PATH_FIELD,
+        strings::OPEN,
+        strings::FILTER_FIELD,
+        "project",
+    ];
+    for size in SIZES {
+        for scale in SCALES {
+            let at = format!("{size:?} at scale {scale}");
+            let runner = workspace_window(&fixture, size, scale);
+            let all: Vec<Bounds> = names.map(|name| region(&runner, scale, name)).into();
+            for (index, one) in all.iter().enumerate() {
+                assert!(
+                    one.left > -0.5
+                        && one.top > -0.5
+                        && one.right < size.0 + 0.5
+                        && one.bottom < size.1 + 0.5
+                        && one.width() >= tokens::OBJETIVO_TACTIL - 0.5
+                        && one.bottom - one.top >= tokens::OBJETIVO_TACTIL - 0.5,
+                    "{} is cut, {at}: {one:?}",
+                    names[index]
+                );
+                for other in &all[index + 1..] {
+                    assert!(!one.overlaps(*other), "{one:?} overlaps {other:?}, {at}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_widest_tree_in_the_smallest_window_leaves_room_for_the_view() {
+    let fixture = fixture();
+    let size = SIZES[0];
+    for scale in SCALES {
+        let mut runner = workspace_window(&fixture, size, scale);
+        let handle = region(&runner, scale, strings::RESIZE_TREE);
+        let y = f64::from((handle.top + handle.bottom) / 2. * scale);
+        let from = f64::from((handle.left + 2.) * scale);
+        let to = f64::from(size.0 * scale);
+        runner.press_cursor((from, y));
+        runner.move_cursor((to, y));
+        runner.release_cursor((to, y));
+        runner.sync_and_update();
+        runner.sync_and_update();
+        let tree = region(&runner, scale, strings::TREE);
+        let view = region(&runner, scale, strings::FILE_VIEW);
+        assert!(near(tree.width(), tokens::ARBOL_MAXIMO_ANCHO), "{tree:?}");
+        assert!(
+            near(view.left, tree.right) && near(view.right, size.0),
+            "{view:?}"
+        );
+        assert!(view.width() >= tokens::OBJETIVO_TACTIL, "{view:?}");
+    }
+}

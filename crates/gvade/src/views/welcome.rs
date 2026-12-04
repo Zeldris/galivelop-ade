@@ -1,6 +1,7 @@
 //! The welcome screen (Q-83, Q-90, Q-92, Q-98): the recent repositories, those of each repos folder, and the ways to
 //! open another. It is the only screen over the grid.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -14,7 +15,7 @@ use gvade_core::tokens::{
 use gvade_core::welcome::{FolderSection, RecentItem};
 
 use super::dialog::FolderPicker;
-use super::widgets::{action, field, scroll};
+use super::widgets::{action, field, ringed, scroll};
 use crate::model::{FolderReport, Model};
 use crate::{strings, theme};
 
@@ -218,27 +219,61 @@ fn mark(text: impl Into<String>, ink: Rgba) -> Label {
         .color(theme::color(ink))
 }
 
-/// The pressable body of the entry named `name`; without `root` it opens nothing.
-fn body(model: State<Model>, name: &str, root: Option<PathBuf>) -> Rect {
-    let body = rect()
+/// The body of the entry named `name`.
+fn body(name: &str) -> Rect {
+    rect()
         .width(Size::flex(1.))
         .min_height(Size::px(OBJETIVO_TACTIL))
         .padding((ESPACIO_8, ESPACIO_12))
         .spacing(ESPACIO_1)
-        .a11y_alt(name.to_string());
-    match root {
-        Some(root) => body
-            .a11y_focusable(true)
-            .a11y_role(AccessibilityRole::Button)
-            .on_press(move |_| open_known(model, &root)),
-        None => body,
+        .a11y_alt(name.to_string())
+}
+
+/// The body of an entry that opens the repository at `root`.
+#[derive(PartialEq)]
+struct Pressable {
+    name: String,
+    root: PathBuf,
+    lines: [Element; 2],
+}
+
+impl Component for Pressable {
+    fn render_key(&self) -> DiffKey {
+        let mut hasher = DefaultHasher::new();
+        self.root.hash(&mut hasher);
+        DiffKey::U64(hasher.finish())
+    }
+
+    fn render(&self) -> impl IntoElement {
+        let model = use_consume::<State<Model>>();
+        let a11y_id = use_a11y();
+        let focus = use_focus(a11y_id);
+        let root = self.root.clone();
+        ringed(
+            body(&self.name)
+                .children(self.lines.clone())
+                .a11y_id(a11y_id)
+                .a11y_focusable(true)
+                .a11y_role(AccessibilityRole::Button)
+                .on_press(move |_| open_known(model, &root)),
+            focus() == Focus::Keyboard,
+        )
     }
 }
 
-fn entry(body: Rect) -> Rect {
+fn pressable(name: &str, root: PathBuf, lines: [Element; 2]) -> Element {
+    Pressable {
+        name: name.to_string(),
+        root,
+        lines,
+    }
+    .into()
+}
+
+fn entry(body: impl Into<Element>) -> Rect {
     row()
         .background(theme::color(OSCURO.superficie))
-        .child(body)
+        .child(body.into())
 }
 
 fn recent_entry(mut model: State<Model>, item: &RecentItem) -> Rect {
@@ -258,7 +293,11 @@ fn recent_entry(mut model: State<Model>, item: &RecentItem) -> Rect {
     }
     let root = (!item.missing).then(|| path.clone());
     let location = line(path.display().to_string(), Size::fill(), LETRA_90, second);
-    let shown = entry(body(model, name, root).child(heading).child(location));
+    let lines: [Element; 2] = [heading.into(), location.into()];
+    let shown = match root {
+        Some(root) => entry(pressable(name, root, lines)),
+        None => entry(body(name).children(lines)),
+    };
     if item.missing {
         shown.child(action(strings::REMOVE, move || {
             model.write().remove_recent(&path)
@@ -268,26 +307,18 @@ fn recent_entry(mut model: State<Model>, item: &RecentItem) -> Rect {
     }
 }
 
-fn repo_entry(model: State<Model>, repo: &RepoEntry, now: SystemTime) -> Rect {
+fn repo_entry(repo: &RepoEntry, now: SystemTime) -> Rect {
     let age = repo.last_commit.map_or_else(
         || strings::NO_COMMITS.to_string(),
         |then| strings::ago(relative_time(then, now)),
     );
     let head = strings::head(&repo.head);
-    entry(
-        body(model, &repo.name, Some(repo.path.clone()))
-            .child(line(
-                repo.name.clone(),
-                Size::fill(),
-                LETRA_100,
-                OSCURO.tinta,
-            ))
-            .child(
-                row()
-                    .child(line(head, Size::flex(1.), LETRA_90, OSCURO.tinta_2))
-                    .child(mark(age, OSCURO.tinta_2)),
-            ),
-    )
+    let name = line(repo.name.clone(), Size::fill(), LETRA_100, OSCURO.tinta);
+    let latest = row()
+        .child(line(head, Size::flex(1.), LETRA_90, OSCURO.tinta_2))
+        .child(mark(age, OSCURO.tinta_2));
+    let lines = [name.into(), latest.into()];
+    entry(pressable(&repo.name, repo.path.clone(), lines))
 }
 
 fn folder_section(
@@ -313,7 +344,7 @@ fn folder_section(
             })),
     );
     for repo in &section.repos {
-        page = page.child(repo_entry(model, repo, now));
+        page = page.child(repo_entry(repo, now));
     }
     match read.folder_report(&folder) {
         FolderReport::Reading => page.child(quiet(strings::READING)),
