@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t4-workspaces`, from `version/0.1.0` (cut from `main` at `8203216` and pushed 2026-12-04), with `p0-release`'s last log commit merged in |
-| **Phase / task** | `0.1` (shell), T4 in progress (workspaces): design closed (Q-78 to Q-100), record `docs/tasks/T4.md` (done-when 1-16). Block 1 (core, done-when 1-7), chunk A done: done-when 1 (`gvade_core::git`) and 2 (`gvade_core::workspace`), tests with real `git` in `crates/gvade-core/tests/`; done-when 3-15 not started. Windows run of these tests not seen yet (`windows.yml` runs on pull requests only). Compaction budget: 1 |
+| **Phase / task** | `0.1` (shell), T4 in progress (workspaces): design closed (Q-78 to Q-100), record `docs/tasks/T4.md` (done-when 1-16). Block 1 (core, done-when 1-7), chunks A and B done: done-when 1-2 (`gvade_core::git`, `::workspace`) and 3-5 (`::repos`, `::state`, with `presences` for missing repos), tests with real `git` in `crates/gvade-core/tests/`; done-when 6-15 not started. Windows run of these tests not seen yet (`windows.yml` runs on pull requests only). Compaction budget: 1 |
 | **Last stable point** | `t4-workspaces` at the commit that carries this line: check green locally (8/8). `version/0.1.0` at `8203216`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T4 block 1, chunk B: done-when 3-5 (repos folders, app state file, missing repos) in `gvade-core`, TDD; then done-when 6-7; then (2) tokens done-when 15, (3) interface done-when 8-14, dealt with `gw-orchestrate-dealer`. The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | T4 block 1, chunk C: done-when 6-7 (file tree, file content) in `gvade-core`, TDD; then (2) tokens done-when 15, (3) interface done-when 8-14, dealt with `gw-orchestrate-dealer`. The person disconnects unused MCP connectors (Q-72) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release

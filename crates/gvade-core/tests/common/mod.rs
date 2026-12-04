@@ -87,6 +87,16 @@ pub fn commit(root: &Path, message: &str) {
     git(root, &["commit", "--quiet", "--allow-empty", "-m", message]);
 }
 
+/// Stages everything and commits it with the committer time `seconds` since the Unix epoch.
+pub fn commit_at(root: &Path, message: &str, seconds: u64) {
+    git(root, &["add", "--all"]);
+    let output = command(root, &["commit", "--quiet", "--allow-empty", "-m", message])
+        .env("GIT_COMMITTER_DATE", format!("@{seconds} +0000"))
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git commit: {output:?}");
+}
+
 /// A repository with one commit.
 pub fn repo(parent: &Path, name: &str) -> PathBuf {
     let root = init(parent, name);

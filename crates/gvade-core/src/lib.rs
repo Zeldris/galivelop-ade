@@ -6,6 +6,12 @@ pub mod contrast;
 /// Git through the `git` binary.
 pub mod git;
 
+/// Listing the repositories of a repos folder.
+pub mod repos;
+
+/// The app state file: recent list, repos folders and open workspaces.
+pub mod state;
+
 /// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
 #[rustfmt::skip]
 pub mod tokens;
