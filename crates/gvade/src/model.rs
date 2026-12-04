@@ -1,0 +1,561 @@
+//! The interface's model over `gvade-core`: what is open, what each workspace shows and what the welcome screen
+//! lists, saved to the state file after each change. Nothing here draws.
+//!
+//! What runs git once per repository or lists a tree is a [`Job`]: the actions queue them, [`Model::take_jobs`] hands
+//! them over, [`Job::run`] may run on any thread and [`Model::apply`] takes the answer back (Q-92). An answer that a
+//! newer question or a close has overtaken is dropped.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use gvade_core::content::{self, Content};
+use gvade_core::git::Git;
+use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
+use gvade_core::state::{AppState, Presence, StateFile, Unopened};
+use gvade_core::tree::{self, Kind, Move, Tree, TreeState};
+use gvade_core::welcome::Welcome;
+use gvade_core::workspace::Workspace;
+
+use crate::strings;
+
+/// Git as the model and its jobs share it.
+pub type SharedGit = Arc<dyn Git + Send + Sync>;
+
+/// What fills the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Welcome,
+    /// The active workspace.
+    Workspace,
+}
+
+/// Whether the repository of an open workspace is there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    /// Being restored; nothing is known yet.
+    Loading,
+    Ready(Workspace),
+    /// Its path is gone or is no longer a git repository (Q-97).
+    Missing,
+    /// Git or the filesystem failed, which is no proof that it is gone; the reason.
+    Unverified(String),
+}
+
+/// The file a workspace shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenFile {
+    /// Relative to the workspace root.
+    pub path: PathBuf,
+    /// What it holds, or the message saying why it is not shown.
+    pub content: Result<Content, String>,
+}
+
+/// An open workspace and what it shows.
+#[derive(Debug)]
+pub struct OpenWorkspace {
+    /// Its root as the state holds it.
+    pub root: PathBuf,
+    /// The name of the root folder.
+    pub name: String,
+    pub status: Status,
+    /// Expanded folders, selection and visible rows; empty until first listed.
+    pub tree: TreeState,
+    /// Why the last listing of the tree failed; the tree is then the one before.
+    pub tree_error: Option<String>,
+    pub file: Option<OpenFile>,
+    /// A scan has been asked for and not yet answered.
+    pub loading: bool,
+    /// The number of the last scan asked for.
+    ticket: u64,
+}
+
+/// How the reading of a repos folder went.
+#[derive(Debug)]
+pub enum FolderReport<'a> {
+    Reading,
+    /// Its repositories are in [`Model::welcome`]; these could not be read.
+    Read {
+        broken: &'a [BrokenRepo],
+    },
+    /// The message saying why there is no listing.
+    Failed(&'a str),
+}
+
+/// Slow work to run off the UI thread.
+#[must_use]
+pub struct Job {
+    git: SharedGit,
+    work: Work,
+}
+
+enum Work {
+    /// Looks again at one workspace: whether it is there, its head, its tree and its open file.
+    Scan {
+        root: PathBuf,
+        ticket: u64,
+        file: Option<PathBuf>,
+    },
+    Repos {
+        folder: PathBuf,
+        round: u64,
+    },
+    Presences {
+        state: AppState,
+        round: u64,
+    },
+}
+
+/// The answer of a [`Job`].
+#[must_use]
+pub struct Outcome(Answer);
+
+enum Answer {
+    Scan {
+        root: PathBuf,
+        ticket: u64,
+        found: Result<Box<Scanned>, Unopened>,
+    },
+    Repos {
+        folder: PathBuf,
+        round: u64,
+        listing: Result<RepoListing, ReposError>,
+    },
+    Presences {
+        found: BTreeMap<PathBuf, Presence>,
+        round: u64,
+    },
+}
+
+struct Scanned {
+    workspace: Workspace,
+    tree: Result<Tree, String>,
+    file: Option<OpenFile>,
+}
+
+impl Job {
+    /// Does the work; it blocks.
+    pub fn run(self) -> Outcome {
+        let git: &dyn Git = &*self.git;
+        Outcome(match self.work {
+            Work::Scan { root, ticket, file } => Answer::Scan {
+                found: scan(git, &root, file),
+                root,
+                ticket,
+            },
+            Work::Repos { folder, round } => Answer::Repos {
+                listing: list_repos(git, &folder),
+                folder,
+                round,
+            },
+            Work::Presences { state, round } => Answer::Presences {
+                found: state.presences(git),
+                round,
+            },
+        })
+    }
+}
+
+fn scan(git: &dyn Git, root: &Path, file: Option<PathBuf>) -> Result<Box<Scanned>, Unopened> {
+    // The core's restore tells a missing repository from a parent one answering for it.
+    let mut alone = AppState::default();
+    alone.open_workspace(root.to_path_buf());
+    let restored = alone.restore(git).pop().expect("the one open workspace");
+    let workspace = restored.workspace?;
+    let tree = git
+        .files(root)
+        .map(|files| Tree::new(tree::entries(root, &files)))
+        .map_err(|error| strings::git_error(&error));
+    let file = file.map(|path| read(root, path));
+    Ok(Box::new(Scanned {
+        workspace,
+        tree,
+        file,
+    }))
+}
+
+fn read(root: &Path, path: PathBuf) -> OpenFile {
+    let content = content::read(root, &path).map_err(|error| strings::read_error(&error));
+    OpenFile { path, content }
+}
+
+/// The state of the interface.
+pub struct Model {
+    git: SharedGit,
+    state_file: Option<StateFile>,
+    state: AppState,
+    /// What the state file holds, as far as the model knows.
+    saved: AppState,
+    screen: Screen,
+    sessions: BTreeMap<PathBuf, OpenWorkspace>,
+    presences: BTreeMap<PathBuf, Presence>,
+    listings: BTreeMap<PathBuf, RepoListing>,
+    folder_errors: BTreeMap<PathBuf, String>,
+    notices: Vec<String>,
+    jobs: Vec<Job>,
+    /// The number of the last scan asked for, of any workspace.
+    tickets: u64,
+    /// The number of the current showing of the welcome screen.
+    round: u64,
+}
+
+impl Model {
+    /// Loads the state file and starts where the last run ended: on the active workspace, with every open one to be
+    /// scanned, or on the welcome screen. With no `state_file` nothing is remembered.
+    pub fn load(git: SharedGit, state_file: Option<StateFile>) -> Self {
+        let mut notices = Vec::new();
+        let state = match state_file.as_ref().map(StateFile::load) {
+            Some(Ok(loaded)) => {
+                notices.extend(loaded.set_aside.as_ref().map(strings::state_set_aside));
+                loaded.state
+            }
+            Some(Err(error)) => {
+                notices.push(strings::state_not_loaded(&error));
+                AppState::default()
+            }
+            None => {
+                notices.push(strings::NO_CONFIG_FOLDER.to_owned());
+                AppState::default()
+            }
+        };
+        let mut model = Self {
+            git,
+            state_file,
+            saved: state.clone(),
+            state,
+            screen: Screen::Workspace,
+            sessions: BTreeMap::new(),
+            presences: BTreeMap::new(),
+            listings: BTreeMap::new(),
+            folder_errors: BTreeMap::new(),
+            notices,
+            jobs: Vec::new(),
+            tickets: 0,
+            round: 0,
+        };
+        // The active one is scanned first.
+        let active = model.state.active_workspace().map(Path::to_path_buf);
+        let mut roots = model.state.open_workspaces().to_vec();
+        roots.sort_by_key(|root| Some(root) != active.as_ref());
+        for root in roots {
+            model.add_session(&root, Status::Loading);
+            model.queue_scan(&root);
+        }
+        if model.sessions.is_empty() {
+            model.show_welcome();
+        }
+        model
+    }
+
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+
+    /// What is remembered: recent list, repos folders and open workspaces.
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
+    /// The open workspaces, in the order they were opened.
+    pub fn workspaces(&self) -> impl Iterator<Item = &OpenWorkspace> {
+        let open = self.state.open_workspaces().iter();
+        open.filter_map(|root| self.sessions.get(root))
+    }
+
+    /// The active workspace, also while the welcome screen shows.
+    pub fn active(&self) -> Option<&OpenWorkspace> {
+        self.sessions.get(self.state.active_workspace()?)
+    }
+
+    /// The sections of the welcome screen with what has been read so far; the view filters them.
+    pub fn welcome(&self) -> Welcome<'_> {
+        Welcome::new(&self.state, &self.presences, &self.listings)
+    }
+
+    /// How the reading of the repos folder `folder` stands.
+    pub fn folder_report(&self, folder: &Path) -> FolderReport<'_> {
+        if let Some(why) = self.folder_errors.get(folder) {
+            FolderReport::Failed(why)
+        } else if let Some(listing) = self.listings.get(folder) {
+            FolderReport::Read {
+                broken: &listing.broken,
+            }
+        } else {
+            FolderReport::Reading
+        }
+    }
+
+    /// What the person has to be told, oldest first.
+    pub fn notices(&self) -> &[String] {
+        &self.notices
+    }
+
+    pub fn dismiss_notice(&mut self, index: usize) {
+        if index < self.notices.len() {
+            self.notices.remove(index);
+        }
+    }
+
+    /// The jobs queued since the last call, to be taken after any action.
+    pub fn take_jobs(&mut self) -> Vec<Job> {
+        std::mem::take(&mut self.jobs)
+    }
+
+    /// Takes in the answer of a job.
+    pub fn apply(&mut self, outcome: Outcome) {
+        match outcome.0 {
+            Answer::Scan {
+                root,
+                ticket,
+                found,
+            } => self.scanned(&root, ticket, found),
+            Answer::Repos {
+                folder,
+                round,
+                listing,
+            } if round == self.round && self.state.repos_folders().contains(&folder) => {
+                match listing {
+                    Ok(listing) => {
+                        self.folder_errors.remove(&folder);
+                        self.listings.insert(folder, listing);
+                    }
+                    Err(error) => {
+                        self.listings.remove(&folder);
+                        self.folder_errors
+                            .insert(folder, strings::repos_error(&error));
+                    }
+                }
+            }
+            Answer::Presences { found, round } if round == self.round => self.presences = found,
+            Answer::Repos { .. } | Answer::Presences { .. } => {}
+        }
+    }
+
+    /// Opens the repository holding `path`, or switches to it when already open; the message when it cannot be. It
+    /// asks git about that one repository, on the caller's thread.
+    pub fn open(&mut self, path: &Path) -> Result<(), String> {
+        let workspace =
+            Workspace::open(&*self.git, path).map_err(|error| strings::open_error(&error))?;
+        let root = workspace.root.clone();
+        self.state.remember(&workspace, SystemTime::now());
+        self.state.open_workspace(root.clone());
+        let status = Status::Ready(workspace);
+        match self.sessions.get_mut(&root) {
+            Some(session) => session.status = status,
+            None => self.add_session(&root, status),
+        }
+        self.screen = Screen::Workspace;
+        self.queue_scan(&root);
+        self.save();
+        Ok(())
+    }
+
+    /// Closes the workspace at `root`; closing the last one shows the welcome screen.
+    pub fn close(&mut self, root: &Path) {
+        if self.sessions.remove(root).is_none() {
+            return;
+        }
+        self.state.close_workspace(root);
+        if self.sessions.is_empty() {
+            self.show_welcome();
+        }
+        self.save();
+    }
+
+    /// Shows the open workspace at `root`; a path that is not open changes nothing.
+    pub fn switch(&mut self, root: &Path) {
+        if self.sessions.contains_key(root) {
+            self.state.activate(root);
+            self.show_active();
+        }
+    }
+
+    /// Shows the next open workspace (Ctrl+Tab).
+    pub fn activate_next(&mut self) {
+        self.state.activate_next();
+        self.show_active();
+    }
+
+    /// Shows the previous open workspace (Ctrl+Shift+Tab).
+    pub fn activate_previous(&mut self) {
+        self.state.activate_previous();
+        self.show_active();
+    }
+
+    fn show_active(&mut self) {
+        if !self.sessions.is_empty() {
+            self.screen = Screen::Workspace;
+            self.save();
+        }
+    }
+
+    /// Shows the welcome screen; each time, the repos folders are listed again and the recent list looked at (Q-92).
+    pub fn show_welcome(&mut self) {
+        self.screen = Screen::Welcome;
+        self.round += 1;
+        self.listings.clear();
+        self.folder_errors.clear();
+        self.queue(Work::Presences {
+            state: self.state.clone(),
+            round: self.round,
+        });
+        for folder in self.state.repos_folders().to_vec() {
+            self.queue_listing(folder);
+        }
+    }
+
+    /// Looks again at the active workspace (F5 and window focus).
+    pub fn refresh(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.queue_scan(&root);
+        }
+    }
+
+    /// A click on a row of the active tree: selects it, then opens or closes a folder, or shows a file.
+    pub fn activate_row(&mut self, path: &Path) {
+        let Some(session) = self.ready() else { return };
+        if !session.tree.select(path) {
+            return;
+        }
+        let rows = session.tree.rows();
+        match session.tree.selected_index().map(|row| rows[row].kind) {
+            Some(Kind::Folder) => session.tree.toggle(path),
+            Some(Kind::File) => session.file = Some(read(&session.root, path.to_path_buf())),
+            None => {}
+        }
+    }
+
+    /// A keyboard move in the active tree.
+    pub fn tree_move(&mut self, movement: Move) {
+        let Some(session) = self.ready() else { return };
+        if let Some(path) = session.tree.apply(movement) {
+            session.file = Some(read(&session.root, path));
+        }
+    }
+
+    /// Takes a repository out of the recent list; it stays open if it is.
+    pub fn remove_recent(&mut self, path: &Path) {
+        self.state.remove_recent(path);
+        self.save();
+    }
+
+    /// Adds a repos folder, once; on the welcome screen it is listed at once.
+    pub fn add_repos_folder(&mut self, folder: PathBuf) {
+        if self.state.repos_folders().contains(&folder) {
+            return;
+        }
+        self.state.add_repos_folder(folder.clone());
+        if self.screen == Screen::Welcome {
+            self.queue_listing(folder);
+        }
+        self.save();
+    }
+
+    pub fn remove_repos_folder(&mut self, folder: &Path) {
+        self.state.remove_repos_folder(folder);
+        self.listings.remove(folder);
+        self.folder_errors.remove(folder);
+        self.save();
+    }
+
+    /// The active workspace, if its tree and files can be used.
+    fn ready(&mut self) -> Option<&mut OpenWorkspace> {
+        let session = self.sessions.get_mut(self.state.active_workspace()?)?;
+        matches!(session.status, Status::Ready(_)).then_some(session)
+    }
+
+    fn add_session(&mut self, root: &Path, status: Status) {
+        let name = root.file_name().unwrap_or(root.as_os_str());
+        let session = OpenWorkspace {
+            root: root.to_path_buf(),
+            name: name.to_string_lossy().into_owned(),
+            status,
+            tree: TreeState::default(),
+            tree_error: None,
+            file: None,
+            loading: false,
+            ticket: 0,
+        };
+        self.sessions.insert(root.to_path_buf(), session);
+    }
+
+    fn queue(&mut self, work: Work) {
+        self.jobs.push(Job {
+            git: Arc::clone(&self.git),
+            work,
+        });
+    }
+
+    fn queue_scan(&mut self, root: &Path) {
+        let Some(session) = self.sessions.get_mut(root) else {
+            return;
+        };
+        self.tickets += 1;
+        session.ticket = self.tickets;
+        session.loading = true;
+        let file = session.file.as_ref().map(|file| file.path.clone());
+        self.queue(Work::Scan {
+            root: root.to_path_buf(),
+            ticket: self.tickets,
+            file,
+        });
+    }
+
+    fn queue_listing(&mut self, folder: PathBuf) {
+        self.queue(Work::Repos {
+            folder,
+            round: self.round,
+        });
+    }
+
+    fn scanned(&mut self, root: &Path, ticket: u64, found: Result<Box<Scanned>, Unopened>) {
+        let Some(session) = self.sessions.get_mut(root) else {
+            return;
+        };
+        if session.ticket != ticket {
+            return;
+        }
+        session.loading = false;
+        match found {
+            Ok(scanned) => {
+                session.status = Status::Ready(scanned.workspace);
+                match scanned.tree {
+                    Ok(tree) => {
+                        session.tree.refresh(tree);
+                        session.tree_error = None;
+                    }
+                    Err(why) => session.tree_error = Some(why),
+                }
+                // Another file may have been opened meanwhile.
+                if let Some(file) = scanned.file
+                    && session.file.as_ref().is_some_and(|f| f.path == file.path)
+                {
+                    session.file = Some(file);
+                }
+            }
+            Err(Unopened::Missing) => session.status = Status::Missing,
+            Err(Unopened::Unverified { reason }) => session.status = Status::Unverified(reason),
+        }
+    }
+
+    /// Writes the state if it differs from what was last written; a failure is told, and the next change tries again.
+    fn save(&mut self) {
+        let Some(file) = &self.state_file else { return };
+        if self.state == self.saved {
+            return;
+        }
+        let notice = match file.save(&self.state) {
+            Ok(set_aside) => {
+                self.saved = self.state.clone();
+                set_aside.as_ref().map(strings::state_set_aside)
+            }
+            Err(error) => Some(strings::state_not_saved(&error)),
+        };
+        if let Some(notice) = notice
+            && !self.notices.contains(&notice)
+        {
+            self.notices.push(notice);
+        }
+    }
+}

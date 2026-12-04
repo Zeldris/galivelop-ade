@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "gvade"
 path = "src/main.rs"
@@ -15,3 +18,4 @@ gvade-core = { path = "../gvade-core" }
 
 [dev-dependencies]
 freya-testing = { version = "=0.5.4" }
+tempfile = "3"
