@@ -442,3 +442,66 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Run each shell on the Deck (distrobox enter gvade-build -- bash -lc 'cd ~/Desktop/Desarrollos/galivelop-ade-spike && spike/freya/target/release/gvade-spike-freya', same with spike/iced/target/release/gvade-spike-iced and spike/tauri/src-tauri/target/release/gvade-spike-tauri) and answer: ok, or what is wrong (hue, banding, legibility of the 'petrol #0097ac' label, too close to the Portal's celeste or galivelop-developer's teal)
 - Answer: The person: 'seguimos tu recomendacion': the petrol accent is accepted as it is, no on-screen problem reported; T3 (tokens and brand check) can revisit it
 - Answered: 2026-12-04
+
+## Q-50
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Stack: which UI toolkit for the ADE? a) Freya 0.5; b) iced 0.14 (Tauri is out on idle RAM)
+- Recommendation: a) Freya 0.5: less idle RAM (60.4 vs 73.5 MB) and start (295 vs 314 ms), and it ships first-party the three things the ADE lives on: terminal with PTY (T10), virtualized scroll (logs, transcripts) and a tree-sitter code editor (T9 diffs), plus headless UI testing and AccessKit on by default. Its risks (API churn toward 0.6, a small maintainer base, the flex sizing bug, a 30.6 MB stripped binary against the 50 MB limit) are contained by Q-51, Q-52 and Q-58. iced (b) is the safer project (larger community, 18.2 MB stripped) but leaves terminal, text window and editor to us or to third parties
+
+## Q-51
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the code split into a UI-free core crate and a thin UI crate, so the toolkit stays replaceable?
+- Recommendation: Yes: a Cargo workspace with crates/gvade-core (sessions, ACP, git, GitHub, settings, the domain; no UI dependency, tested headless) and crates/gvade (the UI binary, thin, only views and input). The toolkit can then be swapped without touching the core, and most tests run without a display
+
+## Q-52
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the toolkit pinned to an exact version, never alphas, with each upgrade as its own task that re-measures?
+- Recommendation: Yes: the toolkit pinned to an exact version (=0.5.4, or iced =0.14.x), Cargo.lock committed, builds with --locked; no alpha or pre-release; each toolkit upgrade is its own task that re-runs the T1 measure script and must stay under the limits
+
+## Q-53
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the Rust toolchain pinned in rust-toolchain.toml (1.100.1, edition 2024)?
+- Recommendation: Yes: rust-toolchain.toml pinned to 1.100.1 (the box's, the one the spike built with) with rustfmt and clippy, edition 2024; a toolchain bump is its own commit with the check green
+
+## Q-54
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Are the project check's cargo commands fmt --check, clippy -D warnings and test, all --locked, without a release build?
+- Recommendation: Yes: check = the five workflow scripts plus cargo fmt --all --check, cargo clippy --workspace --all-targets --locked -- -D warnings and cargo test --workspace --locked. No release build or binary-size check in the check (slow); the size and RAM gates come with T16
+
+## Q-55
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: CI matrix: a) Linux on every push and PR, Windows only on PRs; b) both on every push; c) Windows only on PRs to version/* and main
+- Recommendation: a) Linux (ubuntu-24.04) on every push and pull request; Windows (windows-latest) only on pull requests, since in a private repo Windows minutes count double; both run the same cargo commands, with the cargo and target caches
+
+## Q-56
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Where does the ADE build and run on the Deck? a) inside gvade-build, host binaries from CI; b) a second box with SteamOS's glibc; c) a toolchain on the host
+- Recommendation: a) Develop and run inside the gvade-build box (box binaries need glibc 2.44, SteamOS has 2.43, so they do not run on the host; the spike already ran fine in the box under Wayland); binaries for the host come from CI on ubuntu-24.04 (glibc 2.39) and T16's releases. The box stays as the Deck's dev environment and its setup is written down in the repo
+
+## Q-57
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the ADR accepted on the Deck figures, with Windows able to reopen it only if it breaks a Q-7 limit?
+- Recommendation: Yes: the ADR is accepted on the Deck figures; Windows (Q-48, pending on another machine) can reopen it only if a shell goes over a Q-7 limit there (180 MB idle, 1 s start, 50 MB binary)
+
+## Q-58
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Release profile: lto fat, one codegen unit and strip, to keep the binary under 50 MB?
+- Recommendation: Yes: release profile with lto = "fat", codegen-units = 1 and strip = true (the spike had only opt-level 3: Freya 36.4 MB unstripped, 30.6 MB stripped), so the 50 MB limit keeps room for the ADE's own code and grammars

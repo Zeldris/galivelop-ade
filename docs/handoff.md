@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
-| **Phase / task** | `0.0` — T1 done (2026-12-04); next T2 (stack ADR). Compaction budget for T2: 1 |
+| **Phase / task** | `0.0` — T2 in progress (stack ADR): design round 1 asked, Q-50…Q-58. Compaction budget for T2: 1 |
 | **Last stable point** | T1 closed on `t1-footprint-spike`, CI green |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T2: stack ADR (`docs/adr/0006-…`) from `docs/research/footprint.md`: Tauri is out on idle RAM (306.5 MB > 180 MB); Freya (60.4 MB, built-in terminal, virtual scroll, editor; fast-moving API, flex layout bug in 0.5.4) against iced (73.5 MB, third-party `iced_term`, hand-made text window). Design case: grill the person on the trade-offs, then the ADR and the real build, test and lint commands in `check` and CI for Linux and Windows. Block review of `t1-footprint-spike` before its pull request to `version/0.0.0`. Spike code stays on `spike/t1-footprint` (never merged); box `gvade-build` and worktrees `../galivelop-ade-spike*` stay until T2 is decided |
+| **Next step** | T2: wait for the person's answers to Q-50…Q-58 record them with `questions.py answer`, then round 2 (depends on the toolkit: terminal behind an own trait or not, renderer and software fallback, layout workaround, CI system packages, spike cleanup), then ADR 0006, the workspace skeleton, `check` and CI. Facts found: box binaries need glibc 2.44 and SteamOS has 2.43 (they do not run on the host); stripped spike binaries are Freya 30.6 MB and iced 18.2 MB (the spike had only `opt-level = 3`). Block review before the PR to `version/0.0.0`. Spike code stays on `spike/t1-footprint` (never merged); box `gvade-build` and worktrees `../galivelop-ade-spike*` stay until T2 is decided |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release

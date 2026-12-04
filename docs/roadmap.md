@@ -25,7 +25,7 @@ Decide the stack by measuring it, and leave the project ready to build.
 |---|---|---|
 | F0 | Domain-driven design: research, questions Q-1 to Q-45, glossary, ADRs 0001-0005, brand sheet, this roadmap | done (2026-12-04) |
 | T1 | Footprint spike: the same minimal shell (window, file list, text view, terminal pane, a streamed text pane) in Freya, iced and Tauri; idle RAM (limit 180 MB), start time and frame time measured on the Steam Deck in desktop mode and on Windows; the petrol accent seen on screen ([record](tasks/T1.md), [figures](research/footprint.md)) | done (2026-12-04) |
-| T2 | ADR with the stack chosen from T1's figures; build, test and lint commands in the check (`check` in `.claude/gw.json`) and in CI for Linux and Windows | pending |
+| T2 | ADR with the stack chosen from T1's figures; build, test and lint commands in the check (`check` in `.claude/gw.json`) and in CI for Linux and Windows | in progress |
 | T3 | Tokens from `docs/marca.md` in a format-neutral JSON, and the brand check (colours only from tokens, no blur, gradients or rounded corners) | pending |
 
 ## `0.1` — Shell
