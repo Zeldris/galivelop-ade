@@ -1,5 +1,8 @@
 //! Domain core of Galivelop ADE. It has no UI dependency and is tested without a display.
 
+/// Reading a file of a workspace for the read-only view.
+pub mod content;
+
 /// WCAG contrast ratios between brand colours.
 pub mod contrast;
 
@@ -15,6 +18,9 @@ pub mod state;
 /// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
 #[rustfmt::skip]
 pub mod tokens;
+
+/// The file tree of a workspace and its keyboard moves.
+pub mod tree;
 
 /// Opening a working tree as a workspace.
 pub mod workspace;
