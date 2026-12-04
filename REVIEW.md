@@ -70,6 +70,8 @@ once it exists.
   (judgement)
 - A test does not depend on the thing it checks existing (`if (existsSync(...))`, `if os.path.exists(...)`): if it
   is missing, the test fails or is visibly marked pending, never silently switched off. (judgement)
+- A check that scans source text (a lint, the brand scan) lists in its task record the samples it must flag and those
+  it must pass, and its test runs every one; each new scanner rule brings its samples. (judgement)
 
 ## Brought from another repo: adapt to this repo's contracts
 

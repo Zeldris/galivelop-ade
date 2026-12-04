@@ -49,6 +49,8 @@ the basics of GitHub.
 | T15 | Interface in Spanish and English, following the system language | pending |
 | T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit | pending |
 | T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md` | pending |
+| T33 | Brand scan sweep: the five open minors of `crates/gvade/tests/brand.rs` in `docs/records/pending.md`, each with its must-flag and must-pass samples | pending |
+| T34 | `tools/tokens.py` sweep: tests first (one per `validate` message, the `compare` parsers), then the five open minors in `docs/records/pending.md` | pending |
 
 ## `0.2` — Local models
 
