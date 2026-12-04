@@ -14,6 +14,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use common::*;
+use freya::elements::paragraph::Paragraph;
+use freya::elements::rect::Rect;
 use freya::engine::prelude::{AlphaType, ColorType, ImageInfo, SkImage, raster_n32_premul};
 use freya::prelude::*;
 use freya_testing::prelude::*;
@@ -592,4 +594,148 @@ fn at_the_minimum_window_and_scale_2_nothing_is_cut_and_the_screen_scrolls() {
     runner.sync_and_update();
     let after = named(&runner, "repo-11")[0].bottom;
     assert!(after <= height + 0.5, "still out of reach: {after}");
+}
+
+/// What the paragraph of a field shows.
+struct Typed {
+    cursor: Option<usize>,
+    cursor_colour: Color,
+    selected: Vec<(usize, usize)>,
+    selection_colour: Color,
+    area: Bounds,
+}
+
+/// The paragraph reading `text`.
+fn typed(runner: &TestingRunner, text: &str) -> Typed {
+    let found = runner.find_many(|node, element| {
+        let paragraph = Paragraph::try_downcast(element)?;
+        let read: String = paragraph
+            .spans
+            .iter()
+            .map(|span| span.text.to_string())
+            .collect();
+        let area = node.layout().area;
+        (read == text).then(|| Typed {
+            cursor: paragraph.cursor_index,
+            cursor_colour: paragraph.cursor_style_data.color,
+            selected: paragraph.highlights.clone(),
+            selection_colour: paragraph.cursor_style_data.highlight_color,
+            area: Bounds {
+                left: area.min_x(),
+                top: area.min_y(),
+                right: area.max_x(),
+                bottom: area.max_y(),
+            },
+        })
+    });
+    found
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("no field reads {text}"))
+}
+
+fn press_with_control(runner: &mut TestingRunner, key: &str) {
+    runner.send_event(PlatformEvent::Keyboard {
+        name: KeyboardEventName::KeyDown,
+        key: Key::Character(key.into()),
+        code: Code::Unidentified,
+        modifiers: Modifiers::CONTROL,
+    });
+    settle(runner);
+}
+
+/// The width and colour of the outline of the field named `name`.
+fn outline(runner: &TestingRunner, name: &str) -> (f32, Color) {
+    let found = runner.find_many(|_, element| {
+        if element.accessibility().builder.label() != Some(name) {
+            return None;
+        }
+        let rect = Rect::try_downcast(element)?;
+        let border = rect.style.borders.first()?;
+        Some((border.width.top, border.fill))
+    });
+    found
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("no outline on {name}"))
+}
+
+#[test]
+fn the_cursor_of_a_field_stays_visible_across_time() {
+    let place = place();
+    let mut runner = start(&place, &Dialog::default());
+    type_in(&mut runner, strings::FILTER_FIELD, "abc", false);
+    // Long enough for a blink to start, and to go and come back.
+    for step in 0..60 {
+        runner.poll(Duration::from_millis(10), Duration::from_millis(50));
+        runner.sync_and_update();
+        let field = typed(&runner, "abc");
+        assert_eq!(field.cursor, Some(3), "step {step}");
+        assert_eq!(
+            field.cursor_colour,
+            colour(tokens::OSCURO.tinta),
+            "step {step}"
+        );
+    }
+}
+
+#[test]
+fn a_selection_in_a_field_is_painted_from_a_token_and_typing_replaces_it() {
+    let place = place();
+    let mut runner = start(&place, &Dialog::default());
+    type_in(&mut runner, strings::FILTER_FIELD, "abc", false);
+    press_with_control(&mut runner, "a");
+    let field = typed(&runner, "abc");
+    assert_eq!(field.selected, vec![(0, 3)]);
+    assert_eq!(
+        field.selection_colour,
+        colour(tokens::OSCURO.terminal.selection_background)
+    );
+    runner.write_text("z");
+    settle(&mut runner);
+    assert_eq!(typed(&runner, "z").cursor, Some(1));
+}
+
+#[test]
+fn a_field_is_a_touch_target_with_a_focus_outline_and_the_pointer_selects_in_it() {
+    let place = place();
+    let mut runner = start(&place, &Dialog::default());
+    let name = strings::FILTER_FIELD;
+    let bounds = named(&runner, name)[0];
+    assert_eq!(bounds.bottom - bounds.top, tokens::OBJETIVO_TACTIL);
+    let idle = (1., colour(tokens::OSCURO.borde_campo));
+    assert_eq!(outline(&runner, name), idle);
+    type_in(&mut runner, name, "abcdef", false);
+    assert_eq!(
+        outline(&runner, name),
+        (2., colour(tokens::OSCURO.acento_texto))
+    );
+    let area = typed(&runner, "abcdef").area;
+    let y = f64::from((area.top + area.bottom) / 2.);
+    let (from, to) = (f64::from(area.left) + 13., f64::from(area.left) + 300.);
+    runner.press_cursor((from, y));
+    runner.move_cursor((to, y));
+    runner.release_cursor((to, y));
+    settle(&mut runner);
+    assert_eq!(typed(&runner, "abcdef").selected, vec![(0, 6)]);
+    // A press outside leaves the field.
+    runner.click_cursor((2., 2.));
+    settle(&mut runner);
+    assert_eq!(typed(&runner, "abcdef").cursor, None);
+    assert_eq!(outline(&runner, name), idle);
+}
+
+#[test]
+fn a_field_keeps_the_end_of_a_long_text_in_sight() {
+    let place = place();
+    let mut runner = start(&place, &Dialog::default());
+    type_in(&mut runner, strings::PATH_FIELD, "abc", false);
+    settle(&mut runner);
+    let long = "m".repeat(200);
+    runner.write_text(&long);
+    settle(&mut runner);
+    let shown = named(&runner, strings::PATH_FIELD)[0];
+    let text = typed(&runner, &format!("abc{long}")).area;
+    assert!(text.left < shown.left, "{text:?} {shown:?}");
+    assert!(text.right <= shown.right + 1., "{text:?} {shown:?}");
 }
