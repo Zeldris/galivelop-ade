@@ -66,7 +66,7 @@
     "gh"
   ],
   "releaseTagPattern": "v[0-9]*",
-  "pushToProtected": "direct",
+  "pushToProtected": "pr",
   "install": [],
   "setup": [],
   "check": [
@@ -74,7 +74,10 @@
     "python3 .claude/gw/scripts/ci-local.py --validate",
     "python3 .claude/gw/scripts/generated-check.py",
     "python3 .claude/gw/scripts/tests-after-main.py",
-    "python3 .claude/gw/scripts/handoff.py preflight"
+    "python3 .claude/gw/scripts/handoff.py preflight",
+    "bash tools/cargo.sh fmt --all --check",
+    "bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings",
+    "bash tools/cargo.sh test --workspace --locked"
   ],
   "checkWrapper": "",
   "checkLockWait": 0,
@@ -268,7 +271,8 @@
   "checkOutputGrace": 5,
   "worktreeLinks": [
     "node_modules",
-    ".venv"
+    ".venv",
+    "target"
   ],
   "worktreeDir": "",
   "reviewMark": "docs/records/reviewed.txt",
@@ -305,11 +309,20 @@
   "ciYamlCheck": true,
   "ciActionlint": "auto",
   "actionlintVersion": "1.7.12",
-  "generated": [],
+  "generated": [
+    {
+      "command": "python3 tools/tokens.py generate",
+      "paths": [
+        "crates/gvade-core/src/tokens.rs"
+      ]
+    }
+  ],
   "ciNodeDirs": [
     "."
   ],
-  "ciRustDirs": [],
+  "ciRustDirs": [
+    "."
+  ],
   "ciIgnore": [],
   "releaseDocs": [],
   "marketingSheets": {
@@ -367,8 +380,15 @@
     "severity": "warn"
   },
   "testMap": {
-    "rules": [],
-    "command": ""
+    "rules": [
+      {
+        "paths": "^(crates/|Cargo\\.toml$|Cargo\\.lock$|rust-toolchain\\.toml$|tools/cargo\\.sh$)",
+        "tests": [
+          "Cargo.toml"
+        ]
+      }
+    ],
+    "command": "bash tools/cargo.sh test --workspace --locked"
   },
   "plan": [],
   "taskId": "[A-Z]\\d+[a-z]?",
@@ -409,7 +429,7 @@
   ],
   "installLocal": false,
   "workerHint": true,
-  "projectSkillPrefix": "gade-",
+  "projectSkillPrefix": "gvade-",
   "prepushCiWarn": true,
   "prepushCiWarnTimeout": 10,
   "prepushClashBranches": 10,
@@ -746,5 +766,9 @@
     "snapshotStamp": "front/snapshots.version",
     "lfsThresholdKb": 200,
     "nodeCacheDays": 30
-  }
+  },
+  "ciInstall": [
+    "sudo apt-get update",
+    "sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev"
+  ]
 }

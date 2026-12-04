@@ -11,7 +11,7 @@ skills in `.claude/skills/` and its settings in `.claude/gw.json` (read only by 
 1. Read the log, `docs/handoff.md`: branch, task in progress, what is pending and the next step.
 2. `git fetch origin <branch>`; `python3 .claude/gw/scripts/recover.py --state` says under "Remote" whether you are up to date
    with `origin/<branch>`, and the last commit must match what the log says.
-3. Check the state is green before touching anything: `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`.
+3. Check the state is green before touching anything: `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`.
 4. Carry on with the log's **next step**, unless the person asks for something else.
 5. At the start of every task, bring in the protected branch with `python3 .claude/gw/scripts/merge-main.py` (fetch, commit of
    the metrics ledger, refuses with other uncommitted changes, `git merge origin/main`; merge, never rebase:
@@ -50,7 +50,7 @@ Each session may run in a throwaway container: **what is not pushed does not exi
 
 ## Checking
 
-- **The project's check:** `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`. `.githooks/pre-push` runs it on the commit pushed to `main` or that changes
+- **The project's check:** `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`. `.githooks/pre-push` runs it on the commit pushed to `main` or that changes
   the environment; to another branch, only the related tests (`branchCheck`). CI (`.github/workflows/check.yml`) runs it in full
   on every pull request and, unless `ciOnPush` is false, on every push outside `main`.
 - **Before pushing to `main`, run it with `bash .claude/gw/scripts/check.sh`**: it runs the check and, when it
@@ -141,7 +141,12 @@ plans, decides and reviews. This line is the authorisation the agent's own instr
 <!-- The project fills this in: stack, how to run it, what must never be done, domain rules, where each thing lives. Keep it short. -->
 
 - Goal: galivelop-ade is an ADE (agentic development environment) for several agent CLIs, APIs and local models.
-- Stack: not decided yet (it comes out of F0). Install: —. No build or test command yet: the check only runs the
-  workflow's own scripts; add the real one with the first build file (`check` in `.claude/gw.json`).
+- Stack: Rust (edition 2024, toolchain 1.100.1) with Freya 0.5.4 over a UI-free core (ADR 0006,
+  `docs/adr/0006-rust-and-freya.md`). Build, lint and test with `bash tools/cargo.sh …` (cargo on the host or inside the
+  `gvade-build` box), see `docs/build.md`; the cargo commands are in `check` of `.claude/gw.json`.
 - Languages: docs in English with Spanish as secondary; code and identifiers in English.
-- Task ids: a capital letter and a number (`F0`, `D12`). Own skills use the `gade-` prefix.
+- Task ids: a capital letter and a number (`F0`, `D12`). Own skills and commands use the `gvade-` prefix; the CLI is `gvade`.
+- Branch flow: work branch → pull request → `version/<x.y.z>` → pull request → `main` (`pushToProtected: "pr"`).
+  A work branch never goes straight to `main`; the version branch is cut from `main` for each roadmap version.
+- Long docs (`docs/research/*.md`, `docs/marca.md`): read the section the task needs (`grep -n '^#'`, then `sed -n`) or
+  through an `Explore` subagent; brand values come from `design/tokens.json`.

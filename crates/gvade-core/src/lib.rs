@@ -1,0 +1,60 @@
+//! Domain core of Galivelop ADE. It has no UI dependency and is tested without a display.
+
+/// WCAG contrast ratios between brand colours.
+pub mod contrast;
+
+/// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
+#[rustfmt::skip]
+pub mod tokens;
+
+/// The product name shown in the window title and the headline.
+pub fn app_name() -> &'static str {
+    "Galivelop ADE"
+}
+
+/// The version of this build, as set in the workspace manifest.
+pub fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// The one-line banner the UI shows: name and version.
+pub fn banner() -> String {
+    format!("{} {}", app_name(), version())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tokens::{CLARO, OSCURO, Rgba};
+
+    #[test]
+    fn tokens_keep_known_values_from_the_sheet() {
+        // brand: allowed, the test pins a value of the generated sheet
+        assert_eq!(OSCURO.fondo, Rgba::new(0x0d, 0x17, 0x1e, 0xff));
+        // brand: allowed, the test pins a value of the generated sheet
+        assert_eq!(CLARO.fondo, Rgba::new(0xfb, 0xfc, 0xfd, 0xff));
+        // brand: allowed, the test pins a value of the generated sheet
+        assert_eq!(CLARO.terminal.cursor, Rgba::new(0x6c, 0x5c, 0xe7, 0xff));
+        // brand: allowed, the test pins a value of the generated sheet
+        assert_eq!(OSCURO.sombra.color, Rgba::new(0, 0, 0, 0xb3));
+        assert_eq!(OSCURO.sombra.blur, 32.0);
+        // brand: allowed, the test pins a value of the generated sheet
+        assert_eq!(OSCURO.terminal.ansi[8], Rgba::new(0x8f, 0xb0, 0x9e, 0xff));
+        assert_eq!(crate::tokens::CHAFLAN, 14.0);
+        assert_eq!(crate::tokens::LETRA_106, 17.0);
+        assert_eq!(crate::tokens::FUENTE_DATOS[1], "JetBrains Mono");
+    }
+
+    #[test]
+    fn app_name_is_the_product_name() {
+        assert_eq!(app_name(), "Galivelop ADE");
+    }
+
+    #[test]
+    fn banner_joins_name_and_version() {
+        let banner = banner();
+        assert!(banner.starts_with("Galivelop ADE "));
+        assert!(banner.ends_with(version()));
+        assert!(!version().is_empty());
+    }
+}

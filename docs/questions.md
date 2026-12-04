@@ -1,0 +1,696 @@
+# Questions
+
+Questions for the user, one entry each; `python3 .claude/gw/scripts/questions.py` reads and rewrites this
+file (format: header of scripts/questions.py). Answer by number: `questions.py answer "5. a, 6. ok"`.
+
+## Q-1
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Which platforms?
+- Recommendation: Linux first (Steam Deck included), then Windows, macOS later
+- Answer: MVP on Linux and Windows; macOS later and apart
+- Answered: 2026-12-04
+
+## Q-2
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Who is it for: only you or public?
+- Recommendation: Own use first, designed to be publishable (licence, installer, updates, no telemetry)
+- Answer: Private for now; the person decides on making it public once finished
+- Answered: 2026-12-04
+
+## Q-3
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: How are agent CLIs integrated: embedded terminal or own UI over their protocols?
+- Recommendation: Own UI over each CLI's structured protocol, terminal as fallback; subscriptions only through the official CLI
+- Answer: Agent's choice; take galivelop-terminal (the GVTerm mod) into account for reuse without mixing the two
+- Answered: 2026-12-04
+
+## Q-4
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Our own agent loop for APIs and local models?
+- Recommendation: Not in the first version: drive existing agents and leave a seam for our own
+- Answer: Yes: the most important goal of the ADE is using local models in the best way possible and the harness; study galivelop-developer for ideas
+- Answered: 2026-12-04
+
+## Q-5
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: What is the first slice of GitHub control?
+- Recommendation: First repos, branches, pull requests, reviews, issues and Actions; the rest in phases
+- Answer: Start with the primary developer features and widen them in later versions
+- Answered: 2026-12-04
+
+## Q-6
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: What does local-first mean here, and is sync between machines needed?
+- Recommendation: Works offline, data on disk, secrets in the system keyring, no server of ours; no sync yet
+- Answer: Agreed (offline; data on disk; secrets in the keyring; no server of ours; no sync); no black boxes as in every Galivelop project
+- Answered: 2026-12-04
+
+## Q-7
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Which measurable lightness limits?
+- Recommendation: Under 200 MB RAM idle without models, startup under 1 s, binary under 50 MB
+- Answer: Under 180 MB (taken as idle RAM without models; startup and binary targets as recommended)
+- Answered: 2026-12-04
+
+## Q-8
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is a code editor included?
+- Recommendation: File and diff viewer plus the external editor; no full editor
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-9
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Only workflow repos, or any git repo?
+- Recommendation: Any git repo; workflow repos get the extra features
+- Answer: Any git repo; on a workflow repo it shows the workflow options and the panels we add
+- Answered: 2026-12-04
+
+## Q-10
+- Refs: F0
+- Status: accepted-risk
+- Asked: 2026-12-04
+- Question: Which repos are reviewed for ideas?
+- Recommendation: All repos in the development folder, read-only, skipping copies such as WMF-*
+- Accepted: 2026-12-04
+
+## Q-11
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does the ADE drive galivelop-code (gvc) as its local-model harness instead of building a second harness?
+- Recommendation: Yes: one harness for the ecosystem, in galivelop-code (gvc), where the evidence and benches live; the ADE drives it over a structured protocol like any agent CLI and adds the cockpit (gmod picker, grun lock, gve evals)
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-12
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is ACP the ADE's internal model for talking to agents?
+- Recommendation: Yes: ACP as the ADE's internal agent model; native adapters (Claude stream-json, Codex app-server) where an agent lacks ACP
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-13
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does Claude access go by API key or by the subscription through the unmodified official CLI, never handling Claude credentials?
+- Recommendation: Yes: two paths, an API key, and the person's subscription only through the unmodified official claude binary; the ADE never reads or stores Claude.ai credentials
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-14
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the core in Rust, with the UI toolkit chosen by a footprint spike?
+- Recommendation: Yes: Rust core; a footprint spike of Freya, iced and Tauri on the Deck and on Windows against the 180 MB idle budget decides the UI toolkit
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-15
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the Windows machine lock built in galivelop-runtime as a prerequisite?
+- Recommendation: Yes: a Windows implementation of grun.lock/1 is a task in galivelop-runtime, a prerequisite of local models on Windows; the ADE never adds its own lock
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-16
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Do repos declare what the ADE controls in a manifest owned by the gade namespace?
+- Recommendation: Yes: each repo declares its services, commands, ports and panels in a manifest whose schema the ADE defines in its gade namespace; the marketplace reuses it later
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-17
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are ADE sessions stored as plain JSONL files outside the repos?
+- Recommendation: Yes: sessions and events stored as plain JSONL files (gade.session/1) in the app data dir per repo, readable outside the ADE; nothing written inside repos except what the workflow already owns
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-18
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the product named Galivelop ADE (GVADE, command gade)?
+- Recommendation: Yes: product name Galivelop ADE, acronym GVADE, command gade
+- Answer: ok for the name (Galivelop ADE, GVADE); commands, skills and the repo manifest namespace use `gvade` / the `gvade-` prefix instead of `gade` (the person, 2026-12-04, with round 2)
+- Answered: 2026-12-04
+
+## Q-19
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the version split 0.0 spike, 0.1 shell with one Claude session, 0.2 local models via gvc?
+- Recommendation: 0.0 footprint spike; 0.1 shell: workspaces (any git repo), workflow card, one ACP agent session (Claude Code) with approvals and diff view, git and GitHub basics; 0.2 local models: gvc over ACP, gmod picker, grun turn; later versions widen GitHub, evals, services
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-20
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is gvc's ACP mode built in galivelop-developer as part of 0.2?
+- Recommendation: Yes: an ACP mode for gvc is a task in galivelop-developer, planned with 0.2
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-21
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does the ADE run the workflow's guards for every agent it drives?
+- Recommendation: Yes: the ADE runs the workflow's guards for every agent it drives (hook parity), so Codex, Gemini or gvc obey the same rules as Claude Code
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-22
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is each agent session its own git worktree and branch?
+- Recommendation: Yes: one agent session = one git worktree and its own branch; the ADE creates and cleans them
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-23
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does GitHub login reuse gh, with device flow as fallback and the token in the keyring?
+- Recommendation: Yes: reuse gh's login when present, else GitHub's device flow; the token goes to the system keyring
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-24
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Do API keys live in the system keyring, with a warned 0600 file as fallback?
+- Recommendation: Yes: API keys in the system keyring; where there is none (e.g. Steam Deck game mode), a 0600 file with a visible warning
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-25
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: No telemetry, and updates from GitHub releases?
+- Recommendation: Yes: no telemetry at all; updates from GitHub releases, later from the marketplace installer
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-26
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does the ADE read the workflow's files now and ask upstream for JSON outputs later?
+- Recommendation: Yes: the ADE reads the workflow's stable formats (handoff, questions, ledger) now, and asks Galivelop-workflow for --json outputs when a panel needs them
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-27
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the interface in Spanish and English from the first version?
+- Recommendation: Yes: interface in Spanish and English from the first version, following the system language
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-28
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: On the Steam Deck, is the first target desktop mode without gamepad?
+- Recommendation: Yes: on the Deck, desktop mode at 1280x800 with keyboard, mouse and touch; gamepad and game mode later
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-29
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is a Workspace one git repo opened in the ADE?
+- Recommendation: Yes: Workspace = one git repo opened in the ADE, with or without the workflow; avoid project and folder
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-30
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are Agent, Model and Provider three separate terms?
+- Recommendation: Yes: Agent = a program that works on a workspace for the person (Claude Code, Codex, gvc); Model = the LLM it uses; Provider = where a model runs (Anthropic API, Ollama, llama-server); avoid backend and engine
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-31
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does Turn keep gvc's meaning, with grun's turn shown as the GPU lock?
+- Recommendation: Yes: Turn keeps gvc's meaning (one model reply and what the harness does with it); grun's Ollama turn is shown as the GPU lock (holder, queue)
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-32
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Do API models go through gvc, with no tool loop of the ADE's own?
+- Recommendation: Yes: the ADE has no tool loop of its own; API models go through gvc once it has an OpenAI-compatible engine (asked of galivelop-developer), meanwhile through agents that support them; no plain chat in 0.x
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-33
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Do approval rules start from .claude/settings.json permissions for every agent?
+- Recommendation: Yes: approval rules start from the permissions in .claude/settings.json for every agent (guard parity), ADE additions in the repo manifest, personal overrides in the app data folder
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-34
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does an ended session keep its worktree and branch until merged or discarded?
+- Recommendation: Yes: an ended session keeps its worktree and branch until merged or discarded by the person; its transcript stays; a cleanup view lists them
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-35
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are repo panels declarative, with no repo code inside the ADE?
+- Recommendation: Yes: panels are declarative (a file or a command's output shown as table, list or log); no repo code runs inside the ADE; commands run as visible processes
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-36
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Can a session be tied to a workflow task id, with spend per task and session?
+- Recommendation: Yes: a session may be tied to one workflow task id, and spend from the ledger is shown per task and per session
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-37
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are these five decisions recorded as ADRs?
+- Recommendation: Yes: five ADRs: ACP as the one agent model; gvc as the local harness, no own tool loop; Claude only by API key or the unmodified CLI; guard parity; one session per worktree and branch. The stack waits for the 0.0 spike
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-38
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Does the ADE's marca.md derive from Portal-Galivelop's, dark first?
+- Recommendation: Yes: docs/marca.md for the ADE derives from Portal-Galivelop's canonical one, adds tokens for dense UI (code, diff, terminal, states), dark first and light too, written in F0
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-39
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the ADE's accent petrol (hue 211, #0097ac / #008094)?
+- Recommendation: Petrol, OKLCH hue 211, the widest free gap between developer teal (189) and Portal celeste (233): vivo #0097ac, hondo #008094 (4.53:1 on paper, white on it 4.65:1), claro #0097ac (5.20:1 on night); computed with the Portal's OKLCH rule; the accent marks titles, the active item and selection, and carries no meaning (as in Terminal)
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-40
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: No red: removed lines and ANSI red as magenta with a glyph, palette shared with GVTerm?
+- Recommendation: Yes: no red in the ADE; removed lines and ANSI red show as the family magenta, always with a +/- glyph or cross; the terminal palette is shared with GVTerm from one data file
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-41
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: No spinners: running shown as a filled circle plus elapsed time?
+- Recommendation: Yes: no spinners or blinking; a running state is a fixed filled circle plus elapsed time as text; streamed text appears as it arrives; reduced motion respected
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-42
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Mono for code and data, Literata for agent prose, Big Shoulders only for large headings?
+- Recommendation: Yes: JetBrains Mono for code, terminal, data and labels; Literata for agent prose and Markdown previews; Big Shoulders only for large headings (welcome, about); a compact UI scale on the Portal's --letra steps, code size adjustable
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-43
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Grid only in empty states; chamfer on buttons and cards only; one shadow for floating layers?
+- Recommendation: Yes: visible 24 px grid only in empty states, welcome and about; chamfer on buttons and cards only; square corners on panes, lists, tabs and inputs; one shadow for floating menus, command palette and dialogs
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-44
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Agent states: idle, working, awaiting approval, failed, done, cancelled, each with icon and colour as proposed?
+- Recommendation: Yes: idle dotted circle (neutral), working filled circle (celeste), awaiting approval triangle (amber, Terminal's exception), failed cross (magenta), done check (ok green), cancelled dash (neutral); always icon plus text
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-45
+- Refs: F0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Short name GVADE and monogram GVA, with a plain accent square meanwhile?
+- Recommendation: Yes: short name GVADE, monogram GVA (GV + one letter, like GVT); until galivelop-image-generator draws it, a plain chamfered square in the accent
+- Answer: ok
+- Answered: 2026-12-04
+
+## Q-46
+- Refs: T1
+- Status: answered
+- Asked: 2026-12-04
+- Question: Build environment on the Steam Deck for T1: there is no Rust or C compiler and SteamOS's root is read-only. How do we build? a) distrobox Arch box (recommended); b) rustup in your home plus disabling read-only to install gcc and WebKitGTK with pacman; c) build only in CI and run the binaries on the Deck
+- Recommendation: a) A distrobox Arch box 'gvade-build' with rustup, gcc, clang, pkg-config and webkit2gtk-4.1: it does not touch SteamOS's read-only root and survives system updates; ~6-8 GB of the 36 GB free. The three shells are built and measured inside it, so they share libraries and drivers
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-47
+- Refs: T1
+- Status: answered
+- Asked: 2026-12-04
+- Question: Tauri on the Deck: SteamOS has no WebKitGTK, so a Tauri build does not run on the stock host. a) measure it inside the box and count the bundling as a cost (recommended); b) also build and measure an AppImage with WebKitGTK bundled; c) drop Tauri from the spike
+- Recommendation: a) Measure Tauri inside the box (with the box's WebKitGTK) like the other two, and write in the results that shipping it on stock SteamOS means bundling WebKitGTK (AppImage, much larger). Measuring an AppImage too is left out unless Tauri comes close to winning
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-48
+- Refs: T1
+- Status: answered
+- Asked: 2026-12-04
+- Question: Windows figures for T1: a) CI builds the Windows binaries and you run the measure script on your Windows machine (recommended); b) you build on Windows yourself; c) Windows after T2, decide from the Deck only
+- Recommendation: a) GitHub Actions builds the three Windows binaries as artifacts on the spike branch (windows-latest, uses CI minutes of the private repo), and you run a PowerShell 'measure' on your Windows machine; b) you build them yourself there with Rust installed; c) leave Windows for after T2 and decide on the Deck only
+- Answer: Windows is measured later on another machine by the person; the MVP is Linux, so T1 closes on the Deck figures and Windows stays pending (not blocking T2)
+- Answered: 2026-12-04
+
+## Q-49
+- Refs: T1
+- Status: answered
+- Asked: 2026-12-04
+- Question: The petrol accent #0097ac on the Deck's screen: in the strip at the top of each spike shell, next to the Portal's celeste #1aa6df, does it read as its own hue, without banding, with the label legible? (T1 asks for this observation by you)
+- Recommendation: Run each shell on the Deck (distrobox enter gvade-build -- bash -lc 'cd ~/Desktop/Desarrollos/galivelop-ade-spike && spike/freya/target/release/gvade-spike-freya', same with spike/iced/target/release/gvade-spike-iced and spike/tauri/src-tauri/target/release/gvade-spike-tauri) and answer: ok, or what is wrong (hue, banding, legibility of the 'petrol #0097ac' label, too close to the Portal's celeste or galivelop-developer's teal)
+- Answer: The person: 'seguimos tu recomendacion': the petrol accent is accepted as it is, no on-screen problem reported; T3 (tokens and brand check) can revisit it
+- Answered: 2026-12-04
+
+## Q-50
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Stack: which UI toolkit for the ADE? a) Freya 0.5; b) iced 0.14 (Tauri is out on idle RAM)
+- Recommendation: a) Freya 0.5: less idle RAM (60.4 vs 73.5 MB) and start (295 vs 314 ms), and it ships first-party the three things the ADE lives on: terminal with PTY (T10), virtualized scroll (logs, transcripts) and a tree-sitter code editor (T9 diffs), plus headless UI testing and AccessKit on by default. Its risks (API churn toward 0.6, a small maintainer base, the flex sizing bug, a 30.6 MB stripped binary against the 50 MB limit) are contained by Q-51, Q-52 and Q-58. iced (b) is the safer project (larger community, 18.2 MB stripped) but leaves terminal, text window and editor to us or to third parties
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-51
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the code split into a UI-free core crate and a thin UI crate, so the toolkit stays replaceable?
+- Recommendation: Yes: a Cargo workspace with crates/gvade-core (sessions, ACP, git, GitHub, settings, the domain; no UI dependency, tested headless) and crates/gvade (the UI binary, thin, only views and input). The toolkit can then be swapped without touching the core, and most tests run without a display
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-52
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the toolkit pinned to an exact version, never alphas, with each upgrade as its own task that re-measures?
+- Recommendation: Yes: the toolkit pinned to an exact version (=0.5.4, or iced =0.14.x), Cargo.lock committed, builds with --locked; no alpha or pre-release; each toolkit upgrade is its own task that re-runs the T1 measure script and must stay under the limits
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-53
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the Rust toolchain pinned in rust-toolchain.toml (1.100.1, edition 2024)?
+- Recommendation: Yes: rust-toolchain.toml pinned to 1.100.1 (the box's, the one the spike built with) with rustfmt and clippy, edition 2024; a toolchain bump is its own commit with the check green
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-54
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Are the project check's cargo commands fmt --check, clippy -D warnings and test, all --locked, without a release build?
+- Recommendation: Yes: check = the five workflow scripts plus cargo fmt --all --check, cargo clippy --workspace --all-targets --locked -- -D warnings and cargo test --workspace --locked. No release build or binary-size check in the check (slow); the size and RAM gates come with T16
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-55
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: CI matrix: a) Linux on every push and PR, Windows only on PRs; b) both on every push; c) Windows only on PRs to version/* and main
+- Recommendation: a) Linux (ubuntu-24.04) on every push and pull request; Windows (windows-latest) only on pull requests, since in a private repo Windows minutes count double; both run the same cargo commands, with the cargo and target caches
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-56
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Where does the ADE build and run on the Deck? a) inside gvade-build, host binaries from CI; b) a second box with SteamOS's glibc; c) a toolchain on the host
+- Recommendation: a) Develop and run inside the gvade-build box (box binaries need glibc 2.44, SteamOS has 2.43, so they do not run on the host; the spike already ran fine in the box under Wayland); binaries for the host come from CI on ubuntu-24.04 (glibc 2.39) and T16's releases. The box stays as the Deck's dev environment and its setup is written down in the repo
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-57
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Is the ADR accepted on the Deck figures, with Windows able to reopen it only if it breaks a Q-7 limit?
+- Recommendation: Yes: the ADR is accepted on the Deck figures; Windows (Q-48, pending on another machine) can reopen it only if a shell goes over a Q-7 limit there (180 MB idle, 1 s start, 50 MB binary)
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-58
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Release profile: lto fat, one codegen unit and strip, to keep the binary under 50 MB?
+- Recommendation: Yes: release profile with lto = "fat", codegen-units = 1 and strip = true (the spike had only opt-level 3: Freya 36.4 MB unstripped, 30.6 MB stripped), so the 50 MB limit keeps room for the ADE's own code and grammars
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-59
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Terminal: Freya's terminal-pty used directly inside a TerminalPane view of our own, without a VT trait in the core for now?
+- Recommendation: Yes: Freya's terminal-pty (freya-terminal 0.5.4 over rio-vt 0.5.29, both MIT) used as is, inside a TerminalPane view of our own in the UI crate; no VT trait of our own in the core until a second backend is really needed (Freya already swapped alacritty_terminal for rio-vt once, and the swap stayed inside Freya)
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-60
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Renderer: Freya's defaults (GPU through Skia), with the software fallback left as a known risk and a later task?
+- Recommendation: Yes: Freya's default features (winit, gpu through Skia, accessibility); a software-rendering fallback is not built now: the ADR names it as a known risk (weak or broken GPU drivers) and it becomes a task when a real machine needs it
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-61
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Layout while Size::flex misbehaves: a) our own layout module from the window size, plus a minimal repro and an upstream issue only if you approve it; b) keep fixed sizes for 1280x800; c) wait for Freya 0.6
+- Recommendation: a) Pane sizes computed by one layout module of our own from the window size (resizable window, 1280x800 as the first target, not the spike's fixed sizes), kept until Freya's Size::flex works; first a minimal repro to tell our misuse from a Freya bug, and if it is Freya's, I write the issue text in the repo and you decide whether it is posted upstream
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-62
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Skia: prebuilt binaries downloaded by rust-skia (locally and in CI, cached), not built from source?
+- Recommendation: Yes: Skia comes prebuilt, downloaded by rust-skia's default binary-cache feature (what the spike did: 217 s clean build), locally and in CI, with the download cached in CI; building Skia from source (clang, python, ninja, much slower) is not set up
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-63
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Spike cleanup after ADR 0006: remove the per-shell worktrees and branches, keep spike/t1-footprint as the record until T16 and keep the box?
+- Recommendation: Yes: when ADR 0006 reaches version/0.0.0, remove the three per-shell worktrees and the local and remote branches spike/t1-freya, spike/t1-iced and spike/t1-tauri (all three are merged into spike/t1-footprint); spike/t1-footprint stays on the remote as T1's record, with its measure script, until T16 rewrites that script into the repo with tests; the gvade-build box stays (Q-56)
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-64
+- Refs: T2
+- Status: answered
+- Asked: 2026-12-04
+- Question: Credits and licences: CREDITS.md now (Freya, workflow, skills; Skia and rio-vt when depended on) and a generated licence file in every release from T16?
+- Recommendation: Yes: CREDITS.md (created now, the sibling repos' format) lists Freya, Galivelop-workflow and Matt Pocock's skills, and gets Skia (BSD-3-Clause) and rio-vt (MIT) when the code depends on them; MIT and BSD ask for their notice in every copy of the binary, so T16 generates the full licence file of every crate (cargo-about) and ships it in each release
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-65
+- Refs: T3
+- Status: answered
+- Asked: 2026-12-04
+- Question: T3 tokens file: where it lives and its shape?
+- Recommendation: a) design/tokens.json at the repo root, the Portal's shape (W3C DTCG: nested groups, $value leaves, $type on the group, themes as color.oscuro and color.claro), self-contained (every value copied, no reference to another repo), with the ADE's names: the Portal neutrals (fondo, superficie, superficie-2, filete, borde-campo, tinta, tinta-2, texto-3) taken from the Portal's base.css (what runs, not its docs), accent (vivo, claro, hondo), the six states, the terminal's 16 ANSI colours plus cursor and selection from GVTerm, sombra, chamfers, letra and espacio steps, the three font families and the 200 ms transition; each token says its origin (portal, gvterm or ade) in $extensions.gvade.origen
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-66
+- Refs: T3
+- Status: answered
+- Asked: 2026-12-04
+- Question: T3: how does the Rust code get the tokens?
+- Recommendation: a) A stdlib Python generator, tools/tokens.py, writes crates/gvade-core/src/tokens.rs (one Theme struct with an OSCURO and a CLARO constant, colours as plain RGBA bytes so the core stays free of Freya; gvade turns them into Freya colours); the file is committed and generated-check.py (a generated entry in .claude/gw.json) fails when it is stale. Not chosen: build.rs with serde_json (more dependencies and build time) or parsing the JSON at run time (errors show only when the app runs)
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-67
+- Refs: T3
+- Status: answered
+- Asked: 2026-12-04
+- Question: T3 brand check: what form and what does it reject?
+- Recommendation: a) A Rust integration test, crates/gvade/tests/brand.rs, so cargo test runs it on Linux and Windows: it scans every .rs under crates/ except the generated tokens.rs and fails on colour literals (hex strings, Color::from_rgb/argb/hsv, Freya's named colours), blur and backdrop, gradients, corner radius and any shadow not built from the sombra token; a line is exempt when the line above says // brand: allowed, <reason> (the Portal's rule). A second test computes the contrasts of docs/marca.md from the tokens (every state and accent text tone >= 4.5:1 on fondo, superficie and superficie-2, except the light accent on superficie-2, which the sheet already forbids). Emoji and exclamation marks in interface strings wait for the i18n task, where the strings will live
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-68
+- Refs: T3
+- Status: answered
+- Asked: 2026-12-04
+- Question: T3: how are the inherited values (Portal neutrals, GVTerm terminal palette) kept equal to their sources?
+- Recommendation: a) tools/tokens.py compare: reads ../Portal-Galivelop/src/estilos/base.css and ../galivelop-terminal/scripts/build_themes.py when they are next to the repo and lists every inherited token whose value differs; run by hand (now, and whenever a sibling's brand changes), not in the check, because CI has no sibling repos and a test that passes by skipping would lie
+- Answer: a
+- Answered: 2026-12-04
+
+## Q-69
+- Refs: P0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Phase 0.0 tokens: main sessions averaged 105-121k context per call (ceilings 150-167k, cut-off 160k); lower the auto-compaction window?
+- Recommendation: yes: lower CLAUDE_CODE_AUTO_COMPACT_WINDOW in .claude/settings.json from 200000 to 150000 (cut-off 160k -> 120k); measure the next phase against the baseline
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-70
+- Refs: P0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Phase 0.0 tokens: research docs and docs/marca.md were read whole in the main session (ui-stack.md ~680k dragged over 2 sessions, brand.md 345k, repos.md 216k, marca.md ~300k); add a reading rule?
+- Recommendation: yes: one line in AGENTS.md Project rules: docs/research/*.md and docs/marca.md are long, read the section needed (grep -n '^#', then sed -n) or via an Explore subagent; brand values live in design/tokens.json
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-71
+- Refs: P0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Phase 0.0 tokens: docs/handoff.md read whole 6-19 times per session (85-234k dragged) and .claude/gw.json whole 7 times in the F0 session (212k); propose a guard to the workflow?
+- Recommendation: yes, to the workflow (retro, For Galivelop-workflow): a PreToolUse hook that warns on reading .claude/gw.json or the whole log with cat/Read and names config.py get / recover.py --state
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-72
+- Refs: P0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Phase 0.0 tokens: fixed startup is 18-33k tokens per call (~420 main calls in the phase); disconnect unused MCP connectors for this project?
+- Recommendation: yes: the person runs /context and disconnects the connectors this project does not use (claude-artifacts, Claude Docs, easel); nothing in the repo changes
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-73
+- Refs: P0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Phase 0.0 retro: sweep of the open brand-scan minors as a task for 0.1?
+- Recommendation: yes: task T33 in 0.1, sweep of the 5 brand-scan minors in crates/gvade/tests/brand.rs (pending.md lines on hex digits, 0x10ffff, Color::TRANSPARENT, tokens.rs skip, multi-line strings)
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-74
+- Refs: P0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Phase 0.0 retro: sweep of the open tools/tokens.py minors as a task for 0.1?
+- Recommendation: yes: task T34 in 0.1, sweep of the 5 tools/tokens.py minors (malformed JSON, ASCII/CRLF output, compare copies GVTerm arithmetic, no tests, css_blocks); its tests first
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-75
+- Refs: P0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Phase 0.0 retro: T3's brand scan needed 16 serious/medium fixes over two review passes plus 5 open minors; require a sample-case table for scanner checks?
+- Recommendation: yes: REVIEW.md rule 'a check that scans source text lists must-flag and must-not-flag samples in its task record and its test runs every one'; the general form to the workflow's task template
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-76
+- Refs: P0
+- Status: answered
+- Asked: 2026-12-04
+- Question: Phase 0.0 retro: the log's state cells were rewritten with ad-hoc python re.sub several times; propose a handoff.py command to the workflow?
+- Recommendation: yes, to the workflow: handoff.py set <field> "text" to rewrite one cell of the state table, instead of ad-hoc python re.sub on docs/handoff.md
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-77
+- Refs: T3
+- Status: answered
+- Asked: 2026-12-04
+- Question: Take version/0.0.0 to main now (PR p0-release -> version/0.0.0, then PR version/0.0.0 -> main, each merged only with CI green)?
+- Recommendation: Yes: everything since 1e90f93 is reviewed (trivial, no findings), the retro is applied and the mark is on f6df320; with CI green, merge p0-release into version/0.0.0 and then open and merge version/0.0.0 -> main
+- Answer: sí
+- Answered: 2026-12-04
