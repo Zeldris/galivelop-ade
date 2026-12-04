@@ -4,9 +4,10 @@
 use std::path::Path;
 
 use gvade_core::content::ReadError;
-use gvade_core::git::GitError;
+use gvade_core::git::{GitError, Head};
 use gvade_core::repos::{BrokenRepo, ReposError};
 use gvade_core::state::{SetAside, StateError};
+use gvade_core::time::{RelativeTime, TimeUnit};
 use gvade_core::workspace::OpenError;
 
 /// Start of the notice of a state file that was renamed.
@@ -179,3 +180,66 @@ pub const TREE: &str = "Files";
 pub const FILE_VIEW: &str = "File";
 /// The handle that resizes the tree pane.
 pub const RESIZE_TREE: &str = "Resize the file tree";
+
+/// The section of what was opened before.
+pub const RECENT: &str = "Recent";
+/// The button that asks for a folder to open.
+pub const OPEN_FOLDER: &str = "Open folder";
+/// The title of the folder dialog.
+pub const DIALOG_TITLE: &str = "Choose a folder";
+/// The path field.
+pub const PATH_FIELD: &str = "Path of a repository";
+/// The button that opens the typed path.
+pub const OPEN: &str = "Open";
+/// The filter over the lists.
+pub const FILTER_FIELD: &str = "Filter by name";
+/// The button that adds a repos folder.
+pub const ADD_REPOS_FOLDER: &str = "Add a repos folder";
+/// The button that takes a repos folder out.
+pub const REMOVE_REPOS_FOLDER: &str = "Remove folder";
+/// The button that takes a missing repository out of the recent list.
+pub const REMOVE: &str = "Remove";
+/// The button that closes a notice.
+pub const DISMISS: &str = "Dismiss";
+/// The mark of a repository that uses Galivelop-workflow (Q-88).
+pub const WORKFLOW: &str = "workflow";
+/// The mark of a recent repository that is gone.
+pub const MISSING: &str = "missing";
+/// A recent list with nothing in it.
+pub const NO_RECENT: &str = "Nothing opened yet.";
+/// A repos folder still being listed.
+pub const READING: &str = "Reading the folder\u{2026}";
+/// A repos folder with nothing to list.
+pub const NO_REPOS: &str = "No other repositories here.";
+/// A filter that leaves a section empty.
+pub const NO_MATCH: &str = "No name matches the filter.";
+/// A repository with no commits.
+pub const NO_COMMITS: &str = "no commits";
+
+/// The header of the section of a repos folder.
+pub fn repos_in(folder: &Path) -> String {
+    format!("Repos in {}", folder.display())
+}
+
+/// The branch, or the short sha of a detached `HEAD`.
+pub fn head(head: &Head) -> String {
+    match head {
+        Head::Branch(name) => name.clone(),
+        Head::Detached(sha) => format!("detached at {sha}"),
+    }
+}
+
+/// How long ago, with its unit.
+pub fn ago(time: RelativeTime) -> String {
+    let (one, many) = match time.unit {
+        TimeUnit::Second => ("s", "s"),
+        TimeUnit::Minute => ("min", "min"),
+        TimeUnit::Hour => ("h", "h"),
+        TimeUnit::Day => ("day", "days"),
+        TimeUnit::Week => ("week", "weeks"),
+        TimeUnit::Month => ("month", "months"),
+        TimeUnit::Year => ("year", "years"),
+    };
+    let unit = if time.count == 1 { one } else { many };
+    format!("{} {unit} ago", time.count)
+}

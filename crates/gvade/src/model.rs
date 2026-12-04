@@ -291,6 +291,11 @@ impl Model {
         &self.notices
     }
 
+    /// Adds a notice of something a view tried and could not do.
+    pub fn notify(&mut self, message: String) {
+        self.notices.push(message);
+    }
+
     pub fn dismiss_notice(&mut self, index: usize) {
         if index < self.notices.len() {
             self.notices.remove(index);

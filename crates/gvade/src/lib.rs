@@ -10,6 +10,7 @@ use gvade_core::tokens::{
 };
 
 use model::{Model, Screen, SharedGit};
+use views::dialog::FolderPicker;
 use views::welcome::Welcome;
 use views::workspace::Workspace;
 
@@ -43,7 +44,17 @@ fn run_jobs(mut model: State<Model>) {
 
 /// The root component of the window, over the `git` and the state file it is given.
 pub fn app(git: SharedGit, state_file: Option<StateFile>) -> impl Fn() -> Element + 'static {
+    app_with(git, state_file, FolderPicker::native())
+}
+
+/// [`app`] with the folder dialog it is given.
+pub fn app_with(
+    git: SharedGit,
+    state_file: Option<StateFile>,
+    picker: FolderPicker,
+) -> impl Fn() -> Element + 'static {
     move || {
+        use_provide_context(|| picker.clone());
         let model = use_model(&git, state_file.as_ref());
         // Held here so that it outlives a visit to the welcome screen.
         let tree_width = use_state(|| ARBOL_ANCHO);

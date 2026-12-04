@@ -1707,6 +1707,7 @@ dependencies = [
  "freya",
  "freya-testing",
  "gvade-core",
+ "rfd",
  "tempfile",
 ]
 

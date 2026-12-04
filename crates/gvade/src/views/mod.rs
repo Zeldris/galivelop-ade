@@ -6,12 +6,14 @@ use gvade_core::tokens::{ESPACIO_12, LETRA_80, OSCURO};
 
 use crate::theme;
 
+pub mod dialog;
 pub mod file_view;
 pub mod header;
 pub mod sidebar;
 pub mod tree_handle;
 pub mod tree_pane;
 pub mod welcome;
+mod widgets;
 pub mod workspace;
 
 /// The name a pane shows until its contents are written.
