@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
-| **Phase / task** | `0.0` — T2 in progress (stack ADR): round 1 answered (Freya, all recommendations, Q-50…Q-58); round 2 asked, Q-59…Q-64. Compaction budget for T2: 1 |
+| **Phase / task** | `0.0` — T2 in progress (stack ADR): design closed (Q-50…Q-64, all as recommended); ADR 0006 written; skeleton and CI next. Compaction budget for T2: 1 |
 | **Last stable point** | T1 closed on `t1-footprint-spike`, CI green |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T2: wait for the answers to Q-59…Q-64 (terminal, renderer, layout, Skia prebuilt, spike cleanup, credits and licences); record them with `questions.py answer`, then ADR 0006 (Rust + Freya 0.5.4, core/UI split) from Q-50…Q-64, the workspace skeleton (`crates/gvade-core`, `crates/gvade`, `rust-toolchain.toml`, release profile), cargo in `check` and CI (Linux every push, Windows on PRs). `CREDITS.md` created at the person's request (Freya is MIT). Box binaries do not run on the SteamOS host (glibc 2.44 > 2.43). Block review before the PR to `version/0.0.0`. Spike worktrees and the box stay until T2 is decided |
+| **Next step** | T2 ([record](tasks/T2.md)): chunk A, the workspace skeleton (`crates/gvade-core`, `crates/gvade` on Freya =0.5.4, `rust-toolchain.toml` 1.100.1, release profile, `tools/cargo.sh` that falls back to the `gvade-build` box), green fmt/clippy/test in the box; chunk B, cargo in `check`, `ciRustDirs`, `ciInstall` (apt packages), a Windows job on PRs, the box setup doc. Then the block review and the PR to `version/0.0.0`; after it, the spike cleanup (Q-63) |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release

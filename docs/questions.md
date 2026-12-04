@@ -526,42 +526,54 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-59
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Terminal: Freya's terminal-pty used directly inside a TerminalPane view of our own, without a VT trait in the core for now?
 - Recommendation: Yes: Freya's terminal-pty (freya-terminal 0.5.4 over rio-vt 0.5.29, both MIT) used as is, inside a TerminalPane view of our own in the UI crate; no VT trait of our own in the core until a second backend is really needed (Freya already swapped alacritty_terminal for rio-vt once, and the swap stayed inside Freya)
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-60
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Renderer: Freya's defaults (GPU through Skia), with the software fallback left as a known risk and a later task?
 - Recommendation: Yes: Freya's default features (winit, gpu through Skia, accessibility); a software-rendering fallback is not built now: the ADR names it as a known risk (weak or broken GPU drivers) and it becomes a task when a real machine needs it
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-61
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Layout while Size::flex misbehaves: a) our own layout module from the window size, plus a minimal repro and an upstream issue only if you approve it; b) keep fixed sizes for 1280x800; c) wait for Freya 0.6
 - Recommendation: a) Pane sizes computed by one layout module of our own from the window size (resizable window, 1280x800 as the first target, not the spike's fixed sizes), kept until Freya's Size::flex works; first a minimal repro to tell our misuse from a Freya bug, and if it is Freya's, I write the issue text in the repo and you decide whether it is posted upstream
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-62
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Skia: prebuilt binaries downloaded by rust-skia (locally and in CI, cached), not built from source?
 - Recommendation: Yes: Skia comes prebuilt, downloaded by rust-skia's default binary-cache feature (what the spike did: 217 s clean build), locally and in CI, with the download cached in CI; building Skia from source (clang, python, ninja, much slower) is not set up
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-63
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Spike cleanup after ADR 0006: remove the per-shell worktrees and branches, keep spike/t1-footprint as the record until T16 and keep the box?
 - Recommendation: Yes: when ADR 0006 reaches version/0.0.0, remove the three per-shell worktrees and the local and remote branches spike/t1-freya, spike/t1-iced and spike/t1-tauri (all three are merged into spike/t1-footprint); spike/t1-footprint stays on the remote as T1's record, with its measure script, until T16 rewrites that script into the repo with tests; the gvade-build box stays (Q-56)
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-64
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Credits and licences: CREDITS.md now (Freya, workflow, skills; Skia and rio-vt when depended on) and a generated licence file in every release from T16?
 - Recommendation: Yes: CREDITS.md (created now, the sibling repos' format) lists Freya, Galivelop-workflow and Matt Pocock's skills, and gets Skia (BSD-3-Clause) and rio-vt (MIT) when the code depends on them; MIT and BSD ask for their notice in every copy of the binary, so T16 generates the full licence file of every crate (cargo-about) and ships it in each release
+- Answer: yes
+- Answered: 2026-12-04
