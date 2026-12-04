@@ -253,3 +253,73 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Yes: on the Deck, desktop mode at 1280x800 with keyboard, mouse and touch; gamepad and game mode later
 - Answer: ok
 - Answered: 2026-12-04
+
+## Q-29
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is a Workspace one git repo opened in the ADE?
+- Recommendation: Yes: Workspace = one git repo opened in the ADE, with or without the workflow; avoid project and folder
+
+## Q-30
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Are Agent, Model and Provider three separate terms?
+- Recommendation: Yes: Agent = a program that works on a workspace for the person (Claude Code, Codex, gvc); Model = the LLM it uses; Provider = where a model runs (Anthropic API, Ollama, llama-server); avoid backend and engine
+
+## Q-31
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Does Turn keep gvc's meaning, with grun's turn shown as the GPU lock?
+- Recommendation: Yes: Turn keeps gvc's meaning (one model reply and what the harness does with it); grun's Ollama turn is shown as the GPU lock (holder, queue)
+
+## Q-32
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Do API models go through gvc, with no tool loop of the ADE's own?
+- Recommendation: Yes: the ADE has no tool loop of its own; API models go through gvc once it has an OpenAI-compatible engine (asked of galivelop-developer), meanwhile through agents that support them; no plain chat in 0.x
+
+## Q-33
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Do approval rules start from .claude/settings.json permissions for every agent?
+- Recommendation: Yes: approval rules start from the permissions in .claude/settings.json for every agent (guard parity), ADE additions in the repo manifest, personal overrides in the app data folder
+
+## Q-34
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Does an ended session keep its worktree and branch until merged or discarded?
+- Recommendation: Yes: an ended session keeps its worktree and branch until merged or discarded by the person; its transcript stays; a cleanup view lists them
+
+## Q-35
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Are repo panels declarative, with no repo code inside the ADE?
+- Recommendation: Yes: panels are declarative (a file or a command's output shown as table, list or log); no repo code runs inside the ADE; commands run as visible processes
+
+## Q-36
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Can a session be tied to a workflow task id, with spend per task and session?
+- Recommendation: Yes: a session may be tied to one workflow task id, and spend from the ledger is shown per task and per session
+
+## Q-37
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Are these five decisions recorded as ADRs?
+- Recommendation: Yes: five ADRs: ACP as the one agent model; gvc as the local harness, no own tool loop; Claude only by API key or the unmodified CLI; guard parity; one session per worktree and branch. The stack waits for the 0.0 spike
+
+## Q-38
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Does the ADE's marca.md derive from Portal-Galivelop's, dark first?
+- Recommendation: Yes: docs/marca.md for the ADE derives from Portal-Galivelop's canonical one, adds tokens for dense UI (code, diff, terminal, states), dark first and light too, written in F0
