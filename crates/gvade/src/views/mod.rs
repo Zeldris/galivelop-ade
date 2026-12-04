@@ -13,6 +13,7 @@ pub mod sidebar;
 pub mod tree_handle;
 pub mod tree_pane;
 pub mod welcome;
+mod widgets;
 pub mod workspace;
 
 /// The name a pane shows until its contents are written.
