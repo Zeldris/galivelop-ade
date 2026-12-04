@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `p0-release` (merged into `version/0.0.0` by PR #5; `version/0.0.0` merged into `main` by PR #6 at `8203216`) |
-| **Phase / task** | `0.0` closed (2026-12-04): PR #5 `p0-release` → `version/0.0.0` and PR #6 `version/0.0.0` → `main` merged, both with Linux and Windows CI green; the person confirmed going to `main` (Q-77). Compaction budget: 1 |
-| **Last stable point** | `t3-tokens` at the commit that carries this line: check green locally (8/8, tree of `1e90f93`), `compare` equal on 120 inherited tokens, CI green up to `5c0e8f3`. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `t4-workspaces`, from `version/0.1.0` (cut from `main` at `8203216` and pushed 2026-12-04), with `p0-release`'s last log commit merged in |
+| **Phase / task** | `0.1` (shell), T4 in progress (workspaces): design with `grilling`, round 1 asked (Q-78 to Q-89), waiting for the person's answers. Compaction budget: 1 |
+| **Last stable point** | `t4-workspaces` at the commit that carries this line: check green locally (8/8). `version/0.1.0` at `8203216`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Phase `0.1` (shell): cut `version/0.1.0` from `main` (`8203216`), then a work branch for T4 (workspaces: open a repo, recent list, file tree, read-only file view), a design task (`grilling` + `domain-modeling`). The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | Record the answers to Q-78…Q-89 with `questions.py answer`, ask the next round (layout of rail, tree and view; anything the answers open), then write `docs/tasks/T4.md` and the glossary terms. The person disconnects unused MCP connectors (Q-72) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release

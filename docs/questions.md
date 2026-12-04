@@ -694,3 +694,87 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Yes: everything since 1e90f93 is reviewed (trivial, no findings), the retro is applied and the mark is on f6df320; with CI green, merge p0-release into version/0.0.0 and then open and merge version/0.0.0 -> main
 - Answer: sí
 - Answered: 2026-12-04
+
+## Q-78
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: How is a repo opened: native folder dialog plus a path field on the welcome screen?
+- Recommendation: Yes: the native folder dialog (rfd, already in the build through Freya; XDG portal on Linux, Win32 on Windows) plus a path field on the welcome screen; drag and drop later
+
+## Q-79
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: What opens: any path inside a git working tree opens its top level, linked worktrees as themselves, non-git folders and bare repos refused?
+- Recommendation: Yes: any path inside a git working tree opens its top level (git rev-parse --show-toplevel); a linked worktree opens as itself; a folder outside git or a bare repo is refused with a message; no git init in T4
+
+## Q-80
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Git access through the git CLI as a subprocess behind a trait in gvade-core, not libgit2 or gix?
+- Recommendation: Yes: the git CLI as a subprocess behind a trait in gvade-core (no libgit2, no gix: no C dependency, no binary growth, same git the workflow scripts use); a missing git is shown as an error
+
+## Q-81
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Several workspaces open at once, in a left rail, each keeping its state?
+- Recommendation: Yes: several workspaces open at once, listed in a narrow left rail; switching keeps each one's state (expanded folders, open file), since agent sessions (T7) keep working in a repo you are not looking at
+
+## Q-82
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Recent list as gvade.recent/1 JSON in the app config folder, 20 entries, missing paths dimmed with a remove action?
+- Recommendation: Yes: JSON gvade.recent/1 in the app config folder (~/.config/gvade/ on Linux, %APPDATA%\gvade\ on Windows) with path, name, last opened and uses-workflow; at most 20, newest first; a missing path is shown dimmed with a remove action, never dropped silently; adds serde, serde_json and dirs
+
+## Q-83
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: At start, reopen the workspaces open at the last close, else the welcome screen?
+- Recommendation: Yes: at start, reopen the workspaces that were open at the last close; with none, the welcome screen (visible grid, recent list, open button and path field)
+
+## Q-84
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: File tree contents: tracked plus untracked-not-ignored files from git ls-files, ignored and .git hidden, folders first, no status marks?
+- Recommendation: Yes: the tree lists git ls-files --cached --others --exclude-standard -z (tracked plus untracked not ignored); .git and ignored files hidden in T4; folders first, then files, case-insensitive; no git status marks in T4 (T11)
+
+## Q-85
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Tree refresh on window focus and F5, no file watcher in T4?
+- Recommendation: Yes: the tree refreshes when the window gets focus and with F5; no file watcher in T4 (it comes when agents edit, T7/T9)
+
+## Q-86
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Read-only file view: plain monospace with line numbers, no highlighting until T9, with binary, size and encoding limits?
+- Recommendation: Yes: plain monospace text with line numbers, read-only, selectable and copyable, virtualized by line; highlighting (freya-code-editor, tree-sitter) comes with T9 and its size is measured there; binary (a NUL in the first 8 KiB) shows 'binary file, N KiB'; over 2 MiB shows the first 2 MiB with a notice; non-UTF-8 is decoded lossy with a notice
+
+## Q-87
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: One file at a time in the view, no tabs in T4?
+- Recommendation: Yes: one file at a time in the view (clicking another replaces it), no tabs in T4
+
+## Q-88
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Mark workspaces that use Galivelop-workflow (.claude/gw.json) in the recent list and header, the card being T5?
+- Recommendation: Yes: a workspace with .claude/gw.json gets a small 'workflow' mark in the recent list and the workspace header; reading its state is T5
+
+## Q-89
+- Refs: T4
+- Status: open
+- Asked: 2026-12-04
+- Question: Interface strings in English, all in one module, ready for T15?
+- Recommendation: Yes: interface text in English in T4, every string in one module of the gvade crate, so T15 translates it in one place

@@ -35,7 +35,7 @@ the basics of GitHub.
 
 | Id | Task | Status |
 |---|---|---|
-| T4 | Workspaces: open any git repo, recent list, file tree and a read-only file view | pending |
+| T4 | Workspaces: open any git repo, recent list, file tree and a read-only file view | in progress |
 | T5 | Workflow card: branch, task, next step, check and open questions, read from the workflow's files | pending |
 | T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md)) | pending |
 | T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)) | pending |
