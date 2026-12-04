@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `p0-close` (from `version/0.0.0` at `4c6552d`, PR #3 merged): phase 0.0 close |
-| **Phase / task** | `0.0` close: retro decided and applied ([record](records/retro-2026-12-04-phase-0.0.md)); PR #4 `p0-close` → `version/0.0.0` merged with Linux and Windows CI green (2026-12-04). Compaction budget: 1 |
+| **Branch** | `p0-release` (from `p0-close` at `d53ac27`, `version/0.0.0` at `768c2ef`, PR #4 merged): release of `version/0.0.0` to `main` |
+| **Phase / task** | `0.0` release: retro decided and applied ([record](records/retro-2026-12-04-phase-0.0.md)); PR #4 merged with Linux and Windows CI green; phase 1 review of `1e90f93..d53ac27` trivial (13 code lines), no findings (2026-12-04). Compaction budget: 1 |
 | **Last stable point** | `t3-tokens` at the commit that carries this line: check green locally (8/8, tree of `1e90f93`), `compare` equal on 120 inherited tokens, CI green up to `5c0e8f3`. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | PR `version/0.0.0` → `main`, only when the person confirms: from a branch off `version/0.0.0`, phase 1 review of what is left since the last block review (`1e90f93`, `Findings: 14`), `reviewed.sh`, CI green, then the PR. The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | Review mark (`reviewed.sh`) and push; then, only when the person confirms going to `main`: PR `p0-release` → `version/0.0.0` with CI green, merge, then PR `version/0.0.0` → `main` with CI green. The person disconnects unused MCP connectors (Q-72) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
