@@ -445,63 +445,123 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-50
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Stack: which UI toolkit for the ADE? a) Freya 0.5; b) iced 0.14 (Tauri is out on idle RAM)
 - Recommendation: a) Freya 0.5: less idle RAM (60.4 vs 73.5 MB) and start (295 vs 314 ms), and it ships first-party the three things the ADE lives on: terminal with PTY (T10), virtualized scroll (logs, transcripts) and a tree-sitter code editor (T9 diffs), plus headless UI testing and AccessKit on by default. Its risks (API churn toward 0.6, a small maintainer base, the flex sizing bug, a 30.6 MB stripped binary against the 50 MB limit) are contained by Q-51, Q-52 and Q-58. iced (b) is the safer project (larger community, 18.2 MB stripped) but leaves terminal, text window and editor to us or to third parties
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-51
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Is the code split into a UI-free core crate and a thin UI crate, so the toolkit stays replaceable?
 - Recommendation: Yes: a Cargo workspace with crates/gvade-core (sessions, ACP, git, GitHub, settings, the domain; no UI dependency, tested headless) and crates/gvade (the UI binary, thin, only views and input). The toolkit can then be swapped without touching the core, and most tests run without a display
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-52
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Is the toolkit pinned to an exact version, never alphas, with each upgrade as its own task that re-measures?
 - Recommendation: Yes: the toolkit pinned to an exact version (=0.5.4, or iced =0.14.x), Cargo.lock committed, builds with --locked; no alpha or pre-release; each toolkit upgrade is its own task that re-runs the T1 measure script and must stay under the limits
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-53
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Is the Rust toolchain pinned in rust-toolchain.toml (1.100.1, edition 2024)?
 - Recommendation: Yes: rust-toolchain.toml pinned to 1.100.1 (the box's, the one the spike built with) with rustfmt and clippy, edition 2024; a toolchain bump is its own commit with the check green
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-54
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Are the project check's cargo commands fmt --check, clippy -D warnings and test, all --locked, without a release build?
 - Recommendation: Yes: check = the five workflow scripts plus cargo fmt --all --check, cargo clippy --workspace --all-targets --locked -- -D warnings and cargo test --workspace --locked. No release build or binary-size check in the check (slow); the size and RAM gates come with T16
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-55
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: CI matrix: a) Linux on every push and PR, Windows only on PRs; b) both on every push; c) Windows only on PRs to version/* and main
 - Recommendation: a) Linux (ubuntu-24.04) on every push and pull request; Windows (windows-latest) only on pull requests, since in a private repo Windows minutes count double; both run the same cargo commands, with the cargo and target caches
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-56
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Where does the ADE build and run on the Deck? a) inside gvade-build, host binaries from CI; b) a second box with SteamOS's glibc; c) a toolchain on the host
 - Recommendation: a) Develop and run inside the gvade-build box (box binaries need glibc 2.44, SteamOS has 2.43, so they do not run on the host; the spike already ran fine in the box under Wayland); binaries for the host come from CI on ubuntu-24.04 (glibc 2.39) and T16's releases. The box stays as the Deck's dev environment and its setup is written down in the repo
+- Answer: a
+- Answered: 2026-12-04
 
 ## Q-57
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Is the ADR accepted on the Deck figures, with Windows able to reopen it only if it breaks a Q-7 limit?
 - Recommendation: Yes: the ADR is accepted on the Deck figures; Windows (Q-48, pending on another machine) can reopen it only if a shell goes over a Q-7 limit there (180 MB idle, 1 s start, 50 MB binary)
+- Answer: yes
+- Answered: 2026-12-04
 
 ## Q-58
 - Refs: T2
-- Status: open
+- Status: answered
 - Asked: 2026-12-04
 - Question: Release profile: lto fat, one codegen unit and strip, to keep the binary under 50 MB?
 - Recommendation: Yes: release profile with lto = "fat", codegen-units = 1 and strip = true (the spike had only opt-level 3: Freya 36.4 MB unstripped, 30.6 MB stripped), so the 50 MB limit keeps room for the ADE's own code and grammars
+- Answer: yes
+- Answered: 2026-12-04
+
+## Q-59
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Terminal: Freya's terminal-pty used directly inside a TerminalPane view of our own, without a VT trait in the core for now?
+- Recommendation: Yes: Freya's terminal-pty (freya-terminal 0.5.4 over rio-vt 0.5.29, both MIT) used as is, inside a TerminalPane view of our own in the UI crate; no VT trait of our own in the core until a second backend is really needed (Freya already swapped alacritty_terminal for rio-vt once, and the swap stayed inside Freya)
+
+## Q-60
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Renderer: Freya's defaults (GPU through Skia), with the software fallback left as a known risk and a later task?
+- Recommendation: Yes: Freya's default features (winit, gpu through Skia, accessibility); a software-rendering fallback is not built now: the ADR names it as a known risk (weak or broken GPU drivers) and it becomes a task when a real machine needs it
+
+## Q-61
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Layout while Size::flex misbehaves: a) our own layout module from the window size, plus a minimal repro and an upstream issue only if you approve it; b) keep fixed sizes for 1280x800; c) wait for Freya 0.6
+- Recommendation: a) Pane sizes computed by one layout module of our own from the window size (resizable window, 1280x800 as the first target, not the spike's fixed sizes), kept until Freya's Size::flex works; first a minimal repro to tell our misuse from a Freya bug, and if it is Freya's, I write the issue text in the repo and you decide whether it is posted upstream
+
+## Q-62
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Skia: prebuilt binaries downloaded by rust-skia (locally and in CI, cached), not built from source?
+- Recommendation: Yes: Skia comes prebuilt, downloaded by rust-skia's default binary-cache feature (what the spike did: 217 s clean build), locally and in CI, with the download cached in CI; building Skia from source (clang, python, ninja, much slower) is not set up
+
+## Q-63
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Spike cleanup after ADR 0006: remove the per-shell worktrees and branches, keep spike/t1-footprint as the record until T16 and keep the box?
+- Recommendation: Yes: when ADR 0006 reaches version/0.0.0, remove the three per-shell worktrees and the local and remote branches spike/t1-freya, spike/t1-iced and spike/t1-tauri (all three are merged into spike/t1-footprint); spike/t1-footprint stays on the remote as T1's record, with its measure script, until T16 rewrites that script into the repo with tests; the gvade-build box stays (Q-56)
+
+## Q-64
+- Refs: T2
+- Status: open
+- Asked: 2026-12-04
+- Question: Credits and licences: CREDITS.md now (Freya, workflow, skills; Skia and rio-vt when depended on) and a generated licence file in every release from T16?
+- Recommendation: Yes: CREDITS.md (created now, the sibling repos' format) lists Freya, Galivelop-workflow and Matt Pocock's skills, and gets Skia (BSD-3-Clause) and rio-vt (MIT) when the code depends on them; MIT and BSD ask for their notice in every copy of the binary, so T16 generates the full licence file of every crate (cargo-about) and ships it in each release
