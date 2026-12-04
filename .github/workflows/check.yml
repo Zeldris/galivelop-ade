@@ -1,0 +1,182 @@
+# galivelop-workflow v0.10.1
+# The project's check in CI: each `ciInstall` command (else each `install` command), then each `check` command of
+# .claude/gw.json, on every push outside the protected branch and on every pull request (`ciOnPush`: false, only on
+# pull requests: apply.py renders the push filter as ['**'], which matches every branch). On a pull request it also
+# runs the BASE branch's copy of .githooks/pre-commit over the PR's commits, so a pull request cannot weaken the check
+# that reviews it. `checkWrapper` is not applied here (CI runners do not need it).
+# Node is set up when a directory of `ciNodeDirs` (default ["."]) has a package.json; Rust is cached
+# (Swatinem/rust-cache) for each directory of `ciRustDirs` (default []: none) that has a Cargo.toml; Python and Java
+# when pyproject.toml / requirements*.txt or pom.xml / build.gradle* exist at the root (so this file stays the
+# workflow's, untouched; `ciPython` makes Python a matrix); another toolchain (rust-toolchain...) goes before the rust-cache step, which is before "Install".
+# `workflow_call` (D63): a release.yml of the project runs this check first with `check: {uses: ./.github/workflows/check.yml}`
+# and `needs: check` on its release job, instead of copying these steps.
+# E7: with `front.tokens` set, Node is set up and a "Front" step after "Check" runs `front.py install --matrix
+# --with-deps` and `front.py run full` (Stylelint, the visual tests and the whole browser matrix; the runner is Linux).
+name: Check
+
+on:
+  push:
+    branches-ignore: [main]
+    # A push that only changes the metrics ledger (`metrics.ledger`, D162) does not start CI.
+    paths-ignore: ["docs/metrics/ledger.jsonl"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    # The Python matrix comes from `ciPython` of .claude/gw.json at run time (absent: one job, "3.x"), so this file
+    # stays the workflow's, untouched.
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.python.outputs.python }}
+      node: ${{ steps.dirs.outputs.node }}
+      rust: ${{ steps.dirs.outputs.rust }}
+      rust_workspaces: ${{ steps.dirs.outputs.rust_workspaces }}
+      front: ${{ steps.dirs.outputs.front }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: python
+        run: |
+          python3 .claude/gw/scripts/config.py validate >/dev/null
+          # Without Python project files setup-python is skipped: N equal jobs would only spend quota.
+          if ! compgen -G 'pyproject.toml' >/dev/null && ! compgen -G 'requirements*.txt' >/dev/null; then
+            echo 'python=["3.x"]' >> "$GITHUB_OUTPUT"
+          elif versions="$(python3 .claude/gw/scripts/config.py get ciPython --json 2>/dev/null)"; then
+            echo "python=$versions" >> "$GITHUB_OUTPUT"
+          else
+            echo 'python=["3.x"]' >> "$GITHUB_OUTPUT"
+          fi
+      - id: dirs
+        # `ciNodeDirs` / `ciRustDirs` of .claude/gw.json at run time (absent: ["."] and []); an invalid value fails the
+        # job with the config's message. Node is set up if any Node directory has a package.json; the Rust cache gets
+        # the directories that have a Cargo.toml, one workspace per line (the format of rust-cache's `workspaces`).
+        run: |
+          python3 .claude/gw/scripts/config.py validate >/dev/null
+          node=false
+          while IFS= read -r dir; do
+            [ -n "$dir" ] || continue
+            if [ -f "$dir/package.json" ]; then node=true; fi
+          done <<<"$(python3 .claude/gw/scripts/config.py get ciNodeDirs)"
+          rust=false
+          workspaces=""
+          while IFS= read -r dir; do
+            [ -n "$dir" ] || continue
+            if [ -f "$dir/Cargo.toml" ]; then
+              rust=true
+              workspaces="$workspaces$dir"$'\n'
+            fi
+          done <<<"$(python3 .claude/gw/scripts/config.py get ciRustDirs)"
+          # E7: front.tokens set means front tests, which need Node whatever ciNodeDirs says.
+          front=false
+          tokens="$(python3 .claude/gw/scripts/config.py get front.tokens)"
+          case "$tokens" in ''|null|None) ;; *) front=true; node=true ;; esac
+          echo "node=$node" >> "$GITHUB_OUTPUT"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          {
+            echo "rust_workspaces<<GW_EOF"
+            printf '%s' "$workspaces"
+            echo "GW_EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "front=$front" >> "$GITHUB_OUTPUT"
+  check:
+    # `check` as ever without `ciPython`; `check (<version>)` with it (required checks and `ciIgnore` match the name).
+    name: "${{ matrix.python == '3.x' && 'check' || format('check ({0})', matrix.python) }}"
+    needs: versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(needs.versions.outputs.python) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: needs.versions.outputs.node == 'true'
+        with:
+          node-version: lts/*
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: hashFiles('pyproject.toml', 'requirements*.txt') != ''
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        if: hashFiles('pom.xml', 'build.gradle', 'build.gradle.kts') != ''
+        with:
+          distribution: temurin
+          java-version: "21"
+      # A pinned Rust toolchain step (dtolnay/rust-toolchain, rustup...) goes HERE, before the cache: rust-cache keys on
+      # the rustc it finds, so it must come after the toolchain is installed (else it uses the runner's preinstalled one).
+      # Swatinem/rust-cache: v2.9.3 (latest v2 on 2026-11-27), pinned by commit like every action here (E28 C3); to update it:
+      # git ls-remote --tags https://github.com/Swatinem/rust-cache, take the commit of the newest v2.x.y tag.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.versions.outputs.rust == 'true'
+        with:
+          workspaces: ${{ needs.versions.outputs.rust_workspaces }}
+      - name: Install
+        run: |
+          # `ciInstall` when the config sets it (even empty); otherwise `install`. `setup` is for cloud sessions only.
+          # A config that fails to load fails the job with its message; only an absent `ciInstall` falls back.
+          python3 .claude/gw/scripts/config.py validate >/dev/null
+          if python3 .claude/gw/scripts/config.py get ciInstall --json >/dev/null 2>&1; then
+            cmds="$(python3 .claude/gw/scripts/config.py get ciInstall)"
+          else
+            cmds="$(python3 .claude/gw/scripts/config.py get install)"
+          fi
+          while IFS= read -r cmd; do
+            [ -n "$cmd" ] || continue
+            echo "== $cmd"
+            bash -c "$cmd" </dev/null
+          done <<<"$cmds"
+      - name: Install actionlint (actionlintVersion of .claude/gw.json)
+        # E71: `ci-local.py --validate` (in `check`) lints the workflows with it unless `ciActionlint` is off. Only on
+        # GitHub (ci-local.py runs this file on a machine expected to have its own tools), in a venv under RUNNER_TEMP
+        # so the runner's system Python is not touched.
+        run: |
+          if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$(python3 .claude/gw/scripts/config.py get ciActionlint)" != off ] \
+              && compgen -G '.github/workflows/*.y*ml' >/dev/null; then
+            version="$(python3 .claude/gw/scripts/config.py get actionlintVersion)"
+            python3 -m venv "$RUNNER_TEMP/actionlint"
+            "$RUNNER_TEMP/actionlint/bin/pip" install --quiet "actionlint-py${version:+==$version.*}"
+            # Only the binary goes on PATH: the venv's bin/ would put its python3 (no PyYAML) before the runner's (B50).
+            mkdir -p "$RUNNER_TEMP/actionlint-bin"
+            ln -sf "$RUNNER_TEMP/actionlint/bin/actionlint" "$RUNNER_TEMP/actionlint-bin/actionlint"
+            echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
+          fi
+      - name: Git hooks path
+        # `doctor.py` in `check` fails on an unset core.hooksPath; the hooks are in the checkout, so point git at them.
+        run: git config core.hooksPath .githooks
+      - name: Check
+        run: |
+          cmds="$(python3 .claude/gw/scripts/config.py get check)"
+          while IFS= read -r cmd; do
+            [ -n "$cmd" ] || continue
+            echo "== $cmd"
+            bash -c "$cmd" </dev/null
+          done <<<"$cmds"
+      - name: Front (E7) - front.py run full
+        # Only with front.tokens: the packages of front.dir outside the tree, every browser of the matrix with its
+        # system libraries (sudo, as on GitHub's runners), then the whole front suite, visual tests included (E-10).
+        if: needs.versions.outputs.front == 'true'
+        run: |
+          python3 .claude/gw/scripts/front.py install --matrix --with-deps
+          python3 .claude/gw/scripts/front.py run full
+      - name: Base branch's pre-commit over the pull request
+        if: github.event_name == 'pull_request'
+        run: |
+          base="origin/$GITHUB_BASE_REF"
+          if ! git cat-file -e "$base:.githooks/pre-commit" 2>/dev/null; then
+            echo "the base branch has no .githooks/pre-commit yet; skipped"
+            exit 0
+          fi
+          mkdir -p .gw-ci
+          git show "$base:.githooks/pre-commit" > .gw-ci/pre-commit
+          # The base branch's hook may still be the one that only knows --rango (the old name of --range)
+          flag=--range
+          grep -q -- '--range' .gw-ci/pre-commit || flag=--rango
+          bash .gw-ci/pre-commit "$flag" "$(git merge-base "$base" HEAD)..HEAD"

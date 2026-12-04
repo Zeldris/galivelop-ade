@@ -1,0 +1,750 @@
+{
+  "$schema": "gw/schema/gw.schema.json",
+  "version": "0.10.1",
+  "schemaVersion": 2,
+  "languages": {
+    "code": "en",
+    "docs": {
+      "primary": "en",
+      "others": [
+        "es"
+      ]
+    },
+    "public": {
+      "primary": "en",
+      "others": [
+        "es"
+      ]
+    },
+    "ui": []
+  },
+  "log": "docs/handoff.md",
+  "logSize": 20000,
+  "reviewTrivialLines": 30,
+  "workflowClone": "../Galivelop-workflow",
+  "workflowCloneAlso": [
+    "../{owner}/{repo}",
+    "/home/user/{owner}/{repo}",
+    "/home/user/{repo}"
+  ],
+  "workflowRepository": "https://github.com/Zeldris/Galivelop-workflow",
+  "wholeReadWarnBytes": 20000,
+  "installedCopyWarn": true,
+  "logArchive": "docs/records/handoff-archive.md",
+  "agentsSkillsDir": ".agents/skills",
+  "pendingFile": "docs/records/pending.md",
+  "pendingClosedIdCheck": true,
+  "clearOnTaskClose": true,
+  "logRows": false,
+  "protectedBranch": "main",
+  "runnableCommands": [
+    "python",
+    "python3",
+    "bash",
+    "sh",
+    "zsh",
+    "npm",
+    "npx",
+    "yarn",
+    "pnpm",
+    "make",
+    "pytest",
+    "node",
+    "git",
+    "cargo",
+    "go",
+    "uv",
+    "pip",
+    "ruby",
+    "php",
+    "mvn",
+    "gradle",
+    "dotnet",
+    "deno",
+    "bun",
+    "tox",
+    "gh"
+  ],
+  "releaseTagPattern": "v[0-9]*",
+  "pushToProtected": "direct",
+  "install": [],
+  "setup": [],
+  "check": [
+    "python3 .claude/gw/scripts/agent-map.py",
+    "python3 .claude/gw/scripts/ci-local.py --validate",
+    "python3 .claude/gw/scripts/generated-check.py",
+    "python3 .claude/gw/scripts/tests-after-main.py",
+    "python3 .claude/gw/scripts/handoff.py preflight"
+  ],
+  "checkWrapper": "",
+  "checkLockWait": 0,
+  "checkReuseMark": true,
+  "branchCheck": "related",
+  "spikeBranch": "spike/",
+  "fullCheckPaths": [
+    "^\\.githooks/",
+    "^\\.claude/gw/",
+    "^\\.claude/settings(\\.local)?\\.json$",
+    "^\\.github/workflows/"
+  ],
+  "fullCheckSkipKeys": [
+    "reviewTrivialLines",
+    "wholeReadWarnBytes",
+    "stopTranscriptBytes",
+    "stopSubagentMaxAge",
+    "stopPushMarkerMaxAge",
+    "stopGitTimeout",
+    "stopCiTimeout",
+    "stopSeverity",
+    "recover",
+    "hookStdinWait",
+    "checkLockWait",
+    "checkOutputGrace",
+    "checkLogKeep",
+    "testUnitTimeout",
+    "ciFailedLines",
+    "subagentCap",
+    "subagentCapStep",
+    "subagentCounterStaleDays",
+    "subagentTranscriptBytes",
+    "subagentCapAction",
+    "subagentProjectNote",
+    "contextGuard",
+    "doctorTestDirsIgnore",
+    "commitFormat",
+    "commitRefs",
+    "commitNext",
+    "refsSources",
+    "changeSize",
+    "models",
+    "metrics",
+    "roadmapFiles",
+    "commandTimeout",
+    "commandKillGrace",
+    "installLockfiles",
+    "installLocal",
+    "workerHint",
+    "prepushClashBranches",
+    "reviewBeforeMainListFiles",
+    "checkTailLines",
+    "releaseCheckBranches",
+    "retro",
+    "redWithoutFix",
+    "branchPrefixes",
+    "mergeCleanup",
+    "pushRetryDelays",
+    "pushLsRemoteTimeout",
+    "pushShowCi",
+    "decisionsFile",
+    "wholeReadSkipExtensions",
+    "wholeReadPaths",
+    "readPointers",
+    "wholeReadDenyPaths",
+    "otherRepoReadWarn",
+    "wholeReadRepeatOnly",
+    "wholeReadStaleDays",
+    "wholeReadShortLines",
+    "roadmapEditGuard",
+    "roadmapDestinationWords",
+    "screenshotSheet",
+    "scoutMaxAgeDays",
+    "harvest",
+    "applyDiffLines",
+    "applyFetchTimeout",
+    "ciGreenConclusions",
+    "ciStatusTimeout",
+    "ciWaitTimeout",
+    "ciWaitInterval",
+    "ciWaitNoneGrace",
+    "ciWaitErrors",
+    "ciStepTimeout",
+    "ciSystemCommands",
+    "doctorScanBytes",
+    "patchCommitTypes",
+    "measure",
+    "mediaContent",
+    "review",
+    "modes",
+    "taskRecord",
+    "scopeGuard",
+    "reviewGitTimeout",
+    "configGuard",
+    "doctor"
+  ],
+  "ownedFiles": [],
+  "checkCacheInputs": [
+    ".claude/gw.local.json"
+  ],
+  "checkLogKeep": 20,
+  "testJobs": 0,
+  "flaky": {
+    "retries": 1,
+    "proposeAfter": 3
+  },
+  "testUnitTimeout": 1800,
+  "stopTranscriptBytes": 4194304,
+  "stopSubagentMaxAge": 86400,
+  "stopPushMarkerMaxAge": 3600,
+  "stopGitTimeout": 30,
+  "stopCiTimeout": 30,
+  "stopSeverity": {
+    "unpushed": "block",
+    "logRequired": "block",
+    "ciPending": "block"
+  },
+  "recover": {
+    "logLines": 25,
+    "statusLines": 15,
+    "worktrees": 10,
+    "otherBranches": 10,
+    "branchRow": 120,
+    "worktreeRow": 200,
+    "outputCap": 9500,
+    "gitWait": 5,
+    "searchMax": 10,
+    "searchWidth": 300
+  },
+  "handoff": {
+    "rowLimit": 600,
+    "cellLimit": 800,
+    "cellHardLimit": 1600,
+    "doneItems": 5,
+    "lockWait": 10,
+    "freeRows": [
+      "Actualizado",
+      "Updated",
+      "Tests"
+    ],
+    "closedText": {
+      "es": "Al fusionarse, rama terminada: no queda nada pendiente en ella.",
+      "en": "Merged, branch finished: nothing is pending on it."
+    }
+  },
+  "harvest": {
+    "ideaChars": 2000,
+    "commitsShown": 30,
+    "retroAlias": 1
+  },
+  "changelogFragments": true,
+  "changelogFragmentsDir": "changelog.d",
+  "applyDiffLines": 80,
+  "applyFetchTimeout": 60,
+  "doctorScanBytes": 500000,
+  "patchCommitTypes": [
+    "fix",
+    "hotfix",
+    "perf"
+  ],
+  "ciGreenConclusions": [
+    "success",
+    "neutral",
+    "skipped"
+  ],
+  "ciStatusTimeout": 0,
+  "ciWaitTimeout": 5400,
+  "ciWaitInterval": 30,
+  "ciWaitNoneGrace": 600,
+  "ciWaitErrors": 3,
+  "ciSystemCommands": [
+    "sudo",
+    "apt-get",
+    "apt",
+    "yum",
+    "dnf",
+    "apk",
+    "brew",
+    "choco",
+    "winget",
+    "snap"
+  ],
+  "ciStepTimeout": 0,
+  "staleRefsPaths": [
+    "docs/",
+    "README*"
+  ],
+  "hookStdinWait": 3,
+  "checkReuseTtl": 86400,
+  "checkReuseKeep": 50,
+  "checkOutputGrace": 5,
+  "worktreeLinks": [
+    "node_modules",
+    ".venv"
+  ],
+  "worktreeDir": "",
+  "reviewMark": "docs/records/reviewed.txt",
+  "requireRetro": false,
+  "agentSignatures": false,
+  "commitFormat": "free",
+  "commitRefs": false,
+  "commitNext": true,
+  "commitTypes": [
+    "feat",
+    "fix",
+    "hotfix",
+    "docs",
+    "style",
+    "refactor",
+    "perf",
+    "test",
+    "build",
+    "ci",
+    "chore",
+    "revert"
+  ],
+  "commitWipPrefix": "WIP: ",
+  "agentModelNames": [],
+  "agentModelShapes": [],
+  "agentSignaturePatterns": [],
+  "refsSources": [],
+  "keepLegacyPaths": false,
+  "recordsDir": "docs/records",
+  "proposalsDir": "docs/proposals",
+  "ciLocalLog": "docs/records/ci-local.md",
+  "ciLocalPassEnv": [],
+  "ciLocalWorkflows": [],
+  "ciYamlCheck": true,
+  "ciActionlint": "auto",
+  "actionlintVersion": "1.7.12",
+  "generated": [],
+  "ciNodeDirs": [
+    "."
+  ],
+  "ciRustDirs": [],
+  "ciIgnore": [],
+  "releaseDocs": [],
+  "marketingSheets": {
+    "sources": [],
+    "outDir": "docs/mkt",
+    "maxPages": 1,
+    "css": "",
+    "timeout": 120
+  },
+  "nonTestExtensions": [
+    "md",
+    "json",
+    "yml",
+    "yaml",
+    "properties",
+    "txt",
+    "csv"
+  ],
+  "ciKeepSteps": true,
+  "ciOnPush": true,
+  "ciFailedLines": 40,
+  "legacyNames": true,
+  "legacyNamesSkip": [
+    "CHANGELOG*"
+  ],
+  "legacyNamesMax": 50,
+  "gitignoreStacks": [],
+  "gitignoreCommon": true,
+  "content": [
+    "^docs/",
+    "^(README|GLOSSARY|REVIEW|CLAUDE|AGENTS|CHANGELOG|CREDITS)(\\.[a-z]{2})?\\.md$",
+    "^\\.claude/skills/.*\\.md$",
+    "^\\.agents/skills/.*\\.md$"
+  ],
+  "roadmap": false,
+  "roadmapFiles": [],
+  "selector": {
+    "cases": []
+  },
+  "logSections": [],
+  "designReferences": [],
+  "authorDeny": [],
+  "protectedPaths": [],
+  "staleRefs": [],
+  "linkRoots": [],
+  "scoutDir": ".claude/gw/scout",
+  "scoutMaxAgeDays": 30,
+  "relatedTests": {
+    "fast": [],
+    "slow": []
+  },
+  "changeSize": {
+    "commit": 400,
+    "block": 1000,
+    "severity": "warn"
+  },
+  "testMap": {
+    "rules": [],
+    "command": ""
+  },
+  "plan": [],
+  "taskId": "[A-Z]\\d+[a-z]?",
+  "subagentCap": 30,
+  "subagentCapStep": 10,
+  "subagentCounterStaleDays": 7,
+  "subagentTranscriptBytes": 524288,
+  "subagentCapAction": "ask",
+  "subagentProjectNote": true,
+  "commandTimeout": 900,
+  "commandKillGrace": 5,
+  "installLockfiles": [
+    "package-lock.json",
+    "*/package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "*/yarn.lock",
+    "pnpm-lock.yaml",
+    "*/pnpm-lock.yaml",
+    "bun.lock",
+    "bun.lockb",
+    "*/bun.lock",
+    "Cargo.lock",
+    "*/Cargo.lock",
+    "poetry.lock",
+    "*/poetry.lock",
+    "uv.lock",
+    "*/uv.lock",
+    "Pipfile.lock",
+    "requirements*.txt",
+    "*/requirements*.txt",
+    "Gemfile.lock",
+    "go.sum",
+    "*/go.sum",
+    "composer.lock",
+    "pom.xml",
+    "*/pom.xml"
+  ],
+  "installLocal": false,
+  "workerHint": true,
+  "projectSkillPrefix": "gade-",
+  "prepushCiWarn": true,
+  "prepushCiWarnTimeout": 10,
+  "prepushClashBranches": 10,
+  "reviewBeforeMainListFiles": 10,
+  "checkTailLines": 40,
+  "releaseCheckBranches": [
+    "version/*"
+  ],
+  "retro": {
+    "filePattern": "(^|/)retro-[^/]*\\.md$",
+    "statusMarker": "(Estado|Status)",
+    "decidedWords": "aplicad[ao]s?|rechazad[ao]s?|aplazad[ao]s?|decidid[ao]s?|aprobad[ao]s?|applied|rejected|deferred|decided|approved",
+    "pendingWords": "pendientes?|pending|undecided|sin decidir|aún no|not yet",
+    "sweepHeading": "^#+ .*(Barrido|Sweep)",
+    "sweepNone": "ningún script|no script",
+    "sweepMinItems": 2
+  },
+  "redWithoutFix": {
+    "compileRegex": "SyntaxError|IndentationError|ModuleNotFoundError|ImportError|ERROR collecting|error: could not compile|error\\[E[0-9]+\\]|error TS[0-9]+|Cannot find module|cannot find symbol|undefined reference|build failed|Failed to compile",
+    "testRegex": "^[+@ [:space:]-]*(async[[:space:]]+)?(def|fn|func|function)[[:space:]]+_?[Tt]est|^[+@ [:space:]-]*(it|test|describe)[[:space:]]*\\(|#\\[test\\]|@Test|unittest\\.TestCase|^[+@ [:space:]-]*test_[A-Za-z0-9_]*[[:space:]]*\\(\\)",
+    "testPathRegex": "(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\\.[A-Za-z0-9]+$|\\.(test|spec)\\.[A-Za-z0-9]+$|(^|/)[^/]*Tests?\\.(java|kt|cs|swift)$"
+  },
+  "branchPrefixes": {
+    "agent": [
+      "worktree-agent-*",
+      "agent/*"
+    ],
+    "keep": [
+      "claude/*"
+    ]
+  },
+  "mergeCleanup": true,
+  "pushRetryDelays": [
+    2,
+    4,
+    8,
+    16
+  ],
+  "pushLsRemoteTimeout": 30,
+  "pushShowCi": true,
+  "pushMarkerOrphanMinutes": 1440,
+  "subagentWorker": "gw-worker",
+  "subagentReviewer": "gw-reviewer",
+  "wholeReadCommands": [
+    "cat",
+    "tac",
+    "nl",
+    "less",
+    "more",
+    "bat",
+    "batcat"
+  ],
+  "gitignoreStackMarkers": {
+    "python": [
+      "pyproject.toml",
+      "requirements.txt",
+      "setup.py",
+      "setup.cfg",
+      "Pipfile"
+    ],
+    "node": [
+      "package.json"
+    ],
+    "go": [
+      "go.mod"
+    ],
+    "rust": [
+      "Cargo.toml"
+    ]
+  },
+  "reviewGitTimeout": 120,
+  "configGuard": {
+    "gitTimeout": 10
+  },
+  "doctor": {
+    "timeoutSeconds": {
+      "scout": 60,
+      "imagemagick": 30,
+      "gh": 10
+    }
+  },
+  "decisionsFile": "docs/records/decisions.md",
+  "wholeReadSkipExtensions": [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".bmp",
+    ".ico",
+    ".pdf",
+    ".ipynb"
+  ],
+  "wholeReadPaths": [],
+  "readPointers": {},
+  "wholeReadDenyPaths": {},
+  "otherRepoReadWarn": true,
+  "wholeReadRepeatOnly": true,
+  "wholeReadStaleDays": 7,
+  "wholeReadShortLines": 40,
+  "roadmapEditGuard": "deny",
+  "roadmapDestinationWords": [
+    "para el parche",
+    "para la",
+    "for patch",
+    "for the patch"
+  ],
+  "screenshotSheet": {
+    "after": 3,
+    "extensions": [
+      ".png",
+      ".jpg",
+      ".jpeg",
+      ".gif",
+      ".webp",
+      ".bmp"
+    ],
+    "command": "",
+    "ignorePaths": []
+  },
+  "models": {
+    "disabled": []
+  },
+  "measure": {
+    "minCalls": 5,
+    "imageTokens": 1600,
+    "mixedRatio": 1.5,
+    "minOutput": 100,
+    "coldMs": 100
+  },
+  "mediaContent": {
+    "maxSubjects": 20
+  },
+  "review": {
+    "splitLines": 600
+  },
+  "modes": {
+    "careful": true,
+    "questions": false,
+    "carefulExempt": [
+      "/tmp/",
+      "/var/tmp/",
+      "$TMPDIR/",
+      "${TMPDIR}/"
+    ],
+    "carefulWorktrees": [
+      ".claude/worktrees/"
+    ]
+  },
+  "testScanSkipDirs": [
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".tox"
+  ],
+  "doctorTestDirsIgnore": [
+    ".git",
+    "node_modules",
+    ".claude/worktrees",
+    ".claude/gw",
+    ".claude/skills",
+    ".agents/skills",
+    "venv",
+    ".venv",
+    "env",
+    ".tox",
+    "site-packages",
+    "__pycache__"
+  ],
+  "instructionLines": {
+    "warn": 150,
+    "fail": 250
+  },
+  "contextGuard": {
+    "cutoff": 0,
+    "window": 200000,
+    "autocompactShare": 0.8,
+    "warn": 25,
+    "alarm": 50,
+    "charsPerToken": 3.5,
+    "bigWindow": 1000000,
+    "systemAdvice": true,
+    "nearRatio": 0.8,
+    "warnedMax": 32,
+    "clearAfterTask": 0.25,
+    "gitTimeout": 10
+  },
+  "metrics": {
+    "ledger": "docs/metrics/ledger.jsonl",
+    "record": true,
+    "commitLedger": true,
+    "gitTimeout": 30
+  },
+  "privateCheck": {
+    "emails": true,
+    "allowEmails": [],
+    "maxHits": 10,
+    "localEnv": "GW_LOCAL_JSON",
+    "requireNames": "protected",
+    "patterns": [
+      {
+        "name": "session link",
+        "regex": "claude\\.ai/code/session_[A-Za-z0-9_-]+"
+      },
+      {
+        "name": "home path",
+        "regex": "(?<![\\w.~-])/(?:home|Users)/[A-Za-z0-9._-]*[A-Za-z0-9_-]"
+      },
+      {
+        "name": "private IP",
+        "regex": "(?<![\\w.])(?:10(?:\\.\\d{1,3}){3}|172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2}|192\\.168(?:\\.\\d{1,3}){2})(?!\\w|\\.\\d)"
+      }
+    ],
+    "allowPatterns": [
+      "^/(?:home|Users)/(?:user|username|you|your-?name|me|x|name|example|runner|Shared|\\.\\.\\.)$"
+    ],
+    "keyFormats": [],
+    "secretNames": [],
+    "allowDomains": [
+      "example.com",
+      "example.org",
+      "example.net"
+    ]
+  },
+  "agentMap": {
+    "prefixes": {},
+    "roots": []
+  },
+  "questions": {
+    "path": "docs/questions.md",
+    "isCodeTimeout": 30
+  },
+  "taskRecord": {
+    "enabled": false,
+    "path": "docs/tasks",
+    "requiredFor": [
+      "feat",
+      "fix",
+      "hotfix"
+    ],
+    "sections": [
+      "Goal",
+      "Scope",
+      "Acceptance",
+      "Files",
+      "Change log",
+      "Verification"
+    ],
+    "logSections": [
+      "Why",
+      "Alternatives",
+      "Changed because"
+    ],
+    "pendingMarker": "pending",
+    "gitTimeout": 10
+  },
+  "scopeGuard": {
+    "mode": "warn",
+    "vendoredTimeout": 30
+  },
+  "profiles": {
+    "dir": ".claude/gw/profiles",
+    "roles": {},
+    "people": {}
+  },
+  "front": {
+    "tokens": null,
+    "out": "front/generated",
+    "breakpointGroup": "breakpoint",
+    "mainBreakpoints": [],
+    "defaultHeight": 800,
+    "playwrightArgs": [
+      "--trace",
+      "off",
+      "--forbid-only",
+      "--reporter",
+      "line"
+    ],
+    "stylelint": {
+      "colorProperties": [
+        "color",
+        "background-color",
+        "border-color",
+        "border-top-color",
+        "border-right-color",
+        "border-bottom-color",
+        "border-left-color",
+        "outline-color",
+        "fill",
+        "stroke"
+      ],
+      "spacingProperties": [
+        "/^margin/",
+        "/^padding/",
+        "/^gap/",
+        "/^row-gap/",
+        "/^column-gap/"
+      ],
+      "sizeProperties": [
+        "font-size"
+      ],
+      "ignoreValues": [
+        "inherit",
+        "initial",
+        "unset",
+        "revert",
+        "none",
+        "transparent",
+        "currentColor",
+        "currentcolor",
+        "0",
+        "auto"
+      ],
+      "expandShorthand": true
+    },
+    "browsers": {
+      "all": [
+        "chromium"
+      ],
+      "main": [
+        "webkit",
+        "firefox"
+      ]
+    },
+    "dir": ".",
+    "stylelintFiles": [
+      "**/*.{css,scss}"
+    ],
+    "visualTag": "@visual",
+    "dockerImage": "mcr.microsoft.com/playwright:v{playwright}-noble",
+    "snapshotGlob": "**/*-snapshots/*.png",
+    "snapshotStamp": "front/snapshots.version",
+    "lfsThresholdKb": 200,
+    "nodeCacheDays": 30
+  }
+}
