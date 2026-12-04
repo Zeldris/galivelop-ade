@@ -8,12 +8,12 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `f0-ddd` |
-| **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Research done: eight notes in `docs/research/` (`[U]` items there are unverified); cross-repo synthesis in `repos.md` §3. Q-1…Q-9 answered (`docs/questions.md`), Q-10 applied as recommended. Key answers: MVP Linux + Windows; private; own harness for local models is the core goal; idle RAM under 180 MB; no black boxes |
-| **Last stable point** | F0 research complete (all notes committed); remote created: private GitHub repo `galivelop-ade` |
+| **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
+| **Phase / task** | `0.0` — T2 done (stack ADR, workspace, check and CI): Q-50…Q-64, ADR 0006, Linux and Windows CI green on `baf6ef2`. Compaction budget for T2: 1 (used: 1) |
+| **Last stable point** | T1 and T2 closed on `t1-footprint-spike`, merged into `version/0.0.0` by [PR #2](https://github.com/Zeldris/galivelop-ade/pull/2) (the person confirmed the merge, 2026-12-04) |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | F0 done; pull request #1 `f0-ddd` → `version/0.0.0` open, CI green. Roadmap: T32 installer added to 0.1 at the person's request (2026-12-04). Next: merge #1 when the person confirms, then T1 (footprint spike) on its own work branch from `version/0.0.0` |
-| **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
+| **Next step** | Spike cleanup (Q-63): remove the worktrees and the branches `spike/t1-freya`, `spike/t1-iced`, `spike/t1-tauri` (local and remote, all merged into `spike/t1-footprint`); keep `spike/t1-footprint` until T16 and the box. Then T3 on a new branch from `version/0.0.0` |
+| **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
 
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
-2. 2026-12-04 — F0 research complete: agent-tools and ui-stack notes added.
-3. 2026-12-04 — F0 research: workflow, repos and brand notes in `docs/research/` (subagents, sonnet low).
-4. 2026-12-04 — F0 scope restated, gaps listed and Q-1…Q-10 asked; nothing researched or designed yet.
-5. 2026-12-04 — workflow v0.10.1 installed; docs in English (secondary Spanish), code in English.
+1. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
+2. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
+3. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
+4. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
+5. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
 
 ## Pending
 

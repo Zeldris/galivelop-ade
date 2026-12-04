@@ -1,0 +1,17 @@
+[package]
+name = "gvade"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "gvade"
+path = "src/main.rs"
+
+[dependencies]
+freya = { version = "=0.5.4" }
+gvade-core = { path = "../gvade-core" }
+
+[dev-dependencies]
+freya-testing = { version = "=0.5.4" }

@@ -1,0 +1,57 @@
+# Building galivelop-ade
+
+The workspace is Rust (ADR [0006](adr/0006-rust-and-freya.md)): `crates/gvade-core` (no UI) and `crates/gvade`
+(Freya 0.5.4). The toolchain is pinned in `rust-toolchain.toml` (1.100.1, with rustfmt and clippy); rustup installs it
+on first use. Every command uses `--locked`.
+
+## Linux
+
+Install rustup, `pkg-config`, a C compiler and the development packages of fontconfig, freetype, libxkbcommon, Wayland
+and X11, plus Mesa (OpenGL/EGL). The names CI installs on Ubuntu are in `ciInstall` of `.claude/gw.json`; they are Ubuntu 24.04's names (ubuntu-latest), checked 2026-12-04: if ubuntu-latest moves, recheck them. Then:
+
+```
+bash tools/cargo.sh build -p gvade          # or: cargo build -p gvade
+bash tools/cargo.sh run -p gvade
+bash tools/cargo.sh test --workspace --locked
+```
+
+`tools/cargo.sh` runs `cargo` on the host when there is one, and otherwise inside the `gvade-build` box (below).
+
+## Steam Deck (SteamOS)
+
+SteamOS is read-only and has no Rust, so the build runs in a distrobox box named `gvade-build`:
+
+```
+distrobox create --name gvade-build --image docker.io/library/archlinux:latest
+distrobox enter gvade-build
+# inside the box:
+sudo pacman -Syu --needed base-devel git clang pkgconf fontconfig freetype2 libxkbcommon mesa \
+    vulkan-intel vulkan-radeon ttf-dejavu rustup
+rustup default stable      # the first cargo run in the repo installs the version pinned in rust-toolchain.toml
+```
+
+The box that produced the T1 and T2 figures also had gtk3 and webkit2gtk-4.1 (from the Tauri spike); Freya does not
+need them. The spikes needed no other package. `tools/cargo.sh` finds the box by name and runs `cargo` in it, from the
+current directory (rustup is in `~/.cargo/bin` of the box):
+
+```
+bash tools/cargo.sh build --release --locked -p gvade
+bash tools/cargo.sh run -p gvade
+```
+
+Run the window from inside the box (`distrobox enter gvade-build`): it uses the box's Mesa and shares the host's display.
+
+**Box binaries do not run on the SteamOS host.** The box is Arch with glibc 2.44; SteamOS has 2.43, so a binary linked in
+the box fails to start outside it. Binaries meant to run on the host come from CI, not from the box.
+
+## Windows
+
+Install rustup and the Visual Studio Build Tools (MSVC, "Desktop development with C++"), then run the same `cargo`
+commands in PowerShell. Untested by hand: it is pending the Windows machine (Q-48). The `Windows` workflow
+(`.github/workflows/windows.yml`) runs fmt, clippy and the tests on every pull request.
+
+## Check
+
+`bash .claude/gw/scripts/check.sh` runs the project's check, which includes `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` through
+`tools/cargo.sh`.
