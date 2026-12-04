@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t1-footprint-spike` (from `version/0.0.0`) |
-| **Phase / task** | `0.0` — T1 footprint spike, record [`docs/tasks/T1.md`](tasks/T1.md). Compaction budget: 2 (session so far: 1) |
-| **Last stable point** | F0 merged into `version/0.0.0` (pull request #1, merge `a912d89`), CI green |
+| **Phase / task** | `0.0` — T1 done (2026-12-04); next T2 (stack ADR). Compaction budget for T2: 1 |
+| **Last stable point** | T1 closed on `t1-footprint-spike`, CI green |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Deck figures measured (`docs/research/footprint.md`, from `spike/t1-footprint` `58616c0`): idle PSS Freya 60.4 MB, iced 73.5 MB, Tauri 306.5 MB (over the 180 MB limit); start 295 / 314 / 877 ms; all hold 60 Hz. Waiting for the person's answer to Q-49 (the petrol accent seen on the Deck). Then: close T1 (status done, roadmap), review of the block, and T2 (stack ADR from the figures) |
+| **Next step** | T2: stack ADR (`docs/adr/0006-…`) from `docs/research/footprint.md`: Tauri is out on idle RAM (306.5 MB > 180 MB); Freya (60.4 MB, built-in terminal, virtual scroll, editor; fast-moving API, flex layout bug in 0.5.4) against iced (73.5 MB, third-party `iced_term`, hand-made text window). Design case: grill the person on the trade-offs, then the ADR and the real build, test and lint commands in `check` and CI for Linux and Windows. Block review of `t1-footprint-spike` before its pull request to `version/0.0.0`. Spike code stays on `spike/t1-footprint` (never merged); box `gvade-build` and worktrees `../galivelop-ade-spike*` stay until T2 is decided |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
-2. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
-3. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
-4. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
-5. 2026-12-04 — F0 research complete: agent-tools and ui-stack notes added.
+1. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
+2. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
+3. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
+4. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
+5. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
 
 ## Pending
 
