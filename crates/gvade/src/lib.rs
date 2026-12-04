@@ -1,16 +1,34 @@
 //! Galivelop ADE desktop shell: views and input only; the domain lives in `gvade-core`.
+use std::sync::Arc;
+
 use freya::prelude::*;
+use gvade_core::git::GitCli;
+use gvade_core::state::StateFile;
 use gvade_core::tokens::{
     LETRA_150, OSCURO, VENTANA_DISENO_ALTO, VENTANA_DISENO_ANCHO, VENTANA_MINIMA_ALTO,
     VENTANA_MINIMA_ANCHO,
 };
 
+use model::{Model, SharedGit};
+
 pub mod model;
 pub mod strings;
 mod theme;
 
-/// The root component of the window.
-pub fn app() -> impl IntoElement {
+/// The model of the interface (stub).
+pub fn use_model(git: &SharedGit, state_file: Option<&StateFile>) -> State<Model> {
+    use_state(|| Model::load(git.clone(), state_file.cloned()))
+}
+
+/// The root component of the window (stub).
+pub fn app(git: SharedGit, state_file: Option<StateFile>) -> impl Fn() -> Element + 'static {
+    move || {
+        use_model(&git, state_file.as_ref());
+        banner().into_element()
+    }
+}
+
+fn banner() -> impl IntoElement {
     rect()
         .expanded()
         .center()
@@ -25,7 +43,7 @@ pub fn app() -> impl IntoElement {
 
 /// The main window: opens at the design size and does not shrink below the minimum (Q-100).
 pub fn window() -> WindowConfig {
-    WindowConfig::new(app)
+    WindowConfig::new(app(Arc::new(GitCli::default()), StateFile::in_config_dir()))
         .with_title(gvade_core::app_name())
         .with_size(
             f64::from(VENTANA_DISENO_ANCHO),
@@ -43,11 +61,18 @@ mod tests {
     use freya_testing::prelude::*;
     use gvade_core::tokens;
 
-    use super::app;
+    use std::sync::Arc;
+
+    use gvade_core::git::GitCli;
+
+    /// The app with nothing remembered: the welcome screen, and nothing of the person's config.
+    fn app() -> impl Fn() -> Element + 'static {
+        super::app(Arc::new(GitCli::default()), None)
+    }
 
     #[test]
     fn window_content_shows_the_core_banner() {
-        let mut runner = launch_test(app);
+        let mut runner = launch_test(app());
         runner.sync_and_update();
         let expected = gvade_core::banner();
         let found = runner
@@ -79,7 +104,7 @@ mod tests {
 
     #[test]
     fn window_uses_the_dark_theme_colours() {
-        let mut runner = launch_test(app);
+        let mut runner = launch_test(app());
         runner.sync_and_update();
         let ink = crate::theme::color(gvade_core::tokens::OSCURO.tinta);
         let found = runner.find(|_, element| {
