@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t3-tokens` (from `version/0.0.0` at `410aec1`) |
-| **Phase / task** | `0.0` — T3 in progress ([record](tasks/T3.md)): Q-65…Q-68 answered (all as recommended); record written; implementation dealt to a `gw-worker` (sonnet medium). Compaction budget: 1 |
-| **Last stable point** | `version/0.0.0` at `410aec1`: T1 and T2, Linux and Windows CI green. Spike worktrees and branches `spike/t1-freya`, `spike/t1-iced`, `spike/t1-tauri` removed (local and remote); `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16, the box kept |
+| **Phase / task** | `0.0` — T3 built ([record](tasks/T3.md)): `design/tokens.json`, `tools/tokens.py` (generate, compare), generated `tokens.rs`, brand and contrast tests; review of the worker's diff in session gave 2 findings, fixed in `cd515c8` (that `Findings: 2` is this in-session review, not the block review). Compaction budget: 1 |
+| **Last stable point** | `t3-tokens` at the commit that carries this line: T3 built, check green locally (8/8), `compare` equal on 81 inherited tokens. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T3: review the worker's commits (tokens JSON, `tools/tokens.py`, generated `tokens.rs`, brand and contrast tests), run the check, then `tools/tokens.py compare` on the Deck and write its result in the record |
+| **Next step** | T3 block review: a `gw-reviewer` subagent runs `/code-review --max-findings all` on `git diff e249dbe..HEAD` (REVIEW.md criteria, `docs/records/pending.md` excluded); fixes to a `gw-worker`; then the PR `t3-tokens` → `version/0.0.0` with CI green on Linux and Windows |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
-2. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
-3. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
-4. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
-5. 2026-12-04 — F0 second research round: `gvterm.md`, `developer.md`, `local-harness.md`; `repos.md` gains a synthesis of cross-repo connections (§3).
+1. 2026-12-04 — T3 built: tokens file, generator, generated Rust, brand and contrast tests; Q-65…Q-68 answered as recommended.
+2. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
+3. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
+4. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
+5. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
 
 ## Pending
 
