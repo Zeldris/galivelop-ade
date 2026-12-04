@@ -12,7 +12,7 @@
 | **Phase / task** | F0 — domain-driven design (DDD) of the ADE. Research done: eight notes in `docs/research/` (`[U]` items there are unverified); cross-repo synthesis in `repos.md` §3. Q-1…Q-9 answered (`docs/questions.md`), Q-10 applied as recommended. Key answers: MVP Linux + Windows; private; own harness for local models is the core goal; idle RAM under 180 MB; no black boxes |
 | **Last stable point** | F0 research complete (all notes committed); remote created: private GitHub repo `galivelop-ade` |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Round 3 (Q-29…Q-38) answered as recommended: terms in `GLOSSARY.md`, ADRs 0001-0005 in `docs/adr/`. Next: write the ADE's `docs/marca.md` (from Portal-Galivelop's canonical one, summary in `docs/research/brand.md`; dense UI tokens, dark first), then propose the version split in `docs/roadmap.md` as the sibling repos do (the person, 2026-12-04) |
+| **Next step** | Round 4 asked: Q-39…Q-45 (brand decisions the Portal leaves open: accent, red, motion, fonts, grid and corners, agent states, monogram); wait for the answers, then write `docs/marca.md` from them and `docs/research/brand.md` §4, then propose the version split in `docs/roadmap.md` (the person, 2026-12-04). Rounds 1-3 answered: `docs/questions.md`, `GLOSSARY.md`, `docs/adr/` |
 | **Check** | `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`: green (workflow checks only: there is no code or test yet) |
 
 ## For the next release

@@ -343,3 +343,52 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Yes: docs/marca.md for the ADE derives from Portal-Galivelop's canonical one, adds tokens for dense UI (code, diff, terminal, states), dark first and light too, written in F0
 - Answer: ok
 - Answered: 2026-12-04
+
+## Q-39
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Is the ADE's accent petrol (hue 211, #0097ac / #008094)?
+- Recommendation: Petrol, OKLCH hue 211, the widest free gap between developer teal (189) and Portal celeste (233): vivo #0097ac, hondo #008094 (4.53:1 on paper, white on it 4.65:1), claro #0097ac (5.20:1 on night); computed with the Portal's OKLCH rule; the accent marks titles, the active item and selection, and carries no meaning (as in Terminal)
+
+## Q-40
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: No red: removed lines and ANSI red as magenta with a glyph, palette shared with GVTerm?
+- Recommendation: Yes: no red in the ADE; removed lines and ANSI red show as the family magenta, always with a +/- glyph or cross; the terminal palette is shared with GVTerm from one data file
+
+## Q-41
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: No spinners: running shown as a filled circle plus elapsed time?
+- Recommendation: Yes: no spinners or blinking; a running state is a fixed filled circle plus elapsed time as text; streamed text appears as it arrives; reduced motion respected
+
+## Q-42
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Mono for code and data, Literata for agent prose, Big Shoulders only for large headings?
+- Recommendation: Yes: JetBrains Mono for code, terminal, data and labels; Literata for agent prose and Markdown previews; Big Shoulders only for large headings (welcome, about); a compact UI scale on the Portal's --letra steps, code size adjustable
+
+## Q-43
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Grid only in empty states; chamfer on buttons and cards only; one shadow for floating layers?
+- Recommendation: Yes: visible 24 px grid only in empty states, welcome and about; chamfer on buttons and cards only; square corners on panes, lists, tabs and inputs; one shadow for floating menus, command palette and dialogs
+
+## Q-44
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Agent states: idle, working, awaiting approval, failed, done, cancelled, each with icon and colour as proposed?
+- Recommendation: Yes: idle dotted circle (neutral), working filled circle (celeste), awaiting approval triangle (amber, Terminal's exception), failed cross (magenta), done check (ok green), cancelled dash (neutral); always icon plus text
+
+## Q-45
+- Refs: F0
+- Status: open
+- Asked: 2026-12-04
+- Question: Short name GVADE and monogram GVA, with a plain accent square meanwhile?
+- Recommendation: Yes: short name GVADE, monogram GVA (GV + one letter, like GVT); until galivelop-image-generator draws it, a plain chamfered square in the accent
