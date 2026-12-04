@@ -317,11 +317,9 @@ impl Model {
             } if round == self.round && self.state.repos_folders().contains(&folder) => {
                 match listing {
                     Ok(listing) => {
-                        self.folder_errors.remove(&folder);
                         self.listings.insert(folder, listing);
                     }
                     Err(error) => {
-                        self.listings.remove(&folder);
                         self.folder_errors
                             .insert(folder, strings::repos_error(&error));
                     }
@@ -349,6 +347,11 @@ impl Model {
         self.queue_scan(&root);
         self.save();
         Ok(())
+    }
+
+    /// Opens a repository listed on the welcome screen.
+    pub fn open_known(&mut self, root: &Path) -> Result<(), String> {
+        self.open(root)
     }
 
     /// Closes the workspace at `root`; closing the last one shows the welcome screen.

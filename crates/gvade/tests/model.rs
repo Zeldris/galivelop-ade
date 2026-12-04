@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use common::*;
-use gvade::model::{FolderReport, Model, Screen, SharedGit, Status};
+use gvade::model::{FolderReport, Job, Model, Outcome, Screen, SharedGit, Status};
 use gvade::strings;
 use gvade_core::content::Content;
 use gvade_core::git::{GitCli, Head};
@@ -446,4 +446,90 @@ fn a_failed_save_is_reported_and_made_again_with_the_next_change() {
 fn with_no_config_folder_it_says_that_nothing_will_be_remembered() {
     let model = Model::load(git_cli(), None);
     assert_eq!(model.notices(), [strings::NO_CONFIG_FOLDER]);
+}
+
+#[test]
+fn a_known_repository_that_lost_its_git_folder_does_not_open_its_parent() {
+    let scratch = scratch();
+    let parent = project(scratch.path(), "parent");
+    let child = project(&parent, "child");
+    let mut model = start(scratch.path());
+    model.open_known(&child).expect("opens while it is there");
+    settle(&mut model);
+    model.close(&child);
+    fs::remove_dir_all(child.join(".git")).expect("the .git folder");
+    let before = saved(scratch.path());
+
+    assert_eq!(
+        model.open_known(&child),
+        Err(strings::repository_missing(&child))
+    );
+    assert_eq!(model.workspaces().count(), 0);
+    assert_eq!(model.state(), &before);
+    assert_eq!(saved(scratch.path()), before);
+}
+
+#[test]
+fn a_known_repository_that_cannot_be_checked_says_why() {
+    let scratch = scratch();
+    let root = project(scratch.path(), "project");
+    let missing = scratch.path().join("no-git");
+    let git: SharedGit = Arc::new(GitCli::with_program(&missing));
+    let mut model = Model::load(git, Some(state_file(scratch.path())));
+
+    let why = model.open_known(&root).expect_err("no git");
+    assert!(
+        why.starts_with(&strings::repository_unverified(&root, "")),
+        "{why}"
+    );
+    assert_eq!(model.workspaces().count(), 0);
+}
+
+/// Runs the queued jobs without applying their answers.
+fn answers(model: &mut Model) -> Vec<Outcome> {
+    model.take_jobs().into_iter().map(Job::run).collect()
+}
+
+#[test]
+fn a_new_listing_of_a_repos_folder_replaces_its_old_error() {
+    let scratch = scratch();
+    let repos = scratch.path().join("repos");
+    let mut model = start(scratch.path());
+    model.add_repos_folder(repos.clone());
+    let failed = answers(&mut model);
+    project(&repos, "listed");
+    model.remove_repos_folder(&repos);
+    model.add_repos_folder(repos.clone());
+    let read = answers(&mut model);
+
+    for outcome in failed.into_iter().chain(read) {
+        model.apply(outcome);
+    }
+    assert!(
+        matches!(
+            model.folder_report(&repos),
+            FolderReport::Read { broken: [] }
+        ),
+        "{:?}",
+        model.folder_report(&repos)
+    );
+}
+
+#[test]
+fn a_new_error_of_a_repos_folder_replaces_its_old_listing() {
+    let scratch = scratch();
+    let repos = scratch.path().join("repos");
+    project(&repos, "listed");
+    let mut model = start(scratch.path());
+    model.add_repos_folder(repos.clone());
+    let read = answers(&mut model);
+    fs::remove_dir_all(&repos).expect("gone");
+    model.remove_repos_folder(&repos);
+    model.add_repos_folder(repos.clone());
+    let failed = answers(&mut model);
+
+    for outcome in read.into_iter().chain(failed) {
+        model.apply(outcome);
+    }
+    assert!(model.welcome().folders[0].repos.is_empty());
 }

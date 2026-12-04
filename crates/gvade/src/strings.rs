@@ -80,6 +80,19 @@ pub fn bare_repository(path: &Path) -> String {
     )
 }
 
+/// Opening a known repository that is no longer there.
+pub fn repository_missing(path: &Path) -> String {
+    format!(
+        "{} is missing: it is gone or is no longer a git repository.",
+        path.display()
+    )
+}
+
+/// Opening a known repository that git or the filesystem could not answer for.
+pub fn repository_unverified(path: &Path, reason: &str) -> String {
+    format!("{} could not be checked: {reason}", path.display())
+}
+
 /// There is no git to run.
 pub fn git_missing(program: &Path) -> String {
     format!(
