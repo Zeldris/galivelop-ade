@@ -1,5 +1,9 @@
 //! Domain core of Galivelop ADE. It has no UI dependency and is tested without a display.
 
+/// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
+#[rustfmt::skip]
+pub mod tokens;
+
 /// The product name shown in the window title and the headline.
 pub fn app_name() -> &'static str {
     "Galivelop ADE"
@@ -18,6 +22,20 @@ pub fn banner() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens::{CLARO, OSCURO, Rgba};
+
+    #[test]
+    fn tokens_keep_known_values_from_the_sheet() {
+        assert_eq!(OSCURO.fondo, Rgba::new(0x0d, 0x17, 0x1e, 0xff));
+        assert_eq!(CLARO.fondo, Rgba::new(0xfb, 0xfc, 0xfd, 0xff));
+        assert_eq!(CLARO.terminal.cursor, Rgba::new(0x6c, 0x5c, 0xe7, 0xff));
+        assert_eq!(OSCURO.sombra.color, Rgba::new(0, 0, 0, 0xb3));
+        assert_eq!(OSCURO.sombra.blur, 32.0);
+        assert_eq!(OSCURO.terminal.ansi[8], Rgba::new(0x8f, 0xb0, 0x9e, 0xff));
+        assert_eq!(crate::tokens::CHAFLAN, 14.0);
+        assert_eq!(crate::tokens::LETRA_106, 17.0);
+        assert_eq!(crate::tokens::FUENTE_DATOS[1], "JetBrains Mono");
+    }
 
     #[test]
     fn app_name_is_the_product_name() {
