@@ -14,9 +14,10 @@ use crate::git::{Git, GitError, Head};
 /// A repository found in a repos folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoEntry {
-    /// The folder, as a child of the repos folder.
+    /// The root of its working tree as git gives it, the same form as [`crate::workspace::Workspace::root`] and
+    /// [`crate::state::RecentEntry::path`]: through a symlinked repos folder or child, the folder it resolves to.
     pub path: PathBuf,
-    /// The name of the folder; what is not Unicode in it is replaced.
+    /// The name of the folder in the repos folder; what is not Unicode in it is replaced.
     pub name: String,
     /// The current branch, or the short sha of a detached `HEAD`.
     pub head: Head,
@@ -103,8 +104,8 @@ pub fn list_repos(git: &dyn Git, folder: &Path) -> Result<RepoListing, ReposErro
             .to_string_lossy()
             .into_owned();
         match read_repo(git, &path) {
-            Ok((head, last_commit)) => repos.push(RepoEntry {
-                path,
+            Ok((top, head, last_commit)) => repos.push(RepoEntry {
+                path: top,
                 name,
                 head,
                 last_commit,
@@ -127,18 +128,25 @@ pub fn list_repos(git: &dyn Git, folder: &Path) -> Result<RepoListing, ReposErro
     Ok(RepoListing { repos, broken })
 }
 
-fn read_repo(git: &dyn Git, path: &Path) -> Result<(Head, Option<SystemTime>), GitError> {
-    if !is_top_level(git, path)? {
+type RepoFacts = (PathBuf, Head, Option<SystemTime>);
+
+fn read_repo(git: &dyn Git, path: &Path) -> Result<RepoFacts, GitError> {
+    let Some(top) = own_top_level(git, path)? else {
         return Err(GitError::NotAWorkTree {
             path: path.to_path_buf(),
         });
-    }
-    Ok((git.head(path)?, git.last_commit_time(path)?))
+    };
+    Ok((top.clone(), git.head(&top)?, git.last_commit_time(&top)?))
 }
 
 /// Whether `path` is itself the top level of a working tree. Git's answer alone is not enough: from a folder that is
 /// not a repository (an empty `.git`, say) it walks up and answers for a parent one.
 pub(crate) fn is_top_level(git: &dyn Git, path: &Path) -> Result<bool, GitError> {
+    Ok(own_top_level(git, path)?.is_some())
+}
+
+/// The top level git gives for `path` when `path` is itself that top level, `None` when it belongs to another one.
+fn own_top_level(git: &dyn Git, path: &Path) -> Result<Option<PathBuf>, GitError> {
     let top = git.top_level(path)?;
     let real = |path: &Path| {
         fs::canonicalize(path).map_err(|error| GitError::Failed {
@@ -146,7 +154,7 @@ pub(crate) fn is_top_level(git: &dyn Git, path: &Path) -> Result<bool, GitError>
             stderr: error.to_string(),
         })
     };
-    Ok(real(&top)? == real(path)?)
+    Ok((real(&top)? == real(path)?).then_some(top))
 }
 
 /// Whether `name` contains `text`, whatever the case; an empty text matches every name.

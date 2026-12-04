@@ -121,6 +121,11 @@ impl GitCli {
         command
             // Failures are told apart by git's messages.
             .env("LC_ALL", "C")
+            // A partial clone fetches missing objects from its remote, through programs its config names
+            // (`core.sshCommand`, say): no lazy fetch (git 2.44 and later), and no transport at all for older git.
+            // The variable wins over any `protocol.<name>.allow` in the repository's config.
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "")
             // `core.fsmonitor` names a program: the config of an opened repository must not get it run.
             .args(["-c", "core.fsmonitor=false", "-C"])
             .arg(dir)
@@ -351,6 +356,19 @@ mod tests {
                 .any(|pair| pair[0] == "-c" && pair[1] == "core.fsmonitor=false"),
             "{args:?}"
         );
+    }
+
+    #[test]
+    fn command_turns_off_fetching_from_the_opened_repository_remotes() {
+        let command = built();
+        for (name, value) in [("GIT_NO_LAZY_FETCH", "1"), ("GIT_ALLOW_PROTOCOL", "")] {
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(key, set)| key == name && set == Some(OsStr::new(value))),
+                "{name} is not {value:?}"
+            );
+        }
     }
 
     #[test]

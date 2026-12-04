@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use common::*;
-use gvade_core::git::{GitCli, GitError, Head};
+use gvade_core::git::{Git, GitCli, GitError, Head};
 use gvade_core::repos::{RepoListing, ReposError, list_repos, name_matches};
 
 fn list(folder: &Path) -> RepoListing {
@@ -225,4 +225,46 @@ fn the_listing_can_be_made_on_another_thread() {
         .expect("the thread")
         .expect("a listing");
     assert_eq!(names(&listing), ["project"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn listing_never_runs_a_program_named_by_a_child_repository_config() {
+    let scratch = scratch();
+    let folder = scratch.path().join("repos");
+    let root = repo(&folder, "promisor");
+    let marker = promisor_that_runs_a_script(&root);
+    // HEAD names a commit that is not there, so reading it asks the promisor remote.
+    fs::write(
+        root.join(".git/refs/heads/main"),
+        format!("{}\n", "1".repeat(40)),
+    )
+    .expect("a dangling ref");
+    let listing = list(&folder);
+    assert!(!marker.exists(), "the repository's ssh command was run");
+    assert!(listing.repos.is_empty(), "{:?}", listing.repos);
+    assert_eq!(listing.broken[0].name, "promisor");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repository_reached_through_a_symlink_has_the_path_git_resolves() {
+    use std::os::unix::fs::symlink;
+    let scratch = scratch();
+    let real = scratch.path().join("real");
+    repo(&real, "project");
+    let linked_folder = scratch.path().join("linked");
+    symlink(&real, &linked_folder).expect("a linked folder");
+    let other = scratch.path().join("other");
+    let elsewhere = repo(scratch.path(), "elsewhere");
+    fs::create_dir(&other).expect("the folder");
+    symlink(&elsewhere, other.join("alias")).expect("a linked child");
+    for (folder, child) in [(&linked_folder, "project"), (&other, "alias")] {
+        let listing = list(folder);
+        let top = GitCli::default()
+            .top_level(&folder.join(child))
+            .expect("a top level");
+        assert_eq!(listing.repos[0].path, top, "{child}");
+        assert_ne!(listing.repos[0].path, folder.join(child), "{child}");
+    }
 }

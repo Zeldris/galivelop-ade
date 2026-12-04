@@ -232,3 +232,23 @@ fn a_binary_that_cannot_run_is_not_reported_as_missing() {
         .expect_err("cannot run");
     assert!(matches!(error, GitError::Spawn { .. }), "{error:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn files_never_fetch_a_missing_ignore_file_through_the_repository_config() {
+    let scratch = scratch();
+    let root = init(scratch.path(), "project");
+    write(&root, ".gitignore", "*.log\n");
+    commit(&root, "ignore logs");
+    // A sparse .gitignore is read from its blob, which is missing, so git would ask the promisor remote.
+    let blob = git(&root, &["rev-parse", "HEAD:.gitignore"]);
+    git(&root, &["update-index", "--skip-worktree", ".gitignore"]);
+    fs::remove_file(root.join(".gitignore")).expect("removed");
+    fs::remove_file(root.join(".git/objects").join(&blob[..2]).join(&blob[2..]))
+        .expect("blob removed");
+    // An untracked file makes git read the ignore rules.
+    write(&root, "run.log", "x");
+    let marker = promisor_that_runs_a_script(&root);
+    cli().files(&root).expect("a listing");
+    assert!(!marker.exists(), "the repository's ssh command was run");
+}

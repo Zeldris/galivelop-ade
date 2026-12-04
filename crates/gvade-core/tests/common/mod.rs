@@ -123,3 +123,29 @@ pub fn assert_same_path(left: &Path, right: &Path) {
         fs::canonicalize(right).expect("right exists")
     );
 }
+
+/// Makes `root` a partial clone whose missing objects git would fetch over ssh through a script that creates a marker
+/// file; returns the marker's path, which exists once the script has run.
+#[cfg(unix)]
+pub fn promisor_that_runs_a_script(root: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = root.parent().expect("a parent folder");
+    let marker = dir.join("ssh-command-ran");
+    let script = dir.join("ssh-command.sh");
+    fs::write(
+        &script,
+        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+    )
+    .expect("the script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    for (key, value) in [
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.url", "ssh://example.invalid/repo"),
+        ("remote.origin.promisor", "true"),
+        ("protocol.ssh.allow", "always"),
+        ("core.sshCommand", script.to_str().expect("a UTF-8 path")),
+    ] {
+        git(root, &["config", key, value]);
+    }
+    marker
+}
