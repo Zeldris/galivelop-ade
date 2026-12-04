@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "gvade-spike-tauri",
+  "version": "0.0.0",
+  "identifier": "dev.galivelop.gvade.spike",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      { "title": "GVADE spike — Tauri", "width": 1280, "height": 800, "resizable": true, "backgroundColor": "#0d171e" }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

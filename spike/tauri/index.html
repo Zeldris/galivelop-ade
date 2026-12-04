@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>GVADE spike — Tauri</title>
+<style>
+  :root { --fondo:#0d171e; --superficie:#111f29; --superficie-2:#16242e; --filete:#2b3d49; --tinta:#e6eef3; --tinta-2:#9fb2bf; --petrol:#0097ac; --celeste:#1aa6df; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--fondo); color: var(--tinta);
+    font: 14px "JetBrains Mono", "DejaVu Sans Mono", monospace; }
+  #app { display: grid; width: 100vw; height: 100vh; grid-template-rows: 24px 1fr 240px; }
+  #strip { display: flex; height: 24px; }
+  #strip div { flex: 1; line-height: 24px; padding-left: 8px; color: var(--tinta); }
+  #strip .p { background: var(--petrol); } #strip .c { background: var(--celeste); }
+  #main { display: grid; grid-template-columns: 240px 1fr 320px; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+  .title { height: 24px; flex: none; line-height: 24px; padding-left: 8px; color: var(--tinta-2); background: var(--superficie-2); }
+  #files-pane, #stream-pane { background: var(--superficie); }
+  #files-pane { border-right: 1px solid var(--filete); }
+  #text-pane { background: var(--fondo); }
+  #stream-pane { border-left: 1px solid var(--filete); }
+  #term-pane { border-top: 1px solid var(--filete); background: var(--superficie-2); }
+  #files { flex: 1; overflow-y: auto; overflow-x: hidden; }
+  .row { height: 22px; line-height: 22px; padding-left: 12px; border-left: 4px solid transparent; white-space: nowrap; cursor: default; }
+  .row.sel { border-left-color: var(--petrol); }
+  #text { flex: 1; overflow: auto; position: relative; }
+  #text-spacer { position: relative; }
+  #text-rows { position: absolute; left: 0; top: 0; }
+  .line { height: 18px; line-height: 18px; white-space: pre; }
+  .ln { display: inline-block; width: 6ch; text-align: right; color: var(--tinta-2); padding-right: 12px; }
+  #stream { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 8px; white-space: normal; overflow-wrap: anywhere; }
+  #term { flex: 1; min-height: 0; padding-left: 4px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="strip"><div class="p">petrol #0097ac</div><div class="c">celeste #1aa6df</div></div>
+  <div id="main">
+    <div class="pane" id="files-pane"><div class="title">Files</div><div id="files"></div></div>
+    <div class="pane" id="text-pane"><div class="title">Text view</div>
+      <div id="text"><div id="text-spacer"><div id="text-rows"></div></div></div></div>
+    <div class="pane" id="stream-pane"><div class="title">Stream</div><div id="stream"></div></div>
+  </div>
+  <div class="pane" id="term-pane"><div class="title">Terminal</div><div id="term"></div></div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
