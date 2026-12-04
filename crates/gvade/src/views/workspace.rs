@@ -3,7 +3,7 @@
 
 use freya::prelude::*;
 use gvade_core::tokens::{
-    BARRA_LATERAL_ANCHO, BARRA_LATERAL_CORTE_ANCHO, ESPACIO_56, OSCURO, Rgba,
+    BARRA_LATERAL_ANCHO, BARRA_LATERAL_CORTE_ANCHO, ESPACIO_8, ESPACIO_56, OSCURO, Rgba,
 };
 
 use super::file_view::FileView;
@@ -11,6 +11,8 @@ use super::header::Header;
 use super::sidebar::Sidebar;
 use super::tree_handle::TreeHandle;
 use super::tree_pane::TreePane;
+use super::widgets::action;
+use crate::model::Model;
 use crate::{strings, theme};
 
 #[derive(PartialEq)]
@@ -54,11 +56,51 @@ impl Component for Workspace {
             .child(tree)
             .child(view_and_handle);
 
-        rect()
-            .expanded()
-            .horizontal()
-            .child(sidebar)
-            .child(rect().expanded().child(header).child(panes))
+        rect().expanded().horizontal().child(sidebar).child(
+            rect()
+                .expanded()
+                .content(Content::Flex)
+                .child(header)
+                .child(Notice)
+                .child(
+                    rect()
+                        .width(Size::fill())
+                        .height(Size::flex(1.))
+                        .child(panes),
+                ),
+        )
+    }
+}
+
+/// The oldest notice, with the button that dismisses it and so shows the next; nothing when there is none.
+#[derive(PartialEq)]
+struct Notice;
+
+impl Component for Notice {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let notice = model.read().notices().first().cloned();
+        rect().width(Size::fill()).maybe_child(notice.map(|text| {
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .content(Content::Flex)
+                .cross_align(Alignment::Center)
+                .spacing(ESPACIO_8)
+                .padding(ESPACIO_8)
+                .background(theme::color(OSCURO.superficie_2))
+                .child(
+                    label()
+                        .text(text)
+                        .width(Size::flex(1.))
+                        .max_lines(4)
+                        .text_overflow(TextOverflow::Ellipsis)
+                        .color(theme::color(OSCURO.tinta)),
+                )
+                .child(action(strings::DISMISS, move || {
+                    model.write().dismiss_notice(0)
+                }))
+        }))
     }
 }
 
