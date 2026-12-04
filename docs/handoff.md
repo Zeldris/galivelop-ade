@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t4-workspaces`, from `version/0.1.0` (cut from `main` at `8203216` and pushed 2026-12-04), with `p0-release`'s last log commit merged in |
-| **Phase / task** | `0.1` (shell), T4 in progress (workspaces), record `docs/tasks/T4.md`, design Q-78 to Q-100. Core (done-when 1-7) and tokens/window (15) built and reviewed (`22c163f..abded5f`), minors in `docs/records/pending.md`. Interface (8-14) dealt as chunks E-J (table in the record): E (model, strings), F (layout shell) and G (welcome) done, reviewed and merged; H-J left. Windows run of the tests not seen (`windows.yml`: pull requests only). Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell), T4 in progress (workspaces), record `docs/tasks/T4.md`, design Q-78 to Q-100. Core (done-when 1-7) and tokens/window (15) built and reviewed (`22c163f..abded5f`), minors in `docs/records/pending.md`. Interface (8-14) dealt as chunks E-J (table in the record): E (model, strings), F (layout shell), G (welcome) and H (sidebar, header) done, reviewed and merged; I, J left. Windows run of the tests not seen (`windows.yml`: pull requests only). Compaction budget: 2 |
 | **Last stable point** | `t4-workspaces` at the commit that carries this line: check green locally (8/8). `version/0.1.0` at `8203216`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Chunk H of block 3 (sidebar and header, done-when 9 and 10, `gw-worker` in a worktree), review, merge; then I, J. The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | Chunk I of block 3 (tree pane and file view, done-when 11, `gw-worker` in a worktree; keep the file view's first 44 px free of controls), review, merge; then J. The person disconnects unused MCP connectors (Q-72) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
