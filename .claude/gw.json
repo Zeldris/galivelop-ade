@@ -646,7 +646,8 @@
       }
     ],
     "allowPatterns": [
-      "^/(?:home|Users)/(?:user|username|you|your-?name|me|x|name|example|runner|Shared|\\.\\.\\.)$"
+      "^/(?:home|Users)/(?:user|username|you|your-?name|me|x|name|example|runner|Shared|\\.\\.\\.)$",
+      "^/(?:home|Users)/alice$"
     ],
     "keyFormats": [],
     "secretNames": [],
