@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-const CASES: [&str; 16] = [
+const CASES: [&str; 17] = [
     "text",
     "read",
     "edit_allowed",
@@ -17,6 +17,7 @@ const CASES: [&str; 16] = [
     "interrupt",
     "write_over",
     "interrupt_permission",
+    "policy_cancelled",
     "max_turns",
     "notebook_edit",
     "grep",

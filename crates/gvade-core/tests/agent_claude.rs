@@ -67,6 +67,7 @@ fn main() {
             recorded_searches_and_fetches_have_their_kind_and_title,
             a_recorded_tool_outside_the_table_is_other_and_its_subagent_is_dropped,
             a_recorded_interrupt_answers_the_waiting_permission_cancelled,
+            a_recorded_permission_the_policy_cancels_ends_the_turn_cancelled,
             a_recorded_turn_over_its_limit_ends_as_max_turn_requests,
             every_other_tool_has_its_kind_and_title,
             a_multi_edit_has_a_diff_per_edit,
@@ -873,6 +874,24 @@ fn a_recorded_interrupt_answers_the_waiting_permission_cancelled() {
     let (stop_reason, spend) = session.turn_end();
     assert_eq!(stop_reason, StopReason::Cancelled);
     assert_eq!(spend.cost.map(|cost| cost.amount), Some(0.001_123_01));
+    session.finish();
+}
+
+fn a_recorded_permission_the_policy_cancels_ends_the_turn_cancelled() {
+    let script = recording("policy_cancelled");
+    let policy = |_: &RequestPermissionRequest, reply: PermissionReply| {
+        assert!(reply.cancel());
+    };
+    let mut session = Session::replay_with(&script, Arc::new(policy));
+    session
+        .agent
+        .prompt(&recorded_prompt(&script))
+        .expect("the prompt");
+    session.permission();
+    // The fake checks that the `cancelled` answer is sent, and no interrupt.
+    let (stop_reason, spend) = session.turn_end();
+    assert_eq!(stop_reason, StopReason::Cancelled);
+    assert_eq!(spend.cost.map(|cost| cost.amount), Some(0.004_730_7));
     session.finish();
 }
 

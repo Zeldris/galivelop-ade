@@ -223,6 +223,22 @@ class Missing(unittest.TestCase):
         self.assertEqual(script.missing(case, [sent]), [])
         self.assertEqual(script.missing(case, []), ["the turn ended before the interrupt"])
 
+    def test_the_cancelled_answer_without_an_interrupt(self):
+        case = script.CASES["policy_cancelled"]
+        called = out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write"}]}})
+        request = asks("Write")
+        sent = {"dir": "in", "line": script.cancelled_answer(request)}
+        ended = out({"type": "result", "subtype": "error_during_execution"})
+        asked = [called, out(request), ended]
+        self.assertEqual(script.missing(case, [*asked, sent]), [])
+        went_on = [called, out(request), sent, out({"type": "result", "subtype": "success"})]
+        self.assertEqual(script.missing(case, went_on), ["no error_during_execution result"])
+        self.assertEqual(script.missing(case, asked), ["no Write permission answered cancelled"])
+        denied = {"dir": "in", "line": script.answer_to(case, request, ".", [])}
+        self.assertEqual(script.missing(case, [*asked, denied]), ["no Write permission answered cancelled"])
+        interrupt = {"dir": "in", "line": script.interrupt_line()}
+        self.assertEqual(script.missing(case, [*asked, sent, interrupt]), ["a control request was sent"])
+
 
 if __name__ == "__main__":
     unittest.main()
