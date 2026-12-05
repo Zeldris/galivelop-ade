@@ -1318,7 +1318,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-147
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: The recordings show claude 2.1.337 offers no TodoWrite tool by default, so with the adapter's launch flags no plan update ever arrives: (a) the adapter keeps the default launch and maps TodoWrite only when present, or (b) it adds --tools (naming the full tool list) and CLAUDE_CODE_ENABLE_TASKS=false so plans work today?
 - Recommendation: a: keep done-when 7 as it is and turn TodoWrite into a plan only when claude offers it; in 2.1.337 it is not offered by default, and forcing it needs --tools, which replaces the session's whole tool list, plus CLAUDE_CODE_ENABLE_TASKS=false; mapping claude's newer task tools to a plan goes to 'Not here' for a later task
+- Answer: a
+- Answered: 2026-12-05

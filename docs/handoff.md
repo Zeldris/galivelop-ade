@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t6-acp-core`, cut from `version/0.1.0` (`7f1412e`) with T37's closing commit (`41e8855`) merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter), record `docs/tasks/T6.md`: A1 (done-when 1-4) reviewed and merged (two minor findings in pending); A2 (5-6) reviewed, its two medium fixes done (`Spend.cost` is the session's running total), merged at `079869a` (one observation in pending); B (14) reviewed and merged (two minor findings in pending); C pending. Q-147 (TodoWrite) open. Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter), record `docs/tasks/T6.md`: A1 (done-when 1-4) reviewed and merged (two minor findings in pending); A2 (5-6) reviewed, its two medium fixes done (`Spend.cost` is the session's running total), merged at `079869a` (one observation in pending); B (14) reviewed and merged (two minor findings in pending); C split into C1 (7-10) and C2 (11-13, 15, 16), pending. Q-147 answered: a. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `7f1412e` (PR #9); CI on `3c1b6e0` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Deal chunk C (done-when 7-13, 15, 16) once the person answers Q-147; brief it with `crates/gvade-core/tests/fixtures/claude/README.md`, pass `result.total_cost_usd` unchanged as a USD cost (repeat the last one if a turn brings none) and share `AcpAgent`'s folder checks through `agent.rs`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md` and `T37.md` |
+| **Next step** | Deal chunk C1 (done-when 7-10), review it, then C2 (11-13, 15, 16); brief them with `crates/gvade-core/tests/fixtures/claude/README.md`, pass `result.total_cost_usd` unchanged as a USD cost (repeat the last one if a turn brings none) and share `AcpAgent`'s folder checks through `agent.rs`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md` and `T37.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
