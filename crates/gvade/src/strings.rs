@@ -5,6 +5,7 @@ use std::path::Path;
 
 use gvade_core::content::ReadError;
 use gvade_core::git::{GitError, Head};
+use gvade_core::questions::AnswerError;
 use gvade_core::repos::{BrokenRepo, ReposError};
 use gvade_core::state::{SetAside, StateError};
 use gvade_core::time::{RelativeTime, TimeUnit};
@@ -311,6 +312,78 @@ pub fn open_questions(count: usize) -> String {
 /// "4 pending".
 pub fn pending(count: usize) -> String {
     format!("{count} pending")
+}
+
+/// The button that answers a question with `ok`.
+pub const ANSWER_OK: &str = "ok";
+/// The button that answers a question with what its field holds.
+pub const ANSWER: &str = "Answer";
+/// What the empty field of a question reads.
+pub const ANSWER_FIELD: &str = "Your answer";
+
+/// The name, for assistive technology, of the `ok` button of the question `id`.
+pub fn answer_ok(id: &str) -> String {
+    format!("{ANSWER_OK} {id}")
+}
+
+/// The name, for assistive technology, of the answer field of the question `id`.
+pub fn answer_field(id: &str) -> String {
+    format!("{ANSWER_FIELD} to {id}")
+}
+
+/// The name, for assistive technology, of the `Answer` button of the question `id`.
+pub fn answer_button(id: &str) -> String {
+    format!("{ANSWER} {id}")
+}
+
+/// The notice of a refused answer to the question `number` of the workspace `name`.
+pub fn not_answered(name: &str, number: u64, error: &AnswerError) -> String {
+    format!(
+        "Q-{number} of {name} was not answered: {}.",
+        answer_error(error)
+    )
+}
+
+/// Why an answer was refused, as plain text on one line.
+pub fn answer_error(error: &AnswerError) -> String {
+    let file = |path: &str, problem: Problem| {
+        let notice = Notice {
+            source: Source::Questions,
+            path: path.to_owned(),
+            problem,
+        };
+        workflow_notice(&notice, &one_line(path))
+    };
+    match error {
+        AnswerError::BadDate { date } => format!("{date:?} is not a date written YYYY-MM-DD"),
+        AnswerError::EmptyAnswer => "the answer is empty".to_string(),
+        AnswerError::Config(notice) => workflow_notice(notice, &one_line(&notice.path)),
+        AnswerError::OutsideRoot { path } => file(path, Problem::OutsideRoot),
+        AnswerError::Missing { path } => file(path, Problem::Missing),
+        AnswerError::Unreadable { path, why } => file(path, Problem::Unreadable(why.clone())),
+        AnswerError::NotUtf8 { path } => file(path, Problem::NotUtf8),
+        AnswerError::TooLarge { path } => file(path, Problem::TooLarge),
+        AnswerError::RepeatedId { id } => format!("{id} appears twice in the questions file"),
+        AnswerError::BadStatus { id, status } => format!(
+            "{id} has the status \"{}\", which is not open, answered or accepted-risk",
+            one_line(status)
+        ),
+        AnswerError::UnknownQuestion { id } => format!("{id} does not exist"),
+        AnswerError::NotOpen { id, status } => format!("{id} is already {status}"),
+        AnswerError::Locked { seconds } => {
+            format!("another writer held the questions lock for {seconds} s")
+        }
+        AnswerError::Write { path, why } => {
+            format!("{} could not be written: {why}", one_line(path))
+        }
+    }
+}
+
+/// A text that is shown on one line: every control character, the line breaks and tabs among them, is a space.
+pub(crate) fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// A workflow source that gave nothing, as plain text: "Log docs/handoff.md: does not exist". `path` is the configured

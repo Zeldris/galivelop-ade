@@ -15,6 +15,8 @@ pub struct Action {
     text: &'static str,
     on_press: EventHandler<()>,
     wide: bool,
+    name: Option<String>,
+    disabled: bool,
 }
 
 /// A button reading `text`.
@@ -23,6 +25,8 @@ pub fn action(text: &'static str, mut on_press: impl FnMut() + 'static) -> Actio
         text,
         on_press: EventHandler::new(move |()| on_press()),
         wide: false,
+        name: None,
+        disabled: false,
     }
 }
 
@@ -32,6 +36,18 @@ impl Action {
         self.wide = true;
         self
     }
+
+    /// Named `name` for assistive technology, when its text alone does not tell it from others.
+    pub fn named(mut self, name: String) -> Self {
+        self.name = Some(name);
+        self
+    }
+
+    /// While disabled it keeps its place and the focus, and a press does nothing.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
 }
 
 impl Component for Action {
@@ -39,16 +55,34 @@ impl Component for Action {
         let a11y_id = use_a11y();
         let focus = use_focus(a11y_id);
         let on_press = self.on_press.clone();
+        let disabled = self.disabled;
+        let name = self.name.clone().unwrap_or_else(|| self.text.to_string());
+        let ink = if disabled {
+            OSCURO.texto_3
+        } else {
+            OSCURO.tinta
+        };
         let (padding, lines) = if self.wide {
             (ESPACIO_4, 2)
         } else {
             (ESPACIO_16, 1)
         };
+        let text = label()
+            .text(self.text)
+            .max_lines(lines)
+            .text_align(TextAlign::Center)
+            .font_size(LETRA_100)
+            .color(theme::color(ink));
         let button = rect()
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_role(AccessibilityRole::Button)
-            .a11y_alt(self.text)
+            .a11y_alt(name)
+            .a11y_builder(move |node| {
+                if disabled {
+                    node.set_disabled();
+                }
+            })
             .min_width(Size::px(OBJETIVO_TACTIL))
             .height(Size::px(OBJETIVO_TACTIL))
             .padding((0., padding))
@@ -57,15 +91,18 @@ impl Component for Action {
                 OSCURO.superficie_2,
                 focus() == Focus::Keyboard,
             ))
-            .on_press(move |_| on_press.call(()))
-            .child(
-                label()
-                    .text(self.text)
-                    .max_lines(lines)
-                    .text_align(TextAlign::Center)
-                    .font_size(LETRA_100)
-                    .color(theme::color(OSCURO.tinta)),
-            );
+            .on_press(move |_| {
+                if !disabled {
+                    on_press.call(());
+                }
+            });
+        // The accessibility tree names a node after the text of its direct child: a button with a name of its own
+        // holds its text one level down.
+        let button = if self.name.is_some() {
+            button.child(rect().child(text))
+        } else {
+            button.child(text)
+        };
         if self.wide {
             button.width(Size::fill())
         } else {
@@ -79,6 +116,8 @@ pub struct Field {
     name: &'static str,
     value: State<String>,
     on_submit: EventHandler<String>,
+    label: Option<String>,
+    disabled: bool,
 }
 
 /// A one-line field over `value`, named `name`, that gives its text on Enter.
@@ -91,6 +130,22 @@ pub fn field(
         name,
         value,
         on_submit: EventHandler::new(on_submit),
+        label: None,
+        disabled: false,
+    }
+}
+
+impl Field {
+    /// Named `label` for assistive technology, when its placeholder does not tell it from others.
+    pub fn named(mut self, label: String) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    /// While disabled it keeps its text and the focus, and takes no input.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
     }
 }
 
@@ -108,6 +163,8 @@ impl Component for Field {
         let mut editable = use_editable(|| value.peek().clone(), EditableConfig::new);
         let on_submit = self.on_submit.clone();
         let name = self.name;
+        let spoken = self.label.clone().unwrap_or_else(|| name.to_string());
+        let disabled = self.disabled;
 
         // Scrolls as little as it takes to show the cursor.
         let mut follow = move || {
@@ -143,6 +200,10 @@ impl Component for Field {
             }
             match &key {
                 Key::Named(NamedKey::Tab) => return,
+                _ if disabled => {
+                    event.stop_propagation();
+                    return;
+                }
                 Key::Named(NamedKey::Enter) => {
                     on_submit.call(editable.editor().peek().committed_text());
                     return;
@@ -192,7 +253,13 @@ impl Component for Field {
         } else {
             None
         };
-        let ink = if empty { OSCURO.tinta_2 } else { OSCURO.tinta };
+        let ink = if disabled {
+            OSCURO.texto_3
+        } else if empty {
+            OSCURO.tinta_2
+        } else {
+            OSCURO.tinta
+        };
         let text = paragraph()
             .holder(holder.read().clone())
             .min_width(Size::percent(100.))
@@ -242,7 +309,12 @@ impl Component for Field {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_role(AccessibilityRole::TextInput)
-            .a11y_alt(name)
+            .a11y_alt(spoken)
+            .a11y_builder(move |node| {
+                if disabled {
+                    node.set_disabled();
+                }
+            })
             .width(Size::fill())
             .height(Size::px(OBJETIVO_TACTIL))
             .main_align(Alignment::Center)
@@ -254,6 +326,9 @@ impl Component for Field {
                 editable.process_event(EditableEvent::KeyUp { key: &event.key });
             })
             .on_ime_preedit(move |event: Event<ImePreeditEventData>| {
+                if disabled {
+                    return;
+                }
                 let mut editor = editable.editor_mut().write();
                 if event.text.is_empty() {
                     editor.clear_preedit();

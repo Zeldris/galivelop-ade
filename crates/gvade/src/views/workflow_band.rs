@@ -1,14 +1,17 @@
 //! The workflow band (T5, Q-119, Q-120): under the workspace header, where the work stands, read from the repo's own
 //! workflow files with each scan. Folded it is one line; open it shows every field, takes at most half the window
-//! height and scrolls on its own. Read-only.
+//! height and scrolls on its own. All it writes is the answer to an open question
+//! (T37), through the model.
+
+use std::path::PathBuf;
 
 use freya::prelude::*;
 use gvade_core::tokens::{
     ESPACIO_1, ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, OBJETIVO_TACTIL, OSCURO, Rgba,
 };
-use gvade_core::workflow::WorkflowCard;
+use gvade_core::workflow::{Question, WorkflowCard};
 
-use super::widgets::{action, scrollbar};
+use super::widgets::{action, field as text_field, scrollbar};
 use crate::model::{Model, Status};
 use crate::{strings, theme};
 
@@ -36,14 +39,6 @@ pub fn summary(card: &WorkflowCard) -> String {
     parts.join(" \u{b7} ")
 }
 
-/// A configured path that is shown on one line: every control character, the line breaks and tabs among them, is a
-/// space.
-fn one_line(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
-}
-
 #[derive(PartialEq)]
 pub struct WorkflowBand;
 
@@ -58,6 +53,16 @@ impl Component for WorkflowBand {
             return rect();
         };
         let band_open = open.band_open;
+        let content = Details {
+            root: open.root.clone(),
+            busy: card
+                .open_questions
+                .iter()
+                .filter_map(number)
+                .filter(|number| open.is_answering(*number))
+                .collect(),
+            card: card.clone(),
+        };
         let window = Platform::get().current_window();
         let height = window.root_size.read().height;
 
@@ -99,7 +104,7 @@ impl Component for WorkflowBand {
                     .scrollbar(scrollbar)
                     .height(Size::Inner)
                     .max_height(Size::px(room))
-                    .child(Details(card.clone())),
+                    .child(content),
             )
         });
         rect()
@@ -117,11 +122,17 @@ impl Component for WorkflowBand {
 
 /// Every field of the card.
 #[derive(PartialEq)]
-struct Details(WorkflowCard);
+struct Details {
+    /// The workspace the card is of.
+    root: PathBuf,
+    /// The numbers of the questions being answered.
+    busy: Vec<u64>,
+    card: WorkflowCard,
+}
 
 impl Component for Details {
     fn render(&self) -> impl IntoElement {
-        let card = &self.0;
+        let card = &self.card;
         let known = [
             (strings::TASK, &card.task),
             (strings::NEXT_STEP, &card.next_step),
@@ -152,22 +163,99 @@ impl Component for Details {
         if !card.open_questions.is_empty() {
             body = body.child(title(strings::OPEN_QUESTIONS));
         }
-        for question in &card.open_questions {
-            let mut text = format!("{}: {}", question.id, question.question);
-            if let Some(recommendation) = &question.recommendation {
-                text.push_str(" \u{2192} ");
-                text.push_str(recommendation);
+        if !card.open_questions.is_empty() {
+            // Keyed, so that what is typed in a field stays with its question and its workspace.
+            let mut questions = rect()
+                .key("questions")
+                .width(Size::fill())
+                .spacing(ESPACIO_8);
+            for (index, question) in card.open_questions.iter().enumerate() {
+                let before = &card.open_questions[..index];
+                let repeat = before.iter().filter(|one| one.id == question.id).count();
+                let controls = number(question).map(|number| Answers {
+                    root: self.root.clone(),
+                    id: question.id.clone(),
+                    number,
+                    busy: self.busy.contains(&number),
+                });
+                questions = questions.child(
+                    rect()
+                        .key((&self.root, &question.id, repeat))
+                        .width(Size::fill())
+                        .spacing(ESPACIO_4)
+                        .child(wrapped(asked(question), LETRA_85, OSCURO.tinta))
+                        .maybe_child(controls),
+                );
             }
-            body = body.child(wrapped(text, LETRA_85, OSCURO.tinta));
+            body = body.child(questions);
         }
         if !card.notices.is_empty() {
             body = body.child(title(strings::NOTICES));
         }
         for notice in &card.notices {
-            let text = strings::workflow_notice(notice, &one_line(&notice.path));
+            let text = strings::workflow_notice(notice, &strings::one_line(&notice.path));
             body = body.child(text_line(text, LETRA_85, OSCURO.tinta_2).width(Size::fill()));
         }
         body
+    }
+}
+
+/// The question and what is recommended for it.
+fn asked(question: &Question) -> String {
+    let mut text = format!("{}: {}", question.id, question.question);
+    if let Some(recommendation) = &question.recommendation {
+        text.push_str(" \u{2192} ");
+        text.push_str(recommendation);
+    }
+    text
+}
+
+/// The number in an id such as `Q-12`.
+fn number(question: &Question) -> Option<u64> {
+    question.id.strip_prefix("Q-")?.parse().ok()
+}
+
+/// The controls that answer one question, each answer written on its own.
+#[derive(PartialEq)]
+struct Answers {
+    root: PathBuf,
+    id: String,
+    number: u64,
+    busy: bool,
+}
+
+impl Component for Answers {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let typed = use_state(String::new);
+        let number = self.number;
+        let [ok_root, enter_root, button_root] = [(); 3].map(|()| self.root.clone());
+        let ok = action(strings::ANSWER_OK, move || {
+            // The answer is the button's own word.
+            model.write().answer(&ok_root, number, strings::ANSWER_OK)
+        })
+        .named(strings::answer_ok(&self.id))
+        .disabled(self.busy);
+        let free = text_field(strings::ANSWER_FIELD, typed, move |text| {
+            model.write().answer(&enter_root, number, &text)
+        })
+        .named(strings::answer_field(&self.id))
+        .disabled(self.busy);
+        let send = action(strings::ANSWER, move || {
+            let text = typed.peek().clone();
+            model.write().answer(&button_root, number, &text)
+        })
+        .named(strings::answer_button(&self.id))
+        .disabled(self.busy);
+        rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::Flex)
+            .cross_align(Alignment::Center)
+            .spacing(ESPACIO_8)
+            .child(ok)
+            .child(rect().width(Size::flex(1.)).child(free))
+            .child(send)
     }
 }
 
