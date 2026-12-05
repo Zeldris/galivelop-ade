@@ -660,3 +660,188 @@ fn ctrl_i_does_nothing_where_there_is_no_band() {
     window.ctrl_tab(false);
     assert!(window.has(strings::BAND_OPEN), "still folded");
 }
+
+// Answering a question from the band (T37).
+
+const QUESTIONS: &str =
+    "## Q-1\n\n- Status: open\n- Question: Which?\n\n## Q-2\n\n- Status: open\n- Question: Why?\n";
+
+fn ask(root: &Path) {
+    write(root, ".claude/gw.json", "{}\n");
+    write(root, "docs/questions.md", QUESTIONS);
+}
+
+fn questions_of(root: &Path) -> String {
+    let text = std::fs::read_to_string(root.join("docs/questions.md")).expect("the file");
+    text.replace("\r\n", "\n")
+}
+
+/// The window on a workspace with two open questions and the band open.
+fn with_questions(place: &Place) -> (Window, PathBuf) {
+    let root = place.open(&["alpha"]).remove(0);
+    ask(&root);
+    let mut window = start(place, &Dialog::default(), WIDE);
+    window.click(strings::BAND_OPEN);
+    (window, root)
+}
+
+impl Window {
+    fn is_disabled(&self, name: &str) -> bool {
+        self.runner
+            .find(|_, element| {
+                let node = &element.accessibility().builder;
+                (node.label() == Some(name)).then(|| node.is_disabled())
+            })
+            .unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    fn type_text(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.press(Key::Character(letter.to_string()), Modifiers::default());
+        }
+    }
+
+    fn gone(&mut self, name: &str) {
+        self.wait(name, |window| !window.has(name));
+    }
+}
+
+fn controls(id: &str) -> [String; 3] {
+    [
+        strings::answer_ok(id),
+        strings::answer_field(id),
+        strings::answer_button(id),
+    ]
+}
+
+#[test]
+fn the_ok_button_answers_its_question_alone() {
+    let place = place();
+    let (mut window, root) = with_questions(&place);
+    window.click(&strings::answer_ok("Q-2"));
+    window.gone(&strings::answer_ok("Q-2"));
+    assert!(window.has(&strings::answer_ok("Q-1")));
+    assert!(window.has(strings::BAND_FOLD), "the band stays open");
+    let text = questions_of(&root);
+    assert!(text.contains("- Question: Why?\n- Answer: ok\n"), "{text}");
+    assert!(text.contains("## Q-1\n\n- Status: open\n"), "{text}");
+}
+
+#[test]
+fn enter_and_the_answer_button_write_what_the_field_holds() {
+    let place = place();
+    let (mut window, root) = with_questions(&place);
+    window.click(&strings::answer_field("Q-1"));
+    window.type_text("blue");
+    window.key(NamedKey::Enter);
+    window.gone(&strings::answer_field("Q-1"));
+    window.click(&strings::answer_field("Q-2"));
+    window.type_text("red");
+    window.click(&strings::answer_button("Q-2"));
+    window.gone(&strings::answer_field("Q-2"));
+    let text = questions_of(&root);
+    assert!(text.contains("- Answer: blue\n"), "{text}");
+    assert!(text.contains("- Answer: red\n"), "{text}");
+}
+
+#[test]
+fn while_an_answer_is_written_its_controls_are_disabled_and_the_window_goes_on() {
+    let place = place();
+    let (mut window, root) = with_questions(&place);
+    // The lock of `questions.py`, held as the script holds it while it writes.
+    std::fs::create_dir_all(root.join(".git/gw")).expect("the folder");
+    let lock = std::fs::File::create(root.join(".git/gw/questions.lock")).expect("the lock");
+    lock.lock().expect("locked");
+
+    window.click(&strings::answer_ok("Q-1"));
+    for name in controls("Q-1") {
+        assert!(window.is_disabled(&name), "{name}");
+    }
+    for name in controls("Q-2") {
+        assert!(!window.is_disabled(&name), "{name}");
+    }
+    window.click(&strings::answer_field("Q-1"));
+    window.type_text("late");
+    assert!(!window.shows_in_a_field("late"), "takes no input");
+    window.command("i");
+    assert!(window.has(strings::BAND_OPEN), "the window goes on");
+    assert_eq!(questions_of(&root), QUESTIONS);
+
+    drop(lock);
+    window.command("i");
+    window.gone(&strings::answer_ok("Q-1"));
+    assert!(questions_of(&root).contains("- Answer: ok\n"));
+}
+
+#[test]
+fn a_refused_answer_shows_its_notice_and_the_card_is_read_again() {
+    let place = place();
+    let (mut window, root) = with_questions(&place);
+    let changed = QUESTIONS.replacen("Status: open", "Status: answered", 1);
+    write(&root, "docs/questions.md", &changed);
+    window.click(&strings::answer_ok("Q-1"));
+    window.gone(&strings::answer_ok("Q-1"));
+    assert!(window.shows("Q-1 of alpha was not answered: Q-1 is already answered."));
+    assert_eq!(questions_of(&root), changed);
+}
+
+#[test]
+fn tab_reaches_the_controls_of_each_question_in_order() {
+    let place = place();
+    let (mut window, _root) = with_questions(&place);
+    window.click(&strings::answer_field("Q-1"));
+    assert_eq!(window.focused(), strings::answer_field("Q-1"));
+    window.press(Key::Named(NamedKey::Tab), Modifiers::SHIFT);
+    assert_eq!(window.focused(), strings::answer_ok("Q-1"));
+    let order: Vec<String> = controls("Q-1").into_iter().chain(controls("Q-2")).collect();
+    for name in &order[1..] {
+        window.key(NamedKey::Tab);
+        assert_eq!(&window.focused(), name);
+    }
+}
+
+#[test]
+fn enter_on_a_focused_button_answers() {
+    let place = place();
+    let (mut window, root) = with_questions(&place);
+    window.click(&strings::answer_field("Q-1"));
+    window.press(Key::Named(NamedKey::Tab), Modifiers::SHIFT);
+    window.key(NamedKey::Enter);
+    window.gone(&strings::answer_ok("Q-1"));
+    assert!(questions_of(&root).contains("- Answer: ok\n"));
+}
+
+#[test]
+fn in_an_answer_field_alt_gr_is_no_shortcut_and_ctrl_i_folds_the_band() {
+    let place = place();
+    let (mut window, _root) = with_questions(&place);
+    window.click(&strings::answer_field("Q-1"));
+    window.press(
+        Key::Character("i".into()),
+        Modifiers::CONTROL | Modifiers::ALT,
+    );
+    assert!(window.has(strings::BAND_FOLD), "AltGr folds nothing");
+    window.command("i");
+    assert!(window.has(strings::BAND_OPEN) && !window.has(strings::BAND_FOLD));
+}
+
+#[test]
+fn what_is_typed_stays_with_its_question_and_its_workspace() {
+    let place = place();
+    let roots = place.open(&["alpha", "beta"]);
+    roots.iter().for_each(|root| ask(root));
+    let mut window = start(&place, &Dialog::default(), WIDE);
+    window.click(strings::BAND_OPEN);
+    window.click(&strings::answer_field("Q-2"));
+    window.type_text("kept");
+    window.click(&strings::answer_ok("Q-1"));
+    window.gone(&strings::answer_ok("Q-1"));
+    assert!(window.shows_in_a_field("kept"));
+    window.ctrl_tab(false);
+    window.wait("alpha's band", |window| window.has(strings::BAND_OPEN));
+    window.click(strings::BAND_OPEN);
+    window.wait("alpha's question", |window| {
+        window.has(&strings::answer_field("Q-2"))
+    });
+    assert!(!window.shows_in_a_field("kept"));
+}

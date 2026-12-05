@@ -40,3 +40,5 @@ the workflow once; from then on it belongs to the project.
   `merge-branch.sh` and the reviewer's nested agent are proposed to the workflow (Q-108, Q-109, Q-111).
 - 2026-12-05, T5 session (design to chunk B fix): main 77 calls, 6.18M input, average context 80k, ceiling 116k,
   one compaction; subagents 98 calls, 4.28M input. Retro `docs/records/retro-2026-12-05-t5.md` (Q-125 to Q-130).
+- 2026-12-05, T37 session (whole): main 96 calls, 7.45M input, average context 77.6k, ceiling 116k, one compaction;
+  subagents 136 calls, 7.74M input. Retro `docs/records/retro-2026-12-05-t37.md` (Q-136 to Q-139).

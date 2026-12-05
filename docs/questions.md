@@ -1171,3 +1171,84 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Yes, to the workflow
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-131
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Cómo escribe el ADE la respuesta: en Rust nativo o ejecutando questions.py answer?
+- Recommendation: Rust nativo en gvade-core: relee el archivo, cambia solo Status, Answer y Answered de esa entrada (las líneas desconocidas sobreviven), escribe atómico (temporal + rename) bajo el mismo flock que questions.py (<git dir>/gw/questions.lock, con File::try_lock de std y la espera handoff.lockWait). Un test de oro compara la salida con la de questions.py answer sobre la misma entrada. Sin Python, como en T5 (Q-113)
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-132
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Cómo se responde en la interfaz: por pregunta o con un campo de lote como la CLI?
+- Recommendation: Por pregunta, en la banda abierta: un botón 'ok' (acepta la recomendación, escribe 'ok' como haces tú) y un campo de texto con 'Responder' para una respuesta libre. Cada respuesta se escribe al pulsar, sola; no hay campo de lote '5. a, 6. ok'
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-133
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Qué pasa si el archivo cambió desde que se leyó la tarjeta?
+- Recommendation: Al escribir se relee el archivo bajo el lock; si la pregunta ya no está abierta (la respondió un agente) o el archivo no se puede leer o escribir, no se toca nada, se muestra un aviso con el motivo y la tarjeta se vuelve a leer. Tras escribir, la tarjeta se relee en el momento
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-134
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿El ADE hace commit de la respuesta?
+- Recommendation: No hace commit: deja el archivo modificado, como questions.py; el siguiente commit del agente lo lleva. Los commits llegan con T11
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-135
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: ¿Qué fecha se escribe en Answered?
+- Recommendation: La fecha local del sistema, como date.today() de Python, con una dependencia pequeña para la zona horaria (jiff) solo en gvade-core; si pesa demasiado en la RAM o el binario (límite de T16), la fecha UTC con una nota en el registro
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-136
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro T37 P1: un commit hecho mientras corría el push subió sin pasar el pre-push y push.sh dio error. ¿Lo evitamos?
+- Recommendation: Sí: una línea en .claude/gw/gw-orchestrate-dealer.md (no hacer commits mientras corre un push) y llevar al workflow que push.sh empuje el sha que comprobó
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-137
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro T37 P2: el aviso de revisión pendiente salió varias veces aunque el bloque A estaba revisado, porque su commit no llevaba Findings. ¿Fijamos la regla?
+- Recommendation: Sí: una línea en .claude/gw/gw-orchestrate-dealer.md: el commit del log previo a fusionar un bloque revisado lleva Findings: <n>
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-138
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro T37 P3: medir binario y RAM en reposo se volvió a escribir desde cero (subagente de 38 llamadas, 2,5M de entrada). ¿Guardamos la medida como herramienta?
+- Recommendation: Sí, dentro de T16: guardar en tools/ la medida de tamaño del binario y RAM en reposo, con puntero en docs/build.md
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-139
+- Refs: T37
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro T37 P4: ¿barrido de los menores nuevos dentro de T38?
+- Recommendation: Sí: sumar a T38 los menores de T37 (cifras no ASCII en questions.rs, la constante ok del botón, el foco tras responder con teclado)
+- Answer: ok
+- Answered: 2026-12-05

@@ -141,6 +141,13 @@ impl GitCli {
         command
     }
 
+    /// Where the working tree at `root` keeps `name` inside its git directory (`rev-parse --git-path`).
+    pub(crate) fn git_path(&self, root: &Path, name: &str) -> Result<PathBuf, GitError> {
+        let output = self.read(root, &["rev-parse", "--git-path", name])?;
+        // Git answers relative to the folder it was asked in, or with an absolute path.
+        Ok(root.join(path_from(line(&output))))
+    }
+
     fn run(&self, dir: &Path, args: &[&str]) -> Result<Output, GitError> {
         self.command(dir, args).output().map_err(|source| {
             let program = self.program.clone();

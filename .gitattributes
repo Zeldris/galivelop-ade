@@ -1,2 +1,4 @@
 # galivelop-workflow: the token ledger only grows, branches merge by keeping both
 docs/metrics/ledger.jsonl merge=union
+# The golden fixtures of the answer write are compared byte for byte
+crates/gvade-core/tests/fixtures/** -text

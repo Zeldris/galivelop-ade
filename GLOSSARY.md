@@ -71,7 +71,7 @@ _Avoid_: permission prompt, confirmation
 
 **Workflow card**:
 The ADE's summary of a repo that uses Galivelop-workflow: branch, task, next step, check, open questions and the
-number of pending items, shown in a band under the workspace header.
+number of pending items, shown in a band under the workspace header, where each open question can be answered.
 _Avoid_: dashboard, status panel
 
 **Repo manifest**:

@@ -12,6 +12,7 @@ use std::time::SystemTime;
 
 use gvade_core::content::{self, Content};
 use gvade_core::git::{Git, Head};
+use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
 use gvade_core::tree::{self, Kind, Move, Tree, TreeState};
@@ -72,6 +73,10 @@ pub struct OpenWorkspace {
     pub card: Option<WorkflowCard>,
     /// Whether the workflow band is open; it starts folded and is not saved.
     pub band_open: bool,
+    /// The questions being answered, by number: their controls take nothing more.
+    answering: BTreeMap<u64, Answering>,
+    /// The number of the last reading of the card asked for, by a scan or after an answer; an older one is dropped.
+    card_ticket: u64,
     /// A scan has been asked for and not yet answered.
     pub loading: bool,
     /// The number of the last scan asked for.
@@ -81,6 +86,22 @@ pub struct OpenWorkspace {
 }
 
 impl OpenWorkspace {
+    /// Whether an answer to the question `number` is being written, or the card after it is still to be read.
+    pub fn is_answering(&self, number: u64) -> bool {
+        self.answering.contains_key(&number)
+    }
+
+    /// Takes a card read after every write that has ended: their questions can be answered again.
+    fn take_card(&mut self, card: Option<WorkflowCard>) {
+        self.card = card;
+        self.read_done();
+    }
+
+    fn read_done(&mut self) {
+        self.answering
+            .retain(|_, state| *state != Answering::Rereading);
+    }
+
     /// Shows `file`; reading again what is already shown changes nothing.
     fn show(&mut self, file: OpenFile) {
         if self.file.as_ref() != Some(&file) {
@@ -88,6 +109,15 @@ impl OpenWorkspace {
             self.file_revision += 1;
         }
     }
+}
+
+/// How far an answer has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answering {
+    /// The job of this number is writing it.
+    Writing(u64),
+    /// It was written or refused; the card is being read again.
+    Rereading,
 }
 
 /// How the reading of a repos folder went.
@@ -116,6 +146,19 @@ enum Work {
         ticket: u64,
         file: Option<PathBuf>,
     },
+    /// Writes the answer to a question; it may wait for the workflow's lock.
+    Write {
+        root: PathBuf,
+        ticket: u64,
+        number: u64,
+        text: String,
+    },
+    /// Reads the workflow card alone, after an answer.
+    Card {
+        root: PathBuf,
+        ticket: u64,
+        branch: Option<String>,
+    },
     Repos {
         folder: PathBuf,
         round: u64,
@@ -135,6 +178,17 @@ enum Answer {
         root: PathBuf,
         ticket: u64,
         found: Result<Box<Scanned>, Unopened>,
+    },
+    Written {
+        root: PathBuf,
+        ticket: u64,
+        number: u64,
+        written: Result<(), AnswerError>,
+    },
+    Card {
+        root: PathBuf,
+        ticket: u64,
+        card: Box<WorkflowCard>,
     },
     Repos {
         folder: PathBuf,
@@ -164,6 +218,26 @@ impl Job {
                 root,
                 ticket,
             },
+            Work::Write {
+                root,
+                ticket,
+                number,
+                text,
+            } => Answer::Written {
+                written: questions::answer_question(&root, number, &text, Date::today()),
+                root,
+                ticket,
+                number,
+            },
+            Work::Card {
+                root,
+                ticket,
+                branch,
+            } => Answer::Card {
+                card: Box::new(read_card(&root, branch.as_deref())),
+                root,
+                ticket,
+            },
             Work::Repos { folder, round } => Answer::Repos {
                 listing: list_repos(git, &folder),
                 folder,
@@ -188,19 +262,22 @@ fn scan(git: &dyn Git, root: &Path, file: Option<PathBuf>) -> Result<Box<Scanned
         .map(|files| Tree::new(tree::entries(root, &files)))
         .map_err(|error| strings::git_error(&error));
     let file = file.map(|path| read(root, path));
-    let card = workspace.uses_workflow.then(|| {
-        let branch = match &workspace.head {
-            Head::Branch(name) => Some(name.as_str()),
-            Head::Detached(_) => None,
-        };
-        read_card(root, branch)
-    });
+    let card = workspace
+        .uses_workflow
+        .then(|| read_card(root, branch_of(&workspace)));
     Ok(Box::new(Scanned {
         workspace,
         tree,
         file,
         card,
     }))
+}
+
+fn branch_of(workspace: &Workspace) -> Option<&str> {
+    match &workspace.head {
+        Head::Branch(name) => Some(name),
+        Head::Detached(_) => None,
+    }
 }
 
 fn read(root: &Path, path: PathBuf) -> OpenFile {
@@ -348,6 +425,19 @@ impl Model {
                 ticket,
                 found,
             } => self.scanned(&root, ticket, found),
+            Answer::Written {
+                root,
+                ticket,
+                number,
+                written,
+            } => self.answered(&root, ticket, number, written),
+            Answer::Card { root, ticket, card } => {
+                if let Some(session) = self.sessions.get_mut(&root)
+                    && session.card_ticket == ticket
+                {
+                    session.take_card(Some(*card));
+                }
+            }
             Answer::Repos {
                 folder,
                 round,
@@ -473,6 +563,26 @@ impl Model {
         }
     }
 
+    /// Answers the open question `number` of the workspace at `root` with `text` (T37). While that question is being
+    /// answered, or when the workspace is not open, it does nothing.
+    pub fn answer(&mut self, root: &Path, number: u64, text: &str) {
+        let Some(session) = self.sessions.get_mut(root) else {
+            return;
+        };
+        if session.is_answering(number) {
+            return;
+        }
+        self.tickets += 1;
+        let ticket = self.tickets;
+        session.answering.insert(number, Answering::Writing(ticket));
+        self.queue(Work::Write {
+            root: root.to_path_buf(),
+            ticket,
+            number,
+            text: text.to_owned(),
+        });
+    }
+
     /// Selects a visible row of the active tree without opening anything, for the keyboard to move from it.
     pub fn select_row(&mut self, path: &Path) {
         if let Some(session) = self.ready() {
@@ -545,6 +655,8 @@ impl Model {
             file_revision: 0,
             card: None,
             band_open: false,
+            answering: BTreeMap::new(),
+            card_ticket: 0,
             loading: false,
             ticket: 0,
             again: false,
@@ -565,6 +677,7 @@ impl Model {
         };
         self.tickets += 1;
         session.ticket = self.tickets;
+        session.card_ticket = self.tickets;
         session.loading = true;
         session.again = false;
         let file = session.file.as_ref().map(|file| file.path.clone());
@@ -582,6 +695,46 @@ impl Model {
         });
     }
 
+    /// An answer was written or refused: a refusal is told, also when its workspace is closed, and the card is read
+    /// again.
+    fn answered(
+        &mut self,
+        root: &Path,
+        ticket: u64,
+        number: u64,
+        written: Result<(), AnswerError>,
+    ) {
+        if let Err(error) = written {
+            let name = root.file_name().unwrap_or(root.as_os_str());
+            let notice = strings::not_answered(&name.to_string_lossy(), number, &error);
+            self.notices.push(notice);
+        }
+        let Some(session) = self.sessions.get_mut(root) else {
+            return;
+        };
+        // A workspace closed and opened again has none of the answers of before.
+        if session.answering.get(&number) == Some(&Answering::Writing(ticket)) {
+            session.answering.insert(number, Answering::Rereading);
+        }
+        if session.card.is_none() {
+            // The scan on its way may have read the files before the write.
+            session.again |= session.loading;
+            session.read_done();
+            return;
+        }
+        let branch = match &session.status {
+            Status::Ready(workspace) => branch_of(workspace).map(str::to_owned),
+            _ => None,
+        };
+        self.tickets += 1;
+        session.card_ticket = self.tickets;
+        self.queue(Work::Card {
+            root: root.to_path_buf(),
+            ticket: self.tickets,
+            branch,
+        });
+    }
+
     fn scanned(&mut self, root: &Path, ticket: u64, found: Result<Box<Scanned>, Unopened>) {
         let Some(session) = self.sessions.get_mut(root) else {
             return;
@@ -591,9 +744,17 @@ impl Model {
         }
         session.loading = false;
         let again = std::mem::take(&mut session.again);
+        // A card asked for after this scan is newer than anything it read.
+        let newest = ticket >= session.card_ticket;
+        // Without a card to wait for, no question is left waiting for this reading.
+        if newest && found.is_err() {
+            session.read_done();
+        }
         match found {
             Ok(scanned) => {
-                session.card = scanned.card;
+                if newest {
+                    session.take_card(scanned.card);
+                }
                 session.status = Status::Ready(scanned.workspace);
                 match scanned.tree {
                     Ok(tree) => {

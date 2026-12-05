@@ -9,6 +9,9 @@ pub mod contrast;
 /// Git through the `git` binary.
 pub mod git;
 
+/// Answering a question of a repo's workflow questions file.
+pub mod questions;
+
 /// Listing the repositories of a repos folder.
 pub mod repos;
 

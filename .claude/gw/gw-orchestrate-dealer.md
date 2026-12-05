@@ -7,3 +7,10 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
 - **`gw-reviewer`:** each brief says "review the diff yourself, with the criteria of `REVIEW.md`; do not call
   `/code-review`". The skill otherwise forks a background review that nobody reads (266k in T5, 93k in T4). Drop this
   line once the workflow ships Q-111 (T5 retro, Q-125).
+
+## Git while dealing
+
+- **No commit while a push runs:** wait for its notice. A commit made during the pre-push check went up unchecked
+  and `push.sh` reported failure (T37 retro, Q-136).
+- **The log commit before merging a reviewed chunk carries `Findings: <n>`**, or the "review overdue" warning repeats
+  on a reviewed block (T37 retro, Q-137).
