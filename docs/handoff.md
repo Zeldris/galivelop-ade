@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t5-workflow-card`, merged into `version/0.1.0` by pull request #8 (`a9621b2`); the next task cuts its branch from `version/0.1.0` with this closing log commit merged in |
-| **Phase / task** | `0.1` (shell). T5 (workflow card) done: merged into `version/0.1.0` (person's confirmation, 2026-12-05); retro `docs/records/retro-2026-12-05-t5.md` applied, T38 sweep in 0.2. T37 (answering questions from the ADE) in `0.1`. Compaction budget: 2 |
+| **Branch** | `t37-answer-questions`, cut from `version/0.1.0` (`a9621b2`) with T5's closing log commit merged in; goes back to `version/0.1.0` by pull request |
+| **Phase / task** | `0.1` (shell). T37 (answering a workflow question from the ADE): design, decisions Q-131…Q-135 open in `docs/questions.md`, no record yet. T5 done (PR #8). Compaction budget: 1 |
 | **Last stable point** | `version/0.1.0` at `a9621b2` (PR #8); CI on `946a94f` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Next `0.1` row of `docs/roadmap.md` (start with `gw-selector`; cut the branch from `version/0.1.0`). The Windows job runs only on pull requests: a test whose text depends on the system shows red there first. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md` and `docs/tasks/T5.md` |
+| **Next step** | Get the person's answers to Q-131…Q-135 (`questions.py answer`), then write `docs/tasks/T37.md` with its chunks (core write + lock + golden test against `questions.py answer`, then the band's answer controls) and deal them. The Windows job runs only on pull requests. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md` and `docs/tasks/T5.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
