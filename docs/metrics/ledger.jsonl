@@ -658,3 +658,4 @@
 {"agent":"main","branch":"t6-acp-core","cacheRead":274280,"cacheWrite":3199,"date":"2026-12-05","input":8,"model":"claude-sonnet-5-5","output":2003,"recorded":"2026-12-05T19:04:29Z","refs":["T6"],"session":"65919e2e"}
 {"agent":"main","branch":"t6-acp-core","cacheRead":93685,"cacheWrite":960,"date":"2026-12-05","input":2,"model":"claude-sonnet-5-5","output":208,"recorded":"2026-12-05T19:04:35Z","refs":["T6"],"session":"65919e2e"}
 {"agent":"main","branch":"t6-acp-core","cacheRead":285151,"cacheWrite":1036,"date":"2026-12-05","input":8,"model":"claude-sonnet-5-5","output":334,"recorded":"2026-12-05T19:08:49Z","refs":["T6"],"session":"65919e2e"}
+{"agent":"main","branch":"t6-acp-core","cacheRead":1262071,"cacheWrite":17960,"date":"2026-12-05","input":26,"model":"claude-sonnet-5-5","output":8882,"recorded":"2026-12-05T19:12:30Z","refs":["T6"],"session":"65919e2e"}
