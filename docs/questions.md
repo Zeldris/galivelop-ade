@@ -1621,3 +1621,87 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: closing the app or the workspace ends its running sessions with close(); if a turn is in progress it asks first; worktrees and branches stay
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-181
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Worktree location, reopening Q-175 with the research: a: <repo>/.claude/worktrees/<name> plus a .git/info/exclude entry where it is not ignored; b: keep the sibling folder <parent>/<repo>.sessions/<name>
+- Recommendation: a: <repo>/.claude/worktrees/<name>: the workflow's merge-branch.sh and doctor.py clean and check only there, Claude Code and its desktop app use it, workflow repos already ignore it; in a repo that does not, the ADE adds it to .git/info/exclude (local, never committed). Replaces Q-175 a
+
+## Q-182
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Session name in a workflow repo: a: <task id>-<topic> (branch agent/<id>-<topic>, D16 Refs), prefilled with the log's task id and a dash; b: the task id alone
+- Recommendation: a: in a workflow repo the name is <task id>-<topic> (D16 reads the task id from agent/<id>-<topic> for Refs), the dialog prefilled with '<log task id>-'; elsewhere s<n>; branch agent/<name>
+
+## Q-183
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Lock a live session's worktree (workflow D136, Claude Code does it): a: git worktree lock with gvade, pid and session id, unlocked at end, stale locks offered to unlock in the cleanup view; b: no lock
+- Recommendation: a: git worktree lock --reason 'gvade <pid> <session id>' while the session runs, unlocked when it ends; the cleanup view refuses a lock held by a live gvade process and offers to unlock a stale one (dead pid)
+
+## Q-184
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Creating a session while the workspace has uncommitted changes: a: cut from HEAD and say the session will not see them; b: refuse, as gvc does; c: carry them over, as Codex does
+- Recommendation: a: cut from HEAD anyway; the dialog says the workspace has uncommitted changes and that the session will not see them
+
+## Q-185
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Setup of a new worktree: a: copy what .worktreeinclude matches, warn on an absolute core.hooksPath, setup commands later with the repo manifest; b: also a setup command per repo in T7; c: nothing
+- Recommendation: a: on creation copy the files that .worktreeinclude matches and git ignores (same file as Claude Code and Codex); warn when core.hooksPath is absolute (the session would run the main checkout's hooks); setup commands, ports and shared build caches wait for the repo manifest
+
+## Q-186
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Merged detection in the cleanup view: a: merge-base --is-ancestor against the base, git branch -d as backstop, PR state with T12; b: also the PR state through gh in T7
+- Recommendation: a: merged = git merge-base --is-ancestor <branch> <base> (as the workflow's doctor.py), with git branch -d refusing as the backstop; squash merges show as not merged until T12 reads the PR state through gh
+
+## Q-187
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Session states and their marks: a: running ●, needs input ◌, idle ✓, ended, failed ✗ in GVTerm's status colours, unknown never guessed; b: only running and ended
+- Recommendation: a: states running (celeste ●), needs input: an approval waits (amber ◌), idle: turn over, session open (green ✓), ended (ink, no icon), failed (magenta ✗); unknown shown as unknown, never guessed; GVTerm's status colours and icons, no spinner
+
+## Q-188
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Where sessions live in the window: a: under their workspace in the sidebar, the pane in the main area instead of the file view, the tree shows the session's worktree; b: a separate sessions screen; c: a split beside the file view
+- Recommendation: a: sessions listed under their workspace in the sidebar; selecting one puts its pane in the main area instead of the file view and the tree pane shows its worktree; Esc or the workspace row returns to the file view
+
+## Q-189
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: How an approval looks: a: an amber bordered box in the pane with the agent's options as buttons and 1..n keys, the session row amber, nothing answered without the person; b: a modal dialog
+- Recommendation: a: each permission request is an amber bordered box in the pane with the agent's options as buttons, 1..n as keys; the session row turns amber; nothing is answered without the person (fails closed)
+
+## Q-190
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Rules the ADE gives the agent: a: none, the repo's own instructions and hooks apply; b: prepend the workflow's subagent rules (no push, no log edits, WIP commits)
+- Recommendation: a: the ADE injects no rules: the session follows the repo's own instructions (AGENTS.md, CLAUDE.md, hooks) as Claude Code run by hand does
+
+## Q-191
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Safety of a forced removal: a: keep the tip and the uncommitted changes under refs/gvade/removed/<name>, restorable or purged from the cleanup view; b: no copy, the second confirmation is enough
+- Recommendation: a: before a forced removal the ADE keeps the branch tip and a commit of the uncommitted changes under refs/gvade/removed/<name>, listed in the cleanup view to restore or purge; no archive state
+
+## Q-192
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Worktrees the ADE did not create: a: listed in the cleanup view, marked, removable with the same rules, never removed on their own; b: ignored
+- Recommendation: a: the cleanup view also lists worktrees under .claude/worktrees/ the ADE did not create (Claude Code, workflow subagents) and gvade worktrees missing from the state, marked as such, removable with the same rules; nothing is removed on its own
