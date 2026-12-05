@@ -1255,49 +1255,63 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-140
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Which ACP library does gvade-core use: (a) the full agent-client-protocol 5.6.1 (connection, roles, subprocess; async on futures, fast churn: 5 majors in 5 months), (b) only agent-client-protocol-schema 1.22.0 for the wire types plus our own small line-delimited JSON-RPC transport over stdio on threads, like the rest of the core, or (c) our own types?
 - Recommendation: b: the schema crate keeps the wire format exact without tying the core to an async runtime or to the connection API's churn; the transport is small (one JSON message per line, ids, requests both ways) and fits the core's threads; pinned with = and wrapped behind our own Agent trait
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-141
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: What does T6 deliver: (a) core only, with no UI: the ACP client, the session model in ACP terms and the Claude Code adapter, tested on recorded transcripts and fake agents, plus an ignored test the person runs against the real claude; the session pane comes with T7, or (b) also a minimal session pane (prompt box, streamed text, tool calls)?
 - Recommendation: a: T6 is already large (protocol, adapter, transcripts); a pane without worktrees and approvals would be thrown away by T7 and T8; the ignored real-claude test goes under Pending outside the tests
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-142
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How are Claude Code's permission prompts handled in T6, before T8 brings the rules and the approval UI: (a) the adapter runs claude with --permission-prompt-tool stdio from day one and turns each can_use_tool into an ACP session/request_permission, answered in T6 by a policy the caller passes in (tests: allow, deny, cancel), or (b) T6 runs claude in a mode that never asks (plan or read-only) and stdio prompts wait for T8?
 - Recommendation: a: it is the only way Claude Code stops before an action, which guard parity (ADR 0004) needs; a T6 policy object is the seam T8 fills with the rules and the UI; cancel answers pending prompts as cancelled, as ACP asks
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-143
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Does T6 also build the generic ACP client for agents that speak ACP natively (JSON-RPC over stdio, protocol version 1), tested against a fake ACP agent built in the tests, with a real native ACP agent first used in 0.2 (gvc)?
 - Recommendation: Yes: the Claude adapter and the native client meet at the same Agent trait; testing both against it in T6 keeps the trait honest, and a fake ACP agent costs little
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-144
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How does the adapter map Claude Code's tools to ACP tool kinds: as agentclientprotocol/claude-agent-acp does (Read to read; Edit, MultiEdit, Write and NotebookEdit to edit with diff content: absolute path, old text or none for a new file, new text; Bash to execute; Grep and Glob to search; WebFetch and WebSearch to fetch; TodoWrite to a plan update; anything else to other with its raw input)?
 - Recommendation: Yes: same mapping as the reference adapter, so Claude sessions look like those of native ACP agents; the table goes in the record and each row gets a fixture case
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-145
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Which claude does the ADE run, and how are the fixtures made: (a) the claude found on PATH (a path in the settings later), environment inherited, no API key handling until T13, never reading ~/.claude (ADR 0003); minimum version 2.1.337, read from system/init (claude_code_version), and an older one refused with that reason; fixtures recorded once from claude 2.1.337 by a script under tools/ that I run here with your login (a few short prompts in a throwaway repo, a small amount of your usage), with the version and the command written next to them?
 - Recommendation: a: the person's own login of the unmodified binary is what the terms allow; refusing old versions keeps the unverified control protocol to the version we recorded; I record the fixtures only once you say ok
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-146
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Where does the trust gate for untrusted repos go (headless claude runs the repo's hooks, .mcp.json servers, skills and CLAUDE.md with no trust dialog, risk R3): (a) into T8 (approvals and guard parity), before any session is offered on a repo the person did not mark as trusted, or (b) a new task of its own in 0.1 before T7?
 - Recommendation: a: the gate decides what an agent may run, as approvals do, and no session reaches the person before T7 and T8; T8's row gets it written in
+- Answer: ok
+- Answered: 2026-12-05

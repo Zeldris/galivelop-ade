@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t6-acp-core`, cut from `version/0.1.0` (`7f1412e`) with T37's closing commit (`41e8855`) merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter) in design: research in `docs/research/acp-and-claude-stream.md`, questions Q-140…Q-146 open, no record yet. Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter): design closed (Q-140…Q-146 answered ok), record `docs/tasks/T6.md` with chunks A, B, C, none started. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `7f1412e` (PR #9); CI on `3c1b6e0` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Get Q-140…Q-146 answered, then write `docs/tasks/T6.md` with its chunks and deal them (`gw-orchestrate-dealer`). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md` and `T37.md` |
+| **Next step** | Deal chunks A and B of `docs/tasks/T6.md` in parallel to `gw-worker` subagents (`gw-orchestrate-dealer`), then C. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md` and `T37.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
