@@ -26,6 +26,8 @@ fn command(dir: &Path, args: &[&str]) -> Command {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", dir.join(".no-global-config"))
         .env("GIT_COMMITTER_DATE", "@1700000000 +0000")
+        // Some fixtures pass the 260 characters of a Windows path.
+        .args(["-c", "core.longpaths=true"])
         .arg("-C")
         .arg(dir)
         .args(args);
@@ -56,6 +58,8 @@ fn configure(root: &Path) {
         ("user.name", "Test"),
         ("user.email", "test@example.com"),
         ("commit.gpgsign", "false"),
+        // For the git the code under test runs.
+        ("core.longpaths", "true"),
         ("core.autocrlf", "false"),
         // Local values that win over the user's global ones when the code under test runs git.
         ("core.excludesFile", ".git/no-excludes"),
