@@ -359,3 +359,16 @@ pub fn scrollbar(bar: ScrollBarContext) -> Element {
     }
     .into_element()
 }
+
+/// `target` with the accent drawn inside it when it has the keyboard focus.
+pub(super) fn ringed(target: Rect, focused: bool) -> Rect {
+    if !focused {
+        return target;
+    }
+    target.border(
+        Border::new()
+            .fill(theme::color(OSCURO.acento_texto))
+            .width(ESPACIO_2)
+            .alignment(BorderAlignment::Inner),
+    )
+}

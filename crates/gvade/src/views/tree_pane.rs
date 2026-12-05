@@ -1,16 +1,16 @@
 //! The tree pane (Q-86, Q-93): the files of the active workspace, drawing only the rows in sight, or why there are
 //! none (Q-97). The shell gives it its size and background.
 
-use std::path::PathBuf;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 
 use freya::prelude::*;
 use gvade_core::tokens::{
-    ESPACIO_2, ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_16, LETRA_80, LETRA_90, OBJETIVO_TACTIL,
-    OSCURO, Rgba,
+    ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_16, LETRA_80, LETRA_90, OBJETIVO_TACTIL, OSCURO, Rgba,
 };
 use gvade_core::tree::{Kind, Move};
 
-use super::widgets::{action, scroll, scrollbar};
+use super::widgets::{action, ringed, scroll, scrollbar};
 use crate::model::{Model, Status};
 use crate::{strings, theme};
 
@@ -23,14 +23,6 @@ pub struct TreePane;
 impl Component for TreePane {
     fn render(&self) -> impl IntoElement {
         let model = use_consume::<State<Model>>();
-        let wanted = use_state(|| None);
-        let scroll_to = use_scroll_controller(ScrollConfig::default);
-        let mut viewport = use_state(|| 0.);
-        use_provide_context(move || Cursor {
-            wanted,
-            scroll: scroll_to,
-            viewport,
-        });
         let read = model.read();
         let pane = rect().expanded();
         let Some(session) = read.active() else {
@@ -49,57 +41,104 @@ impl Component for TreePane {
                 pane.child(Unavailable { root, why, recent })
             }
             Status::Loading => pane.child(note(strings::LOADING.into(), OSCURO.tinta_2)),
-            Status::Ready(_) => {
-                let count = session.tree.rows().len();
-                let error = session.tree_error.clone();
-                let empty = if session.loading {
-                    strings::LOADING
-                } else {
-                    strings::NO_FILES
-                };
-                let rows = if count == 0 {
-                    note(empty.into(), OSCURO.tinta_2).into_element()
-                } else {
-                    // brand: allowed, Freya's virtual scroll with a scrollbar of our own
-                    VirtualScrollView::new_controlled(
-                        |item: VirtualItem, _: &()| Row(item.index).into(),
-                        scroll_to,
-                    )
-                    .length(count)
-                    .item_size(OBJETIVO_TACTIL)
-                    .scroll_with_arrows(false)
-                    .scrollbar(scrollbar)
-                    .into_element()
-                };
-                pane.content(Content::Flex)
-                    .maybe_child(error.map(|why| note(why, OSCURO.tinta)))
-                    .child(
-                        rect()
-                            .width(Size::fill())
-                            .height(Size::flex(1.))
-                            .on_sized(move |event: Event<SizedEventData>| {
-                                viewport.set_if_modified(event.area.height())
-                            })
-                            .child(rows),
-                    )
-            }
+            Status::Ready(_) => pane.child(Files { root }),
         }
+    }
+}
+
+fn keyed(path: &Path) -> DiffKey {
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    DiffKey::U64(hasher.finish())
+}
+
+/// The rows of the active tree. Each workspace has its own, with its own scroll.
+#[derive(PartialEq)]
+struct Files {
+    root: PathBuf,
+}
+
+impl Component for Files {
+    fn render_key(&self) -> DiffKey {
+        keyed(&self.root)
+    }
+
+    fn render(&self) -> impl IntoElement {
+        let model = use_consume::<State<Model>>();
+        let wanted = use_state(|| None);
+        let scroll_to = use_scroll_controller(ScrollConfig::default);
+        let mut viewport = use_state(|| 0.);
+        use_provide_context(move || Cursor {
+            wanted,
+            scroll: scroll_to,
+            viewport,
+        });
+        let read = model.read();
+        let pane = rect().expanded();
+        let Some(session) = read.active() else {
+            return pane;
+        };
+        let count = session.tree.rows().len();
+        let error = session.tree_error.clone();
+        let empty = if session.loading {
+            strings::LOADING
+        } else {
+            strings::NO_FILES
+        };
+        let rows = if count == 0 {
+            note(empty.into(), OSCURO.tinta_2).into_element()
+        } else {
+            // brand: allowed, Freya's virtual scroll with a scrollbar of our own
+            VirtualScrollView::new_controlled(
+                move |item: VirtualItem, _: &()| {
+                    // Reading here draws the rows again when they change and their number does not.
+                    let read = model.read();
+                    let path = read
+                        .active()
+                        .and_then(|session| session.tree.rows().get(item.index))
+                        .map(|row| row.path.clone())
+                        .unwrap_or_default();
+                    Row {
+                        index: item.index,
+                        path,
+                    }
+                    .into()
+                },
+                scroll_to,
+            )
+            .length(count)
+            .item_size(OBJETIVO_TACTIL)
+            .scroll_with_arrows(false)
+            .scrollbar(scrollbar)
+            .into_element()
+        };
+        pane.content(Content::Flex)
+            .maybe_child(error.map(|why| note(why, OSCURO.tinta)))
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .height(Size::flex(1.))
+                    .on_sized(move |event: Event<SizedEventData>| {
+                        viewport.set_if_modified(event.area.height())
+                    })
+                    .child(rows),
+            )
     }
 }
 
 /// Where the arrows take the focus.
 #[derive(Clone, Copy)]
 struct Cursor {
-    /// The row to focus once it is drawn.
-    wanted: State<Option<usize>>,
+    /// The path of the row to focus once it is drawn.
+    wanted: State<Option<PathBuf>>,
     scroll: ScrollController,
     /// The height the rows are seen through.
     viewport: State<f32>,
 }
 
 impl Cursor {
-    /// Brings the row at `index` into sight and asks it to take the focus.
-    fn go(mut self, index: usize) {
+    /// Brings the row of `path`, at `index`, into sight and asks it to take the focus.
+    fn go(mut self, index: usize, path: PathBuf) {
         let (top, seen) = (index as f32 * OBJETIVO_TACTIL, *self.viewport.peek());
         let from = -self.scroll.position().y;
         if top < from {
@@ -108,7 +147,7 @@ impl Cursor {
             self.scroll
                 .scroll_to_y((seen - top - OBJETIVO_TACTIL).floor() as i32);
         }
-        self.wanted.set(Some(index));
+        self.wanted.set(Some(path));
     }
 }
 
@@ -170,13 +209,17 @@ impl Component for Unavailable {
     }
 }
 
-/// The visible row at an index of the active tree.
+/// The visible row at an index of the active tree. It is known by its path, so that what it holds (the focus) stays
+/// with its file when rows appear or go above it.
 #[derive(PartialEq)]
-struct Row(usize);
+struct Row {
+    index: usize,
+    path: PathBuf,
+}
 
 impl Component for Row {
     fn render_key(&self) -> DiffKey {
-        DiffKey::U64(self.0 as u64)
+        keyed(&self.path)
     }
 
     fn render(&self) -> impl IntoElement {
@@ -184,17 +227,20 @@ impl Component for Row {
         let a11y_id = use_a11y();
         let focus = use_focus(a11y_id);
         let mut cursor = use_consume::<Cursor>();
-        let index = self.0;
+        let named = self.path.clone();
         use_side_effect(move || {
-            if *cursor.wanted.read() == Some(index) {
+            if cursor.wanted.read().as_ref() == Some(&named) {
                 cursor.wanted.set(None);
                 a11y_id.request_focus();
             }
         });
         let read = model.read();
         let shown = read.active().and_then(|session| {
-            let row = session.tree.rows().get(self.0)?;
-            Some((row.clone(), session.tree.selected_index() == Some(self.0)))
+            let row = session.tree.rows().get(self.index)?;
+            Some((
+                row.clone(),
+                session.tree.selected_index() == Some(self.index),
+            ))
         });
         let height = Size::px(OBJETIVO_TACTIL);
         let Some((row, selected)) = shown else {
@@ -242,12 +288,13 @@ impl Component for Row {
                     let mut model = model.write();
                     model.select_row(&own);
                     model.tree_move(movement);
-                    model
-                        .active()
-                        .and_then(|session| session.tree.selected_index())
+                    model.active().and_then(|session| {
+                        let index = session.tree.selected_index()?;
+                        Some((index, session.tree.rows().get(index)?.path.clone()))
+                    })
                 };
-                if let Some(reached) = reached {
-                    cursor.go(reached);
+                if let Some((index, path)) = reached {
+                    cursor.go(index, path);
                 }
             })
             .child(
@@ -273,15 +320,6 @@ impl Component for Row {
         } else {
             line
         };
-        if focus() == Focus::Keyboard {
-            line.border(
-                Border::new()
-                    .fill(theme::color(OSCURO.acento_texto))
-                    .width(ESPACIO_2)
-                    .alignment(BorderAlignment::Inner),
-            )
-        } else {
-            line
-        }
+        ringed(line, focus() == Focus::Keyboard)
     }
 }
