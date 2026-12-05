@@ -383,3 +383,76 @@ fn a_relative_or_missing_hooks_path_has_no_notice() {
             .is_empty()
     );
 }
+
+#[cfg(unix)]
+fn failing_hook(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let hooks = root.join(".git/hooks-fail");
+    fs::create_dir_all(&hooks).expect("hooks");
+    let hook = hooks.join("post-checkout");
+    fs::write(&hook, "#!/bin/sh\nexit 3\n").expect("hook");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("mode");
+    git(root, &["config", "core.hooksPath", ".git/hooks-fail"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failing_hook_leaves_no_branch_no_folder_and_no_exclude_line_and_a_retry_works() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    failing_hook(&root);
+    let error = create_session(&cli(), &root, "x").expect_err("the hook fails");
+    assert!(matches!(error, SessionError::Git(_)), "{error:?}");
+    assert_eq!(git(&root, &["branch", "--list", "agent/x"]), "");
+    assert!(!root.join(".claude/worktrees").exists());
+    assert!(!exclude(&root).contains("worktrees"));
+    assert_eq!(
+        git(&root, &["worktree", "list", "--porcelain"])
+            .matches("worktree ")
+            .count(),
+        1
+    );
+    // The same name is free again.
+    git(&root, &["config", "core.hooksPath", ".git/no-hooks"]);
+    create_session(&cli(), &root, "x").expect("retry");
+}
+
+#[test]
+fn a_refusal_by_git_leaves_no_exclude_line_and_no_folder() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    git(&root, &["branch", "agent"]);
+    create_session(&cli(), &root, "x").expect_err("git refuses");
+    assert!(!exclude(&root).contains("worktrees"));
+    assert!(!root.join(".claude/worktrees").exists());
+}
+
+#[test]
+fn a_re_included_folder_is_told_once_and_the_line_is_not_repeated() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    write(&root, ".gitignore", "!/.claude/worktrees/\n");
+    commit(&root, "re-include");
+    let first = create_session(&cli(), &root, "s1").expect("first");
+    assert!(
+        matches!(
+            first.notices.as_slice(),
+            [SessionNotice::ExcludeNotWritten { .. }]
+        ),
+        "{:?}",
+        first.notices
+    );
+    let second = create_session(&cli(), &root, "s2").expect("second");
+    assert!(
+        second
+            .notices
+            .iter()
+            .any(|n| matches!(n, SessionNotice::ExcludeNotWritten { .. }))
+    );
+    assert_eq!(
+        exclude(&root).matches("/.claude/worktrees/").count(),
+        1,
+        "{}",
+        exclude(&root)
+    );
+}

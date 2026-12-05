@@ -7,10 +7,17 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use gvade_core::git::GitCli;
-use gvade_core::session::{NameRefusal, branch_for, check_name, suggested_name};
+use gvade_core::session::{NameRefusal, SessionError, branch_for, check_name, suggested_name};
 
 fn cli() -> GitCli {
     GitCli::default()
+}
+
+fn refused(root: &Path, name: &str) -> NameRefusal {
+    match check_name(&cli(), root, name) {
+        Err(SessionError::Refused(refusal)) => refusal,
+        other => panic!("{name}: {other:?}"),
+    }
 }
 
 fn workflow_repo(parent: &Path, task: &str, agent: &str) -> PathBuf {
@@ -76,14 +83,58 @@ fn a_workflow_repo_without_a_task_id_falls_back_to_s_n() {
 }
 
 #[test]
-fn the_branch_task_id_wins_over_the_log() {
+fn the_branch_task_id_wins_when_the_log_names_it() {
     let scratch = scratch();
-    let root = workflow_repo(scratch.path(), "T6 done", r#"["agent/*"]"#);
+    let root = workflow_repo(scratch.path(), "T6 done, T37 next", r#"["agent/*"]"#);
     git(
         &root,
         &["checkout", "--quiet", "-b", "t37-answer-questions"],
     );
     assert_eq!(suggested_name(&cli(), &root), "T37-");
+}
+
+#[test]
+fn the_log_wins_when_it_does_not_name_the_branch_id() {
+    let scratch = scratch();
+    let root = workflow_repo(scratch.path(), "T7 in design", r#"["agent/*"]"#);
+    git(&root, &["checkout", "--quiet", "-b", "f0-ddd"]);
+    assert_eq!(suggested_name(&cli(), &root), "T7-");
+    // A longer id is not the same word.
+    git(&root, &["checkout", "--quiet", "-b", "t7-x"]);
+    assert_eq!(suggested_name(&cli(), &root), "T7-");
+    git(&root, &["checkout", "--quiet", "-b", "t77-x"]);
+    assert_eq!(suggested_name(&cli(), &root), "T7-");
+}
+
+#[test]
+fn a_branch_id_without_any_id_in_the_log_gives_s_n() {
+    let scratch = scratch();
+    let root = workflow_repo(scratch.path(), "nothing yet", r#"["agent/*"]"#);
+    git(&root, &["checkout", "--quiet", "-b", "t7-x"]);
+    assert_eq!(suggested_name(&cli(), &root), "s1");
+}
+
+#[test]
+fn windows_reserved_names_are_refused_with_the_reason() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    for bad in ["CON", "nul", "Aux.txt", "com1", "LPT9", "prn.x.y"] {
+        let found = refused(&root, bad);
+        assert!(matches!(found, NameRefusal::NotAFolderName { .. }), "{bad}");
+        assert!(found.to_string().contains("Windows"), "{found}");
+    }
+    for fine in ["com0", "com10", "console", "lpt"] {
+        assert!(check_name(&cli(), &root, fine).is_ok(), "{fine}");
+    }
+}
+
+#[test]
+fn git_failing_to_run_is_a_git_error_not_a_refusal() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let nogit = GitCli::with_program(scratch.path().join("no-such-git"));
+    let error = check_name(&nogit, &root, "ok").expect_err("git is missing");
+    assert!(matches!(error, SessionError::Git(_)), "{error:?}");
 }
 
 #[test]
@@ -116,7 +167,7 @@ fn a_broken_settings_file_gives_the_default_prefix() {
 fn a_name_is_refused_with_its_reason() {
     let scratch = scratch();
     let root = repo(scratch.path(), "p");
-    let refusal = |name: &str| check_name(&cli(), &root, name).expect_err(name);
+    let refusal = |name: &str| refused(&root, name);
     assert_eq!(refusal("   "), NameRefusal::Empty);
     for bad in ["a/b", "..", "a:b", "end.", "a\\b", "a?b"] {
         let found = refusal(bad);
@@ -145,7 +196,7 @@ fn a_taken_branch_is_refused_naming_it() {
     let scratch = scratch();
     let root = repo(scratch.path(), "p");
     git(&root, &["branch", "agent/taken"]);
-    let found = check_name(&cli(), &root, "taken").expect_err("taken");
+    let found = refused(&root, "taken");
     assert_eq!(
         found,
         NameRefusal::BranchTaken {
@@ -160,7 +211,7 @@ fn a_taken_folder_is_refused_naming_it() {
     let scratch = scratch();
     let root = repo(scratch.path(), "p");
     fs::create_dir_all(root.join(".claude/worktrees/there")).expect("folder");
-    let found = check_name(&cli(), &root, "there").expect_err("taken");
+    let found = refused(&root, "there");
     assert!(
         matches!(found, NameRefusal::FolderTaken { .. }),
         "{found:?}"

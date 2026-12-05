@@ -1,6 +1,7 @@
 //! Creating an agent session: its name and branch, its worktree under `<repo>/.claude/worktrees`, and its
 //! preparation (T7, Q-176, Q-181 to Q-185). Everything here returns data, notices included; showing it is the UI's.
 
+use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
 use std::fs;
@@ -220,15 +221,19 @@ fn branch_task_id(branch: &str) -> Option<String> {
 /// lowest unused `s<n>`.
 pub fn suggested_name(git: &GitCli, root: &Path) -> String {
     if is_workflow_repo(root) {
-        // The workspace's own branch wins: `t7-sessions` is task `T7`.
-        if let Ok(Head::Branch(branch)) = git.head(root)
-            && let Some(id) = branch_task_id(&branch)
-        {
-            return format!("{id}-");
-        }
         let card = workflow::read_card(root, None);
-        if let Some(id) = card.task.as_deref().and_then(task_id) {
-            return format!("{id}-");
+        if let Some(text) = card.task.as_deref() {
+            // The workspace's branch (`t7-sessions`) picks among the log's ids only when the log names it.
+            let from_branch = match git.head(root) {
+                Ok(Head::Branch(branch)) => branch_task_id(&branch),
+                _ => None,
+            };
+            if let Some(id) = from_branch.filter(|id| has_word(text, id)) {
+                return format!("{id}-");
+            }
+            if let Some(id) = task_id(text) {
+                return format!("{id}-");
+            }
         }
     }
     (1u32..)
@@ -237,40 +242,77 @@ pub fn suggested_name(git: &GitCli, root: &Path) -> String {
         .expect("a free name among four billion")
 }
 
-/// Checks `name` for a session in the workspace at `root`; gives its branch, or why it is refused.
-pub fn check_name(git: &GitCli, root: &Path, name: &str) -> Result<String, NameRefusal> {
+/// Whether `word` is one of the words of `text`, a word being a run of letters and digits.
+fn has_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|found| found == word)
+}
+
+/// Checks `name` for a session in the workspace at `root`; gives its branch, or why it is refused. Git failing to
+/// answer is an error of its own, never a refusal.
+pub fn check_name(git: &GitCli, root: &Path, name: &str) -> Result<String, SessionError> {
+    let refused = |refusal| Err(SessionError::Refused(refusal));
     if name.trim().is_empty() {
-        return Err(NameRefusal::Empty);
+        return refused(NameRefusal::Empty);
     }
     if let Some(reason) = folder_name_problem(name) {
-        return Err(NameRefusal::NotAFolderName { reason });
+        return refused(NameRefusal::NotAFolderName { reason });
     }
     let branch = branch_for(root, name);
-    let checked = git.run(root, &["check-ref-format", "--branch", &branch]);
-    if !matches!(&checked, Ok(output) if output.status.success()) {
-        let reason = branch_problem(&branch);
-        return Err(NameRefusal::InvalidBranch { branch, reason });
+    let checked = git.run(root, &["check-ref-format", "--branch", &branch])?;
+    // Git answers an invalid name with a fatal error that says so; anything else is git failing.
+    let invalid = String::from_utf8_lossy(&checked.stderr).contains("not a valid branch name");
+    match checked.status.code() {
+        Some(0) => {}
+        Some(_) if invalid => {
+            let reason = branch_problem(&branch);
+            return refused(NameRefusal::InvalidBranch { branch, reason });
+        }
+        _ => {
+            return Err(GitError::Failed {
+                command: "git check-ref-format --branch".to_owned(),
+                stderr: String::from_utf8_lossy(&checked.stderr).trim().to_owned(),
+            }
+            .into());
+        }
     }
-    let exists = git
-        .run(
-            root,
-            &[
-                "show-ref",
-                "--verify",
-                "--quiet",
-                &format!("refs/heads/{branch}"),
-            ],
-        )
-        .map(|output| output.status.success())
-        .unwrap_or(false);
-    if exists {
-        return Err(NameRefusal::BranchTaken { branch });
+    let shown = git.run(
+        root,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    )?;
+    match shown.status.code() {
+        Some(0) => return refused(NameRefusal::BranchTaken { branch }),
+        Some(1) => {}
+        _ => {
+            return Err(GitError::Failed {
+                command: "git show-ref --verify".to_owned(),
+                stderr: String::from_utf8_lossy(&shown.stderr).trim().to_owned(),
+            }
+            .into());
+        }
     }
     let path = worktrees_dir(root).join(name);
     if path.symlink_metadata().is_ok() {
-        return Err(NameRefusal::FolderTaken { path });
+        return refused(NameRefusal::FolderTaken { path });
     }
     Ok(branch)
+}
+
+/// The names Windows keeps for devices, with or without an extension.
+const WINDOWS_RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+
+fn is_windows_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        stem.strip_prefix(prefix)
+            .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+    };
+    WINDOWS_RESERVED.contains(&stem.as_str()) || numbered("COM") || numbered("LPT")
 }
 
 /// Why `name` cannot be one folder, or `None`.
@@ -282,6 +324,9 @@ fn folder_name_problem(name: &str) -> Option<String> {
         matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()
     }) {
         return Some(format!("it has `{}`", bad.escape_default()));
+    }
+    if is_windows_reserved(name) {
+        return Some("Windows reserves it for a device".to_owned());
     }
     if name.ends_with(['.', ' ']) {
         return Some("it ends with a dot or a space".to_owned());
@@ -316,7 +361,7 @@ pub fn create_session(
     root: &Path,
     name: &str,
 ) -> Result<CreatedSession, SessionError> {
-    let branch = check_name(git, root, name).map_err(SessionError::Refused)?;
+    let branch = check_name(git, root, name)?;
     let head = git.run(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
     if !head.status.success() {
         return Err(SessionError::NoCommits);
@@ -337,17 +382,27 @@ pub fn create_session(
         notices.push(SessionNotice::UncommittedChangesNotCarried);
     }
 
+    let folder = worktrees_dir(root);
+    let folder_existed = folder.exists();
+    fs::create_dir_all(&folder).map_err(SessionError::Io)?;
+    let worktree = folder.join(name);
+    let path_text = worktree.to_string_lossy().into_owned();
+    if let Err(error) = git.read(
+        root,
+        &["worktree", "add", "-b", &branch, &path_text, "HEAD"],
+    ) {
+        // A hook or a filter can fail after git made the branch and the folder: take back what this call made.
+        undo(git, root, &worktree, &branch);
+        if !folder_existed {
+            let _ = fs::remove_dir(&folder);
+        }
+        return Err(error.into());
+    }
+
+    // Only once the worktree exists, so a refusal leaves no trace.
     if let Err(reason) = ensure_excluded(git, root) {
         notices.push(SessionNotice::ExcludeNotWritten { reason });
     }
-
-    let worktree = worktrees_dir(root).join(name);
-    fs::create_dir_all(worktrees_dir(root)).map_err(SessionError::Io)?;
-    let path_text = worktree.to_string_lossy().into_owned();
-    git.read(
-        root,
-        &["worktree", "add", "-b", &branch, &path_text, "HEAD"],
-    )?;
 
     let copied = copy_included(git, root, &worktree, &mut notices);
     if let Some(value) = absolute_hooks_path(git, root) {
@@ -362,6 +417,17 @@ pub fn create_session(
         copied,
         notices,
     })
+}
+
+/// Removes the worktree and the branch a failed `worktree add` may have left; both are new, as the name was free.
+fn undo(git: &GitCli, root: &Path, worktree: &Path, branch: &str) {
+    let path_text = worktree.to_string_lossy().into_owned();
+    let _ = git.run(root, &["worktree", "remove", "--force", &path_text]);
+    if worktree.exists() {
+        let _ = fs::remove_dir_all(worktree);
+    }
+    let _ = git.run(root, &["worktree", "prune"]);
+    let _ = git.run(root, &["branch", "-D", branch]);
 }
 
 /// Appends `.claude/worktrees/` to the exclude file of the common git dir when git does not ignore it already.
@@ -379,6 +445,11 @@ fn ensure_excluded(git: &GitCli, root: &Path) -> Result<(), String> {
         .git_path(root, "info/exclude")
         .map_err(|error| error.to_string())?;
     let mut text = fs::read_to_string(&file).unwrap_or_default();
+    if text.lines().any(|row| row.trim() == EXCLUDE_LINE) {
+        return Err(
+            "the exclude file has the line, but another rule re-includes the folder".to_owned(),
+        );
+    }
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
@@ -387,7 +458,14 @@ fn ensure_excluded(git: &GitCli, root: &Path) -> Result<(), String> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    fs::write(&file, text).map_err(|error| error.to_string())
+    fs::write(&file, text).map_err(|error| error.to_string())?;
+    let again = git
+        .run(root, &["check-ignore", "--quiet", ".claude/worktrees/"])
+        .map_err(|error| error.to_string())?;
+    if again.status.code() == Some(1) {
+        return Err("another rule (a `!` line of a .gitignore) re-includes the folder".to_owned());
+    }
+    Ok(())
 }
 
 /// The value of `core.hooksPath` when it is absolute (or starts with `~`, which git expands to a home folder).
@@ -439,6 +517,7 @@ fn copy_included(
             return Vec::new();
         }
     };
+    let ignored: HashSet<Vec<u8>> = ignored.into_iter().collect();
     let worktrees: PathBuf = WORKTREES.iter().collect();
     let mut copied = Vec::new();
     for file in wanted.into_iter().filter(|file| ignored.contains(file)) {
