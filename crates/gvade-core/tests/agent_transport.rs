@@ -39,6 +39,8 @@ fn main() {
         a_request_after_the_end_fails_at_once,
         a_call_without_an_answer_times_out,
     ];
+    // Only Unix adds to the list.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut tests = tests.to_vec();
     #[cfg(unix)]
     tests.extend_from_slice(tests![closing_kills_the_grandchildren_with_the_child]);
