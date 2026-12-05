@@ -16,12 +16,12 @@ use std::time::Duration;
 
 use gvade_core::agent::acp::{
     ContentBlock, Plan, PlanEntryPriority, PlanEntryStatus, RequestPermissionRequest,
-    SessionUpdate, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind,
+    SessionUpdate, StopReason, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind,
 };
 use gvade_core::agent::claude::ClaudeAgent;
 use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
 use gvade_core::agent::process::ProcessEnd;
-use gvade_core::agent::{Agent, AgentError, AgentEvent};
+use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -72,6 +72,13 @@ fn main() {
             a_malformed_line_ends_the_session_naming_its_number,
             a_prompt_after_the_process_ended_says_how_it_ended,
             cancelling_is_not_supported_yet,
+            a_recorded_result_ends_the_turn_with_its_spend,
+            each_result_subtype_ends_the_turn_its_way,
+            a_failed_result_is_an_error_with_its_text,
+            a_turn_without_a_cost_repeats_the_last_one,
+            a_result_with_no_turn_open_is_skipped,
+            a_prompt_during_a_turn_is_refused,
+            a_claude_that_dies_mid_turn_is_an_error_with_its_status,
             nothing_can_be_asked_before_the_session_starts,
             a_folder_that_is_relative_or_missing_is_refused,
             a_claude_that_does_not_exist_is_reported_as_not_found,
@@ -265,11 +272,48 @@ impl Session {
         assert!(end.status.is_some_and(|status| status.success()), "{end}");
         events
             .into_iter()
-            .map(|event| match event {
-                AgentEvent::Update(update) => *update,
+            .filter_map(|event| match event {
+                AgentEvent::Update(update) => Some(*update),
+                AgentEvent::TurnEnded { .. } => None,
                 other => panic!("not an update: {other:?}"),
             })
             .collect()
+    }
+
+    fn next(&self) -> AgentEvent {
+        self.events.recv_timeout(WAIT).expect("an event")
+    }
+
+    /// The next event that is not an update.
+    fn outcome(&self) -> AgentEvent {
+        loop {
+            match self.next() {
+                AgentEvent::Update(_) => {}
+                event => return event,
+            }
+        }
+    }
+
+    fn turn_end(&self) -> (StopReason, Spend) {
+        match self.outcome() {
+            AgentEvent::TurnEnded { stop_reason, spend } => (stop_reason, spend),
+            other => panic!("not the end of a turn: {other:?}"),
+        }
+    }
+
+    fn failure(&self) -> AgentError {
+        match self.outcome() {
+            AgentEvent::Error(error) => error,
+            other => panic!("not an error: {other:?}"),
+        }
+    }
+
+    /// Closes a session whose turn is over: the fake must have gone through its script, and nothing else follows.
+    fn finish(&mut self) {
+        self.agent.close().expect("closed");
+        let (events, end) = self.rest();
+        assert!(events.is_empty(), "{events:?}");
+        assert!(end.status.is_some_and(|status| status.success()), "{end}");
     }
 
     /// Sends the prompt of a script that makes the adapter end the session: the other events and the error.
@@ -713,7 +757,7 @@ fn unknown_lines_and_those_not_handled_yet_are_skipped() {
         ),
         out(json!({"type": "control_cancel_request", "request_id": "r"})),
         out(json!({"type": "control_response", "response": {"subtype": "success"}})),
-        out(json!({"type": "result", "subtype": "success"})),
+        out(json!({"type": "result", "subtype": "from_a_newer_claude"})),
         text_delta("still here"),
     ]);
     assert_eq!(updates.len(), 1, "{updates:?}");
@@ -790,6 +834,169 @@ fn cancelling_is_not_supported_yet() {
     let mut session = Session::hand_made(Vec::new());
     let error = session.agent.cancel().expect_err("not yet");
     assert!(error.to_string().contains("not supported yet"), "{error}");
+}
+
+fn result(fields: Value) -> Value {
+    let mut line = json!({"type": "result"});
+    line.as_object_mut()
+        .expect("an object")
+        .extend(fields.as_object().expect("fields").clone());
+    out(line)
+}
+
+fn a_recorded_result_ends_the_turn_with_its_spend() {
+    for name in ["text", "read", "todo"] {
+        let script = recording(name);
+        let recorded = records(&script)
+            .into_iter()
+            .map(|record| record["line"].clone())
+            .find(|line| line["type"] == "result")
+            .expect("a result");
+        let mut session = Session::replay(&script);
+        session
+            .agent
+            .prompt(&recorded_prompt(&script))
+            .expect("the prompt");
+        let (stop_reason, spend) = session.turn_end();
+        assert_eq!(stop_reason, StopReason::EndTurn, "{name}");
+        let cost = spend.cost.expect("a cost");
+        assert_eq!(Some(cost.amount), recorded["total_cost_usd"].as_f64());
+        assert_eq!(cost.currency, "USD");
+        let usage = spend.usage.expect("a usage");
+        let tokens = |field: &str| recorded["usage"][field].as_u64().expect("tokens");
+        let input = tokens("input_tokens");
+        let output = tokens("output_tokens");
+        let read = tokens("cache_read_input_tokens");
+        let written = tokens("cache_creation_input_tokens");
+        assert_eq!(usage.input_tokens, input);
+        assert_eq!(usage.output_tokens, output);
+        assert_eq!(usage.cached_read_tokens, Some(read));
+        assert_eq!(usage.cached_write_tokens, Some(written));
+        assert_eq!(usage.total_tokens, input + output + read + written);
+        session.finish();
+    }
+}
+
+fn each_result_subtype_ends_the_turn_its_way() {
+    for (subtype, expected) in [
+        ("success", StopReason::EndTurn),
+        ("error_max_turns", StopReason::MaxTurnRequests),
+    ] {
+        let mut session = Session::hand_made(session_of(vec![result(json!({"subtype": subtype}))]));
+        session.agent.prompt(PROMPT).expect("the prompt");
+        let (stop_reason, spend) = session.turn_end();
+        assert_eq!(stop_reason, expected, "{subtype}");
+        assert_eq!(spend, Spend::default(), "{subtype}");
+        session.finish();
+    }
+}
+
+fn a_failed_result_is_an_error_with_its_text() {
+    let cases = [
+        (
+            json!({"subtype": "error_max_budget_usd", "result": "over budget", "errors": ["other"]}),
+            "over budget",
+        ),
+        (
+            json!({"subtype": "error_from_a_newer_claude", "errors": ["first", "second"]}),
+            "first; second",
+        ),
+        // Nobody cancelled.
+        (
+            json!({"subtype": "error_during_execution", "is_error": true, "errors": ["broke"]}),
+            "broke",
+        ),
+        (
+            json!({"subtype": "from_a_newer_claude", "is_error": true}),
+            "from_a_newer_claude",
+        ),
+    ];
+    for (fields, text) in cases {
+        let mut session = Session::hand_made(vec![
+            user(PROMPT),
+            init("2.1.337"),
+            result(fields),
+            // The session goes on.
+            user("again"),
+            result(json!({"subtype": "success"})),
+        ]);
+        session.agent.prompt(PROMPT).expect("the prompt");
+        let error = session.failure();
+        assert!(matches!(error, AgentError::Rejected(_)), "{error:?}");
+        assert!(error.to_string().contains(text), "{error}");
+        assert!(!error.to_string().contains("other"), "{error}");
+        session.agent.prompt("again").expect("the second prompt");
+        assert_eq!(session.turn_end().0, StopReason::EndTurn);
+        session.finish();
+    }
+}
+
+fn a_turn_without_a_cost_repeats_the_last_one() {
+    let mut session = Session::hand_made(vec![
+        user(PROMPT),
+        init("2.1.337"),
+        result(json!({"subtype": "success", "total_cost_usd": 0.25})),
+        user("two"),
+        result(json!({"subtype": "success"})),
+        user("three"),
+        result(json!({"subtype": "error_during_execution", "total_cost_usd": 0.75})),
+        user("four"),
+        result(json!({"subtype": "success"})),
+    ]);
+    let amount = |session: &Session| session.turn_end().1.cost.map(|cost| cost.amount);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    assert_eq!(amount(&session), Some(0.25));
+    session.agent.prompt("two").expect("the prompt");
+    assert_eq!(amount(&session), Some(0.25));
+    session.agent.prompt("three").expect("the prompt");
+    session.failure();
+    session.agent.prompt("four").expect("the prompt");
+    assert_eq!(amount(&session), Some(0.75));
+    session.finish();
+}
+
+fn a_result_with_no_turn_open_is_skipped() {
+    let mut session = Session::hand_made(session_of(vec![
+        result(json!({"subtype": "success"})),
+        result(json!({"subtype": "success"})),
+        result(json!({"subtype": "error_during_execution"})),
+        text_delta("after"),
+    ]));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.turn_end();
+    let after = session.next();
+    assert!(matches!(after, AgentEvent::Update(_)), "{after:?}");
+    session.finish();
+}
+
+fn a_prompt_during_a_turn_is_refused() {
+    let mut session = Session::hand_made(session_of(vec![text_delta("working")]));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    let first = session.next();
+    assert!(matches!(first, AgentEvent::Update(_)), "{first:?}");
+    let error = session.agent.prompt("more").expect_err("a turn is open");
+    assert!(matches!(error, AgentError::TurnInProgress), "{error}");
+    // Closing during a turn is no error, and the fake saw no second prompt.
+    session.finish();
+}
+
+fn a_claude_that_dies_mid_turn_is_an_error_with_its_status() {
+    let mut session = Session::hand_made(session_of(vec![
+        text_delta("working"),
+        json!({"dir": "out", "exit": 3}),
+    ]));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    let AgentError::Ended(end) = session.failure() else {
+        panic!("the error of an ended process");
+    };
+    assert_eq!(
+        end.status.and_then(|status| status.code()),
+        Some(3),
+        "{end}"
+    );
+    let (events, last) = session.rest();
+    assert!(events.is_empty(), "{events:?}");
+    assert_eq!(last, end);
 }
 
 fn nothing_can_be_asked_before_the_session_starts() {

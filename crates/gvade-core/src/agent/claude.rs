@@ -10,10 +10,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
 
-use super::acp::SessionId;
+use super::acp::{self, SessionId};
 use super::permission::PermissionPolicy;
 use super::process::{ChildProcess, LineHandler, ProcessEnd, ProcessInput};
-use super::{Agent, AgentError, AgentEvent, check_session_folder};
+use super::{Agent, AgentError, AgentEvent, Spend, check_session_folder};
+
+/// How a turn ends.
+mod turn;
 
 /// What `claude`'s lines become in ACP.
 mod updates;
@@ -116,6 +119,9 @@ impl Agent for ClaudeAgent {
         let shared = Arc::new(Shared(Mutex::new(State {
             events: Some(events),
             session_id: None,
+            in_turn: false,
+            cost: None,
+            closing: false,
             refused: None,
             ended: None,
         })));
@@ -138,13 +144,12 @@ impl Agent for ClaudeAgent {
     fn prompt(&mut self, text: &str) -> Result<(), AgentError> {
         let session = self.session()?;
         {
-            let state = session.shared.lock();
-            if let Some(reason) = &state.refused {
-                return Err(AgentError::Protocol(reason.clone()));
+            let mut state = session.shared.lock();
+            state.usable()?;
+            if state.in_turn {
+                return Err(AgentError::TurnInProgress);
             }
-            if let Some(end) = &state.ended {
-                return Err(AgentError::Ended(end.clone()));
-            }
+            state.in_turn = true;
         }
         let line = json!({
             "type": "user",
@@ -157,6 +162,7 @@ impl Agent for ClaudeAgent {
             .input()
             .write_line(&line.to_string())
             .map_err(|error| {
+                session.shared.lock().in_turn = false;
                 AgentError::Protocol(format!("could not send the prompt to `claude`: {error}"))
             })
     }
@@ -172,6 +178,7 @@ impl Agent for ClaudeAgent {
     /// Does nothing without a session, or when its process has ended already.
     fn close(&mut self) -> Result<(), AgentError> {
         if let Some(session) = &self.session {
+            session.shared.lock().closing = true;
             session.process.close();
         }
         Ok(())
@@ -185,12 +192,28 @@ struct State {
     /// `None` once the end of the process has been sent.
     events: Option<Sender<AgentEvent>>,
     session_id: Option<SessionId>,
+    in_turn: bool,
+    /// The session's running cost, as `claude` last reported it.
+    cost: Option<acp::Cost>,
+    /// The session is being closed by us.
+    closing: bool,
     /// Why the adapter ended the session.
     refused: Option<String>,
     ended: Option<ProcessEnd>,
 }
 
 impl State {
+    /// Why nothing more can be asked of this session, if so.
+    fn usable(&self) -> Result<(), AgentError> {
+        if let Some(reason) = &self.refused {
+            return Err(AgentError::Protocol(reason.clone()));
+        }
+        match &self.ended {
+            Some(end) => Err(AgentError::Ended(end.clone())),
+            None => Ok(()),
+        }
+    }
+
     fn send(&self, event: AgentEvent) {
         if let Some(events) = &self.events {
             // A caller that dropped the receiver wants no more events.
@@ -233,10 +256,37 @@ impl Handler {
                     state.send(AgentEvent::Update(Box::new(update)));
                 }
             }
-            // `result` and the `control_*` lines are not acted on yet; other types are skipped.
+            "result" => self.result(&message),
+            // The `control_*` lines are not acted on yet; other types are skipped.
             _ => {}
         }
         Ok(())
+    }
+
+    /// Ends the turn in progress; a `result` with none open only tells the cost.
+    fn result(&self, message: &Value) {
+        let mut state = self.shared.lock();
+        if let Some(cost) = turn::cost(message) {
+            state.cost = Some(cost);
+        }
+        if !state.in_turn {
+            return;
+        }
+        let Some(outcome) = turn::outcome(message) else {
+            return;
+        };
+        state.in_turn = false;
+        let event = match outcome {
+            Ok(stop_reason) => AgentEvent::TurnEnded {
+                stop_reason,
+                spend: Spend {
+                    cost: state.cost.clone(),
+                    usage: turn::usage(message),
+                },
+            },
+            Err(error) => AgentEvent::Error(AgentError::Rejected(error)),
+        };
+        state.send(event);
     }
 
     fn init(&self, message: &Value) -> Result<(), String> {
@@ -264,6 +314,11 @@ impl LineHandler for Handler {
     fn ended(self: Box<Self>, end: ProcessEnd) {
         let mut state = self.shared.lock();
         state.ended = Some(end.clone());
+        // A refusal has said why already.
+        if state.in_turn && !state.closing && state.refused.is_none() {
+            state.send(AgentEvent::Error(AgentError::Ended(end.clone())));
+        }
+        state.in_turn = false;
         state.send(AgentEvent::Ended(end));
         state.events = None;
     }
