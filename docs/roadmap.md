@@ -63,6 +63,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 | T18 | GPU lock view: who holds it and who waits (`grun.lock/1`); warning before starting heavy work while it is held | pending |
 | T19 | Turn trace: rendered prompt, token counts, sampling settings, actions and their results per turn (`gdev.event/1`) | pending |
 | T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
+| T36 | State persistence sweep: the six open T4 minors of `crates/gvade-core/src/state.rs` and its failure tests in `docs/records/pending.md` | pending |
 
 ## `0.3` — GitHub
 

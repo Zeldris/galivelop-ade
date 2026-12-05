@@ -30,3 +30,6 @@ the workflow once; from then on it belongs to the project.
 <!-- Measured figures to compare against: date, session, average context, calls, total. -->
 - 2026-12-04, phase 0.0 (5 sessions, window 200000): main 419 calls, 46.6M input, average context 105-121k per
   session, ceilings 150-167k; subagents 20.9M input. Compare the next phase against it.
+- 2026-12-05, T4 chunk J session: main 60 calls, 5.25M input, average context 87.5k, ceiling 116k, no compaction;
+  subagents 83 calls, 5.89M input. Retro `docs/records/retro-2026-12-05-t4.md`: dealer skill size, ledger handling in
+  `merge-branch.sh` and the reviewer's nested agent are proposed to the workflow (Q-108, Q-109, Q-111).
