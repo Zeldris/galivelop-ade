@@ -21,7 +21,7 @@ use super::acp::{
 use super::jsonrpc::{RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
 use super::permission::{PermissionDesk, PermissionPolicy};
 use super::process::ProcessEnd;
-use super::{Agent, AgentError, AgentEvent, Spend};
+use super::{Agent, AgentError, AgentEvent, Spend, check_session_folder};
 
 /// How long the agent has to answer each request that opens a session.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -63,13 +63,7 @@ impl Agent for AcpAgent {
         if self.session.is_some() {
             return Err(AgentError::AlreadyStarted);
         }
-        if !cwd.is_absolute() {
-            return Err(AgentError::RelativeFolder(cwd.to_owned()));
-        }
-        // Checked here: spawning in it would fail as if the program were the one missing.
-        if !cwd.is_dir() {
-            return Err(AgentError::MissingFolder(cwd.to_owned()));
-        }
+        check_session_folder(cwd)?;
         let mut command = (self.command)();
         command.current_dir(cwd);
         let program = command.get_program().to_owned();

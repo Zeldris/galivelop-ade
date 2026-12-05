@@ -1,0 +1,324 @@
+//! The adapter of Claude Code (Q-142, Q-144, Q-145): `claude` run with `stream-json` on its stdin and stdout, its
+//! lines turned into ACP. It never reads `~/.claude` or any credential (ADR 0003).
+
+use std::env;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use serde_json::{Value, json};
+
+use super::acp::SessionId;
+use super::permission::PermissionPolicy;
+use super::process::{ChildProcess, LineHandler, ProcessEnd, ProcessInput};
+use super::{Agent, AgentError, AgentEvent, check_session_folder};
+
+/// What `claude`'s lines become in ACP.
+mod updates;
+
+use updates::Mapper;
+
+/// The oldest `claude` the adapter accepts: the one its recordings come from (2.1.337, 2026-12-05).
+pub const MINIMUM_VERSION: &str = "2.1.337";
+
+/// What `claude` is launched with (done-when 7 of T6).
+const FLAGS: [&str; 8] = [
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--input-format",
+    "stream-json",
+    "--include-partial-messages",
+    "--permission-prompt-tool",
+    "stdio",
+];
+
+/// Claude Code and its one session.
+pub struct ClaudeAgent {
+    command: Box<dyn FnMut() -> Command + Send>,
+    session: Option<Session>,
+}
+
+struct Session {
+    process: ChildProcess,
+    shared: Arc<Shared>,
+}
+
+impl ClaudeAgent {
+    /// The `claude` found in `PATH`.
+    pub fn new() -> Self {
+        Self::with_command(|| Command::new(program_in_path()))
+    }
+
+    /// The `claude` at `program`, which should be absolute: it is run from the session's folder.
+    pub fn at(program: impl Into<PathBuf>) -> Self {
+        let program = program.into();
+        Self::with_command(move || Command::new(&program))
+    }
+
+    /// An agent run with the command `command` builds; the adapter adds its flags and the session's folder.
+    pub fn with_command(command: impl FnMut() -> Command + Send + 'static) -> Self {
+        Self {
+            command: Box::new(command),
+            session: None,
+        }
+    }
+
+    fn session(&self) -> Result<&Session, AgentError> {
+        self.session.as_ref().ok_or(AgentError::NotStarted)
+    }
+}
+
+impl Default for ClaudeAgent {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What to run for `claude`. Windows only finds `.exe` programs by a bare name, and `claude` may be installed there
+/// as a `.cmd` shim.
+fn program_in_path() -> PathBuf {
+    let found = cfg!(windows)
+        .then(|| env::var_os("PATH"))
+        .flatten()
+        .and_then(|path| find_program(&path, &["claude.exe", "claude.cmd"]));
+    // Not found: spawning the bare name reports it.
+    found.unwrap_or_else(|| PathBuf::from("claude"))
+}
+
+/// The first of `names` in the first absolute folder of `path` that has one.
+fn find_program(path: &OsStr, names: &[&str]) -> Option<PathBuf> {
+    env::split_paths(path)
+        .filter(|folder| folder.is_absolute())
+        .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
+        .find(|candidate| candidate.is_file())
+}
+
+impl Agent for ClaudeAgent {
+    /// Runs `claude` and returns at once: it says nothing before the first prompt, so its version is checked, and its
+    /// session id known, only after it.
+    fn start_session(
+        &mut self,
+        cwd: &Path,
+        // Permissions are not served yet.
+        _policy: Arc<dyn PermissionPolicy>,
+    ) -> Result<Receiver<AgentEvent>, AgentError> {
+        if self.session.is_some() {
+            return Err(AgentError::AlreadyStarted);
+        }
+        check_session_folder(cwd)?;
+        let mut command = (self.command)();
+        command.args(FLAGS).current_dir(cwd);
+        let program = command.get_program().to_owned();
+        let (events, receiver) = mpsc::channel();
+        let shared = Arc::new(Shared(Mutex::new(State {
+            events: Some(events),
+            session_id: None,
+            refused: None,
+            ended: None,
+        })));
+        let handler = Handler {
+            shared: shared.clone(),
+            mapper: Mapper::new(cwd.to_owned()),
+        };
+        let process = ChildProcess::spawn(command, handler)
+            .map_err(|source| AgentError::launch(program, source))?;
+        self.session = Some(Session { process, shared });
+        Ok(receiver)
+    }
+
+    fn session_id(&self) -> Option<SessionId> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.shared.lock().session_id.clone())
+    }
+
+    fn prompt(&mut self, text: &str) -> Result<(), AgentError> {
+        let session = self.session()?;
+        {
+            let state = session.shared.lock();
+            if let Some(reason) = &state.refused {
+                return Err(AgentError::Protocol(reason.clone()));
+            }
+            if let Some(end) = &state.ended {
+                return Err(AgentError::Ended(end.clone()));
+            }
+        }
+        let line = json!({
+            "type": "user",
+            "message": {"role": "user", "content": text},
+            "parent_tool_use_id": null
+        });
+        // Not under the lock: the reading thread must go on while a write waits for `claude`.
+        session
+            .process
+            .input()
+            .write_line(&line.to_string())
+            .map_err(|error| {
+                AgentError::Protocol(format!("could not send the prompt to `claude`: {error}"))
+            })
+    }
+
+    /// Not supported yet.
+    fn cancel(&mut self) -> Result<(), AgentError> {
+        self.session()?;
+        Err(AgentError::Protocol(
+            "cancelling a turn of `claude` is not supported yet".to_owned(),
+        ))
+    }
+
+    /// Does nothing without a session, or when its process has ended already.
+    fn close(&mut self) -> Result<(), AgentError> {
+        if let Some(session) = &self.session {
+            session.process.close();
+        }
+        Ok(())
+    }
+}
+
+/// What the caller's thread and the reading thread share.
+struct Shared(Mutex<State>);
+
+struct State {
+    /// `None` once the end of the process has been sent.
+    events: Option<Sender<AgentEvent>>,
+    session_id: Option<SessionId>,
+    /// Why the adapter ended the session.
+    refused: Option<String>,
+    ended: Option<ProcessEnd>,
+}
+
+impl State {
+    fn send(&self, event: AgentEvent) {
+        if let Some(events) = &self.events {
+            // A caller that dropped the receiver wants no more events.
+            let _ = events.send(event);
+        }
+    }
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What reads `claude`.
+struct Handler {
+    shared: Arc<Shared>,
+    mapper: Mapper,
+}
+
+impl Handler {
+    /// Reads one line; the error is why the session cannot go on.
+    fn read(&mut self, number: usize, line: &[u8]) -> Result<(), String> {
+        let malformed = |reason: &str| {
+            format!("line {number} from `claude` is not a stream-json message: {reason}")
+        };
+        let message: Value =
+            serde_json::from_slice(line).map_err(|error| malformed(&error.to_string()))?;
+        let kind = message
+            .get("type")
+            .and_then(Value::as_str)
+            .ok_or_else(|| malformed("it is not an object with a `type`"))?;
+        match kind {
+            "system" if message["subtype"] == "init" => self.init(&message)?,
+            "stream_event" | "assistant" | "user" => {
+                // Mapped before the lock is taken: it may read a file.
+                let updates = self.mapper.updates(kind, &message);
+                let state = self.shared.lock();
+                for update in updates {
+                    state.send(AgentEvent::Update(Box::new(update)));
+                }
+            }
+            // `result` and the `control_*` lines are not acted on yet; other types are skipped.
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn init(&self, message: &Value) -> Result<(), String> {
+        check_version(message["claude_code_version"].as_str())?;
+        if let Some(id) = message["session_id"].as_str() {
+            self.shared.lock().session_id = Some(SessionId::new(id));
+        }
+        Ok(())
+    }
+}
+
+impl LineHandler for Handler {
+    fn line(&mut self, number: usize, line: &[u8], input: &ProcessInput) {
+        if self.shared.lock().refused.is_some() {
+            return;
+        }
+        if let Err(reason) = self.read(number, line) {
+            let mut state = self.shared.lock();
+            state.refused = Some(reason.clone());
+            state.send(AgentEvent::Error(AgentError::Protocol(reason)));
+            input.request_close();
+        }
+    }
+
+    fn ended(self: Box<Self>, end: ProcessEnd) {
+        let mut state = self.shared.lock();
+        state.ended = Some(end.clone());
+        state.send(AgentEvent::Ended(end));
+        state.events = None;
+    }
+}
+
+/// Refuses a version below [`MINIMUM_VERSION`], compared as numbers part by part, and a missing one.
+fn check_version(version: Option<&str>) -> Result<(), String> {
+    let needed = format!("this adapter needs {MINIMUM_VERSION} or newer");
+    let Some(version) = version else {
+        return Err(format!(
+            "`claude` did not say its version in `system/init`: {needed}"
+        ));
+    };
+    let parts = |version: &str| {
+        version
+            .split('.')
+            .map(|part| part.parse::<u64>().ok())
+            .collect::<Option<Vec<_>>>()
+    };
+    let Some(found) = parts(version) else {
+        return Err(format!(
+            "`claude` gave a version that is not numbers, `{version}`: {needed}"
+        ));
+    };
+    if parts(MINIMUM_VERSION).is_some_and(|minimum| found < minimum) {
+        return Err(format!("`claude` {version} is too old: {needed}"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn a_program_is_found_by_the_order_of_the_path_then_of_the_names() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let (first, second) = (folder.path().join("a"), folder.path().join("b"));
+        fs::create_dir_all(&first).expect("a folder");
+        fs::create_dir_all(&second).expect("a folder");
+        fs::write(first.join("claude.cmd"), "").expect("a file");
+        fs::write(second.join("claude.exe"), "").expect("a file");
+        let path = env::join_paths([Path::new("relative"), &first, &second]).expect("a PATH");
+        let names = ["claude.exe", "claude.cmd"];
+        assert_eq!(find_program(&path, &names), Some(first.join("claude.cmd")));
+        fs::write(first.join("claude.exe"), "").expect("a file");
+        assert_eq!(find_program(&path, &names), Some(first.join("claude.exe")));
+        assert_eq!(find_program(&path, &["other"]), None);
+    }
+
+    #[test]
+    fn a_version_that_is_not_numbers_is_refused() {
+        let error = check_version(Some("2.x")).expect_err("not numbers");
+        assert!(error.contains("not numbers"), "{error}");
+    }
+}

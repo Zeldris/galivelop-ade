@@ -11,6 +11,9 @@ use std::sync::mpsc::Receiver;
 
 pub use agent_client_protocol_schema::v1 as acp;
 
+/// The adapter of Claude Code, whose `stream-json` it turns into ACP.
+pub mod claude;
+
 /// The client of an agent that speaks ACP natively.
 pub mod client;
 
@@ -43,6 +46,18 @@ pub trait Agent {
     fn cancel(&mut self) -> Result<(), AgentError>;
     /// Ends the session and its process: stdin closed, then killed after [`process::CLOSE_GRACE`].
     fn close(&mut self) -> Result<(), AgentError>;
+}
+
+/// Refuses a session folder that is not an absolute path to a folder. Checked before spawning: spawning in a folder
+/// that is not there fails as if the program were the one missing.
+fn check_session_folder(cwd: &Path) -> Result<(), AgentError> {
+    if !cwd.is_absolute() {
+        return Err(AgentError::RelativeFolder(cwd.to_owned()));
+    }
+    if !cwd.is_dir() {
+        return Err(AgentError::MissingFolder(cwd.to_owned()));
+    }
+    Ok(())
 }
 
 /// What an agent sends during its session.
