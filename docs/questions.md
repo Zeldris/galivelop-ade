@@ -1354,42 +1354,54 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-151
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Claude adapter: claude's usage is mapped to ACP with the cache tokens inside the total and thought_tokens from thinking_tokens. Keep it (a) or leave the cache out of the total (b)?
 - Recommendation: a: keep it
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-152
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Claude adapter: a policy answering cancelled without cancel() sends deny with interrupt, and the error_during_execution that follows is an error event. Treat it as a cancelled turn too (a) or keep the literal 'after a cancel' (b)?
 - Recommendation: a: treat it as a cancelled turn too
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-153
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Claude adapter: a success result with is_error true (API errors) ends as end_turn, as done-when 12 says. Make it an error event (a) or keep it (b)?
 - Recommendation: a: make it an error event
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-154
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Claude adapter: unknown control_request subtypes are skipped, so claude may wait for an answer. Answer them with a control_response error in a later task (a) or keep skipping them (b)?
 - Recommendation: a: answer with a control_response error, in a later task
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-155
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: The glossary defines Turn as one model reply and what the harness does with it (roadmap T19 traces per turn in that sense), but T6's code, following ACP, calls a turn everything from a prompt to its stop reason, with many replies and tool calls. a: change the glossary to ACP's meaning and name the single reply a model call; b: keep the glossary and name the code's turn differently; c: keep both meanings, each qualified (prompt turn, model turn)
 - Recommendation: a: redefine Turn as ACP's prompt turn (one prompt and everything the agent does until its stop reason), name the single model reply a model call, and reword T19 to match
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-156
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: T6 done-when 15 asks for a test on a recording for every mapped row, but two stay tested only on hand-made lines: MultiEdit (claude 2.1.337 did not offer it, even named in --tools) and the text of thinking deltas (every thinking block recorded with haiku was empty). a: accept hand-made lines for those two and note the exception in the record; b: keep T6 open until they are recorded with another model or claude version, spending the person's claude account
 - Recommendation: a: accept the hand-made lines for those two and note the exception in done-when 15
+- Answer: a
+- Answered: 2026-12-05

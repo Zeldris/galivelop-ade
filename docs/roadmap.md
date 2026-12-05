@@ -62,7 +62,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 |---|---|---|
 | T17 | `gvc` adapter over ACP, model picker from `gvc`'s measured catalogue and the machine level ([ADR 0002](adr/0002-gvc-is-the-local-harness.md)) | pending |
 | T18 | GPU lock view: who holds it and who waits (`grun.lock/1`); warning before starting heavy work while it is held | pending |
-| T19 | Turn trace: rendered prompt, token counts, sampling settings, actions and their results per turn (`gdev.event/1`) | pending |
+| T19 | Model call trace: rendered prompt, token counts, sampling settings, actions and their results per model call (`gdev.event/1`) | pending |
 | T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
 | T36 | State persistence sweep: the six open T4 minors of `crates/gvade-core/src/state.rs` and its failure tests in `docs/records/pending.md` | pending |
 | T38 | Workflow card sweep: the six open T5 minors of `crates/gvade-core/src/workflow.rs`, its tests and `crates/gvade/src/views/workflow_band.rs` in `docs/records/pending.md`, and the three T37 minors listed there under T38 (Q-139) | pending |
