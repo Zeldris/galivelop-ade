@@ -964,3 +964,38 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Accept: closing stays an explicit action
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-108
+- Refs: T4
+- Status: open
+- Asked: 2026-12-05
+- Question: Retro P1: send the workflow a proposal to split gw-orchestrate-dealer/SKILL.md (350k tokens dragged)?
+- Recommendation: Yes
+
+## Q-109
+- Refs: T4
+- Status: open
+- Asked: 2026-12-05
+- Question: Retro P2: send the workflow the merge-branch.sh fix for the metrics ledger (false CONFLICT, worktrees left behind)?
+- Recommendation: Yes
+
+## Q-110
+- Refs: T4
+- Status: open
+- Asked: 2026-12-05
+- Question: Retro P3: send the workflow a check that rejects empty decision entry sections at a chunk's merge?
+- Recommendation: Yes
+
+## Q-111
+- Refs: T4
+- Status: open
+- Asked: 2026-12-05
+- Question: Retro P4: send the workflow a change so gw-reviewer does not fork a nested review agent?
+- Recommendation: Yes
+
+## Q-112
+- Refs: T4
+- Status: open
+- Asked: 2026-12-05
+- Question: Retro P5: add T36 to 0.2, a sweep of the six open T4 minors on state persistence?
+- Recommendation: Yes
