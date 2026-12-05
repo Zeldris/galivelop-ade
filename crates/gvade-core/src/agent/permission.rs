@@ -129,14 +129,22 @@ impl PermissionDesk {
 
     /// Answers every pending request `cancelled`, oldest first, and any that still arrives for this turn.
     pub fn cancel_turn(&self) {
+        self.cancel_turn_after(|| ());
+    }
+
+    /// [`PermissionDesk::cancel_turn`], with `tell` run in between: when it runs no pending request can be answered
+    /// by the policy any more, and none has been answered `cancelled` yet. For telling the agent of the cancel first.
+    pub fn cancel_turn_after<T>(&self, tell: impl FnOnce() -> T) -> T {
         let waiting = {
             let mut pending = lock(&self.pending);
             pending.cancelled = true;
             std::mem::take(&mut pending.waiting)
         };
+        let told = tell();
         for answer in waiting.into_values() {
             answer(RequestPermissionOutcome::Cancelled);
         }
+        told
     }
 
     /// Forgets a request the agent abandoned, without answering it; `false` when it no longer waits.
@@ -149,5 +157,39 @@ impl PermissionDesk {
     /// How many requests wait for an answer.
     pub fn pending(&self) -> usize {
         lock(&self.pending).waiting.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::super::acp::{ToolCallUpdate, ToolCallUpdateFields};
+    use super::*;
+
+    #[test]
+    fn while_the_agent_is_told_of_a_cancel_the_policy_can_no_longer_answer() {
+        let (asked, replies) = mpsc::channel();
+        let asked = Mutex::new(asked);
+        let desk = PermissionDesk::new(Arc::new(
+            move |_: &RequestPermissionRequest, reply: PermissionReply| {
+                let _ = asked.lock().expect("the sender").send(reply);
+            },
+        ));
+        let call = ToolCallUpdate::new("call", ToolCallUpdateFields::new());
+        let request = RequestPermissionRequest::new("session", call, Vec::new());
+        let (answered, outcomes) = mpsc::channel();
+        desk.ask(&request, move |outcome| {
+            let _ = answered.send(outcome);
+        });
+        let reply = replies.try_recv().expect("the reply");
+        desk.cancel_turn_after(|| {
+            assert!(!reply.select("allow"), "answered during the cancel");
+            assert!(
+                outcomes.try_recv().is_err(),
+                "answered before the agent was told"
+            );
+        });
+        assert_eq!(outcomes.try_recv(), Ok(RequestPermissionOutcome::Cancelled));
     }
 }
