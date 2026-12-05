@@ -54,8 +54,20 @@ Where a model runs: a remote API (Anthropic, OpenAI-compatible) or a local serve
 _Avoid_: backend, engine, host
 
 **Agent session**:
-One conversation between the person and one agent, working in its own worktree and branch of a repo.
+One conversation between the person and one agent, working in its own worktree and branch of a repo; the worktree is
+`<repo>/.claude/worktrees/<name>` and the branch `agent/<name>` (T7). Lives in `gvade-core` (sessions) and in the app
+state file.
 _Avoid_: chat, thread, run
+
+**Session base**:
+The commit an agent session was cut from (the workspace's HEAD when it was created) and the branch HEAD was on; a
+session is merged when its branch tip is an ancestor of that branch's current tip.
+_Avoid_: parent, origin
+
+**Cleanup view**:
+The view that lists a workspace's ended agent sessions, with whether each is merged, dirty or unpushed, plus foreign
+and orphan worktrees, and removes or forgets them.
+_Avoid_: trash, archive, garbage
 
 **Harness**:
 The program that turns a model's replies into actions on a repo (read, search, edit, finish) under the person's
