@@ -58,14 +58,14 @@ pub trait LineHandler: Send + 'static {
 }
 
 #[derive(Default)]
-struct Input {
+struct InputState {
     stdin: Mutex<Option<ChildStdin>>,
     close_requested: AtomicBool,
 }
 
 /// Writes to a process and asks for its end. Clones share it.
 #[derive(Clone)]
-pub struct ProcessInput(Arc<Input>);
+pub struct ProcessInput(Arc<InputState>);
 
 impl ProcessInput {
     /// Writes `line` and a line ending to the process's stdin.
@@ -148,9 +148,9 @@ impl ChildProcess {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let input = ProcessInput(Arc::new(Input {
+        let input = ProcessInput(Arc::new(InputState {
             stdin: Mutex::new(child.stdin.take()),
-            ..Input::default()
+            ..InputState::default()
         }));
         let handler: Handler = Arc::new(Mutex::new(Some(Box::new(handler))));
         let tail = Arc::new(Mutex::new(Tail::default()));
