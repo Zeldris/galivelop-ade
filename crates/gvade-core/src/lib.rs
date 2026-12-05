@@ -1,5 +1,8 @@
 //! Domain core of Galivelop ADE. It has no UI dependency and is tested without a display.
 
+/// Driving an agent session through one model, ACP v1 (ADR 0001).
+pub mod agent;
+
 /// Reading a file of a workspace for the read-only view.
 pub mod content;
 
