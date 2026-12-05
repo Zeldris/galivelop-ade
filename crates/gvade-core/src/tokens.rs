@@ -228,7 +228,7 @@ pub const DURACION_TRANSICION_MS: u32 = 200;
 
 pub const FUENTE_TITULOS: &[&str] = &["Big Shoulders Display Variable", "Big Shoulders Display", "Arial Narrow", "sans-serif"];
 pub const FUENTE_TEXTO: &[&str] = &["Literata Variable", "Literata", "Georgia", "Times New Roman", "serif"];
-pub const FUENTE_DATOS: &[&str] = &["JetBrains Mono Variable", "JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"];
+pub const FUENTE_DATOS: &[&str] = &["JetBrains Mono Variable", "JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"];
 pub const PESO_TITULOS: &[u16] = &[700, 800];
 pub const PESO_TEXTO: &[u16] = &[400, 600];
 pub const PESO_DATOS: &[u16] = &[400, 500];

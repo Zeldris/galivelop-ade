@@ -584,9 +584,10 @@ fn the_missing_notice_fits_the_narrowest_tree_at_every_scale() {
             assert!(button.inside(tree), "{name} {button:?} in {tree:?}");
             assert!(button.height() >= tokens::OBJETIVO_TACTIL * scale - 0.5);
             assert!(text.inside(button), "{name}: {text:?} in {button:?}");
-            // Not cut to an ellipsis, which would leave it narrower.
+            // Not cut to an ellipsis, which would leave it narrower. 8 px is under a letter of every
+            // data font: Consolas, the narrowest, takes 8.8.
             let letters = name.len() as f32;
-            assert!(text.width() > 9. * letters * scale, "{name}: {text:?}");
+            assert!(text.width() > 8. * letters * scale, "{name}: {text:?}");
             button
         });
         assert!(!buttons[0].overlaps(buttons[1]), "{buttons:?}");
@@ -595,6 +596,26 @@ fn the_missing_notice_fits_the_narrowest_tree_at_every_scale() {
         assert!(notice.inside(tree), "{notice:?} in {tree:?}");
         assert!(!notice.overlaps(buttons[0]), "{notice:?} {buttons:?}");
     }
+}
+
+/// Fails where no family of the data stack is installed and the generic `monospace` names none.
+#[test]
+fn the_data_font_is_monospaced() {
+    // Longer than the view, so that each row is as wide as its text.
+    let lines = ["i".repeat(500), "W".repeat(500)];
+    let place = place(|root| {
+        write(root, "narrow.txt", &lines[0]);
+        write(root, "wide.txt", &lines[1]);
+    });
+    let (mut runner, _) = start(&place, WIDE, 1.);
+    let [narrow, wide] =
+        [("narrow.txt", &lines[0]), ("wide.txt", &lines[1])].map(|(name, text)| {
+            choose(&mut runner, name);
+            wait(&mut runner, name, |r| reads(r, text));
+            settle(&mut runner);
+            line(&runner, text).width()
+        });
+    assert!((narrow - wide).abs() < 1., "{narrow} and {wide}");
 }
 
 #[test]
