@@ -36,6 +36,7 @@ stdout, in the order the script sent and received them.
 | `interrupt.jsonl` | `interrupt` sent after the second text delta |
 | `write_over.jsonl` | a `Read`, then a `Write` over the existing `notes.txt`, allowed |
 | `interrupt_permission.jsonl` | `interrupt` sent while a `Write` permission waits, then the request answered `cancelled`, as the adapter does |
+| `policy_cancelled.jsonl` | a `Write` permission answered `cancelled` (`deny` with `interrupt: true`) and no `interrupt` request, as the adapter does when its policy cancels |
 | `max_turns.jsonl` | `--max-turns 1`: a `Read`, then a `result` with subtype `error_max_turns` |
 | `notebook_edit.jsonl` | a `Read`, then a `NotebookEdit` allowed |
 | `grep.jsonl` | a `Grep` |
@@ -74,13 +75,17 @@ Compared with section C of [`docs/research/acp-and-claude-stream.md`](../../../.
   with `"aborted":true`, a `user` line with the text `[Request interrupted by user]`, `content_block_stop`,
   `message_delta`, `message_stop` (with `abandoned_blocks`) and a `result` with subtype `error_during_execution`,
   `is_error` true, `terminal_reason` `aborted_streaming`, `stop_reason` null, an `errors` list and **no `result`
-  text**. After stdin closes, `claude` then exits with status 1 (also in `interrupt_permission` and `max_turns`;
-  0 in the other cases).
+  text**. After stdin closes, `claude` then exits with status 1 (also in `interrupt_permission`, `policy_cancelled`
+  and `max_turns`; 0 in the other cases).
 - An `interrupt` while a permission waits (`interrupt_permission`, the request answered right after it): `claude`
   sends `control_cancel_request` for that request, then the answer to the interrupt, a `user` line with the rejected
   `tool_result`, one with the text `[Request interrupted by user for tool use]`, and a `result` with
   `error_during_execution` and `terminal_reason` `aborted_tools`. An exploratory run that never answered the request
   (not checked in; 2.1.337, 2026-12-05) showed the same: `claude` does send `control_cancel_request`.
+- A `deny` with `interrupt: true` and no `interrupt` request (`policy_cancelled`) ends the turn too: a `user` line
+  with the rejected `tool_result`, one with the text `[Request interrupted by user for tool use]`, and a `result`
+  with `error_during_execution`, `is_error` true, `terminal_reason` `aborted_tools`, `stop_reason` `tool_use` and an
+  `errors` list. No `control_cancel_request` comes.
 - Lines the research does not list: `system` with subtype `status` (`"status":"requesting"`) and
   `rate_limit_event`.
 - Extra fields: `assistant.wire_tool_inputs`, `assistant.request_id`, `stream_event.api_message_id` and

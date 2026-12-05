@@ -90,6 +90,13 @@ CASES = {
         "answers": {"Write": "deny"},
         "interrupt_on_permission": True,
     },
+    # What the adapter does when its policy answers cancelled: no interrupt request.
+    "policy_cancelled": {
+        "prompt": "Use the Write tool to create new.txt with the content hi. Then reply: done.",
+        "tools": ["Write"],
+        "answers": {"Write": "deny"},
+        "cancel_on_permission": True,
+    },
     "max_turns": {
         "prompt": "Use the Read tool on notes.txt, then reply with its first line only.",
         "tools": ["Read"],
@@ -432,10 +439,15 @@ def interrupt_line():
     return {"type": "control_request", "request_id": "req_2_interrupt", "request": {"subtype": "interrupt"}}
 
 
+def cancelled_answer(line):
+    """The adapter's answer to a request answered `cancelled`."""
+    return {"type": "control_response", "response": {
+        "subtype": "success", "request_id": line["request_id"], "response": CANCELLED}}
+
+
 def cancel_lines(line):
     """As the adapter's cancel: the interrupt first, then the waiting request answered `cancelled`."""
-    return [interrupt_line(), {"type": "control_response", "response": {
-        "subtype": "success", "request_id": line["request_id"], "response": CANCELLED}}]
+    return [interrupt_line(), cancelled_answer(line)]
 
 
 def run_case(case, command, repo, env, options, records, refused, stderr_path):
@@ -490,6 +502,8 @@ def run_case(case, command, repo, env, options, records, refused, stderr_path):
                     for reply in cancel_lines(line):
                         send(reply)
                     interrupted = True
+                elif case.get("cancel_on_permission") and line["request"].get("subtype") == "can_use_tool":
+                    send(cancelled_answer(line))
                 else:
                     send(answer_to(case, line, repo, refused))
             elif kind == "stream_event" and (line["event"].get("delta") or {}).get("type") == "text_delta":
@@ -525,6 +539,15 @@ def missing(case, records, refused=()):
     if "interrupt_after_text_deltas" in case or "interrupt_on_permission" in case:
         if not any(r["dir"] == "in" and r["line"].get("type") == "control_request" for r in records):
             problems.append("the turn ended before the interrupt")
+    if case.get("cancel_on_permission"):
+        sent = [r["line"] for r in records if r["dir"] == "in"]
+        writes = {line.get("request_id") for line in out if line.get("type") == "control_request"
+                  and line["request"].get("tool_name") == "Write"}
+        if not any(line.get("type") == "control_response" and line["response"].get("response") == CANCELLED
+                   and line["response"].get("request_id") in writes for line in sent):
+            problems.append("no Write permission answered cancelled")
+        if any(line.get("type") == "control_request" for line in sent):
+            problems.append("a control request was sent")
     return problems
 
 
