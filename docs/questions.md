@@ -1120,42 +1120,54 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-125
 - Refs: T5
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: gw-opt-tokens P1: until the workflow ships Q-111, every gw-reviewer brief says to review the diff itself and not invoke /code-review (this session it forked a background review of 266k input whose result was never read), recorded in .claude/gw/gw-opt-tokens.md?
 - Recommendation: Yes
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-126
 - Refs: T5
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: gw-opt-tokens P2: at the start of a design, read the roadmap row with roadmap.py show and open questions with questions.py instead of sed ranges of roadmap.md, GLOSSARY.md and questions.md (each read 4 times here, ~220k dragged), recorded in .claude/gw/gw-opt-tokens.md?
 - Recommendation: Yes
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-127
 - Refs: T5
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: gw-opt-tokens P3: once a design is closed and recorded, the orchestrating session moves to Sonnet medium (the selector's rule for orchestrating sessions); this session ran 74 calls, 6.05M input, on Opus, about half after the design closed. Block reviews stay on Opus gw-reviewer as the counterweight?
 - Recommendation: Yes, as a recommendation the selector line gives once the design record is written
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-128
 - Refs: T5
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P4: T38 in 0.2, a workflow card sweep that clears the six open T5 minors in docs/records/pending.md (core: the gw.json failure tests that only match the variant, read_source's stat-then-open, the pending count's '- ' rule against handoff.py; band: the '0 open questions' line when the questions file is missing, bidi and format characters in card text, notices cut to one line)?
 - Recommendation: Yes, in 0.2
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-129
 - Refs: T5
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P5 (workflow): the gw-orchestrate-dealer brief asks a worker for one red-without-fix.sh run per finding, naming its test, instead of one run over the whole test target, where a test that passes without its fix hides behind the others that go red?
 - Recommendation: Yes, to the workflow
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-130
 - Refs: T5
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P6 (workflow): the Stop hook that reports uncommitted changes stays quiet while a dealt subagent is still running (its own commit carries them); this session it asked twice to commit a log the worker was about to commit?
 - Recommendation: Yes, to the workflow
+- Answer: ok
+- Answered: 2026-12-05

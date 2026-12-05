@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t5-workflow-card`, cut from `version/0.1.0` (`b6821ff`) with T4's closing log commit merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T5 (workflow card) in progress, record `docs/tasks/T5.md`: chunks A and B done (core, then the band under the header); block reviews of A and B done and their medium findings fixed (minors in `docs/records/pending.md`), so phase 1 has nothing left; phase 2 (gw-opt-tokens, retro presented to the person) next. T37 (answering questions from the ADE) added to `0.1`. Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell). T5 (workflow card) in progress, record `docs/tasks/T5.md`: chunks A and B done (core, then the band under the header); block reviews of A and B done and their medium findings fixed (minors in `docs/records/pending.md`), so phase 1 has nothing left; phase 2 done (retro `docs/records/retro-2026-12-05-t5.md`, Q-125 to Q-130 approved: project notes for briefs and the selector, T38 sweep in 0.2, two proposals to the workflow). T37 (answering questions from the ADE) added to `0.1`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `b6821ff`; CI on its head `5482b66` green on Linux and Windows (Windows: 266 passed, 0 failed). `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Phase 2 before the pull request to `version/0.1.0`: run gw-opt-tokens and the retro and present their proposals to the person; then `reviewed.sh`, the pull request (pr skill) and its CI; merge only when the person confirms. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md` and `docs/tasks/T5.md` |
+| **Next step** | Phase 3: `reviewed.sh`, the pull request to `version/0.1.0` (pr skill) and its CI; merge only when the person confirms. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md` and `docs/tasks/T5.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
