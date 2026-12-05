@@ -8,16 +8,16 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t37-answer-questions`, cut from `version/0.1.0` (`a9621b2`) with T5's closing log commit merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T37 done: merged into `version/0.1.0` by PR #9; retro approved and applied (Q-136…Q-139). Next task not started. Compaction budget: 1 |
+| **Branch** | `t6-acp-core`, cut from `version/0.1.0` (`7f1412e`) with T37's closing commit (`41e8855`) merged in; goes back to `version/0.1.0` by pull request |
+| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter) in design: research in `docs/research/acp-and-claude-stream.md`, questions Q-140…Q-146 open, no record yet. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `7f1412e` (PR #9); CI on `3c1b6e0` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | The next `0.1` row of `docs/roadmap.md`, on a branch cut from `version/0.1.0` with this branch's closing commit merged in. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md` and `T37.md` |
+| **Next step** | Get Q-140…Q-146 answered, then write `docs/tasks/T6.md` with its chunks and deal them (`gw-orchestrate-dealer`). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md` and `T37.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
 
-The workflow install. `main` does not exist on the remote yet. The person wants `main` as the default branch, created from the install commit `15ed205`; the `review-before-main` guard blocks the agent from creating it through the API, so the person runs it (`gh api -X POST repos/Zeldris/galivelop-ade/git/refs -f ref=refs/heads/main -f sha=15ed205…` then `gh repo edit --default-branch main`). Branch flow (the person, 2026-12-04): work branch → PR → `version/<x.y.z>` → PR → `main`; `pushToProtected` is now `pr`, written in `AGENTS.md` project rules.
+The workflow install. `main` exists on the remote (`8203216`) and is the default branch. Branch flow (the person, 2026-12-04): work branch → PR → `version/<x.y.z>` → PR → `main`; `pushToProtected` is now `pr`, written in `AGENTS.md` project rules.
 
 ## F0 scope (as stated by the person, 2026-12-04)
 
