@@ -154,7 +154,11 @@ fn delta(event: &Value) -> Option<SessionUpdate> {
         return None;
     }
     let delta = &event["delta"];
-    let chunk = |text: &Value| Some(ContentChunk::new(text.as_str()?.to_owned().into()));
+    // `claude` sends deltas with empty text (thinking it does not show).
+    let chunk = |text: &Value| {
+        let text = text.as_str().filter(|text| !text.is_empty())?;
+        Some(ContentChunk::new(text.to_owned().into()))
+    };
     match delta["type"].as_str()? {
         "text_delta" => chunk(&delta["text"]).map(SessionUpdate::AgentMessageChunk),
         "thinking_delta" => chunk(&delta["thinking"]).map(SessionUpdate::AgentThoughtChunk),
