@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use super::Agent;
-use super::claude::ClaudeAgent;
+use super::claude::{self, ClaudeAgent};
 use super::client::AcpAgent;
 
 /// An ACP agent of the table: the program to find on the `PATH` and the arguments that make it speak ACP on its
@@ -23,12 +23,11 @@ pub struct AcpEntry {
 /// The command line of each agent is the one its own documentation gives, checked on 2026-12-06:
 ///
 /// - Gemini CLI, `gemini --acp`: `docs/cli/acp-mode.md` of <https://github.com/google-gemini/gemini-cli> ("To start
-///   Gemini CLI in ACP mode, use the `--acp` flag"); `--experimental-acp` is the deprecated spelling of its source.
+///   Gemini CLI in ACP mode, use the `--acp` flag").
 /// - opencode, `opencode acp`: <https://opencode.ai/docs/acp/> ("`opencode acp` runs OpenCode as an Agent Client
 ///   Protocol agent").
 /// - Codex, `codex-acp` with no arguments: the README of <https://github.com/agentclientprotocol/codex-acp>, where
 ///   `codex-acp` "is a stdio ACP agent server", installed by `npm install -g @agentclientprotocol/codex-acp`.
-///   The Codex CLI itself does not speak ACP.
 pub const ACP_AGENTS: [AcpEntry; 3] = [
     AcpEntry {
         id: "gemini",
@@ -49,9 +48,6 @@ pub const ACP_AGENTS: [AcpEntry; 3] = [
         args: &[],
     },
 ];
-
-/// The program of Claude Code, which the adapter of [`ClaudeAgent`] runs itself.
-pub const CLAUDE_PROGRAM: &str = "claude";
 
 /// What an offered agent is run with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +99,7 @@ pub fn offered() -> Vec<Offered> {
 
 /// The agents offered when `find` says where each program is, or that it is nowhere.
 pub fn offered_with(find: impl Fn(&str) -> Option<PathBuf>) -> Vec<Offered> {
-    let claude = ("claude", "Claude Code", CLAUDE_PROGRAM, Way::Claude);
+    let claude = ("claude", "Claude Code", claude::PROGRAM, Way::Claude);
     let table = ACP_AGENTS
         .iter()
         .map(|entry| (entry.id, entry.name, entry.program, Way::Acp(entry.args)));
@@ -120,18 +116,10 @@ pub fn offered_with(find: impl Fn(&str) -> Option<PathBuf>) -> Vec<Offered> {
         .collect()
 }
 
-/// The first file called `program` in the first absolute folder of `path` that has one; on Windows, also as an
-/// `.exe` or `.cmd`, which is how these programs are installed there.
+/// The first program called `program` (with its Windows names) that can be run, in the first absolute folder of
+/// `path` that has one.
 pub fn find_on_path(path: &OsStr, program: &str) -> Option<PathBuf> {
-    let names: Vec<String> = if cfg!(windows) {
-        vec![format!("{program}.exe"), format!("{program}.cmd")]
-    } else {
-        vec![program.to_owned()]
-    };
-    env::split_paths(path)
-        .filter(|folder| folder.is_absolute())
-        .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
-        .find(|candidate| candidate.is_file())
+    claude::find_program(path, &claude::program_names(program))
 }
 
 #[cfg(test)]
@@ -139,6 +127,30 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    /// Writes a file that can be run.
+    fn runnable(file: &std::path::Path) {
+        fs::write(file, "").expect("a file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(file, fs::Permissions::from_mode(0o755)).expect("a mode");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_run_is_not_offered() {
+        let folder = tempfile::tempdir().expect("a folder");
+        fs::write(folder.path().join("gemini"), "").expect("a file");
+        runnable(&folder.path().join("opencode"));
+        let path = folder.path().as_os_str();
+        let ids: Vec<_> = offered_with(|program| find_on_path(path, program))
+            .iter()
+            .map(|agent| agent.id)
+            .collect();
+        assert_eq!(ids, ["opencode"]);
+    }
 
     fn found_all(program: &str) -> Option<PathBuf> {
         Some(PathBuf::from("/bin").join(program))
@@ -207,10 +219,10 @@ mod tests {
         } else {
             "gemini"
         };
-        fs::write(second.join(name), "").expect("a file");
+        runnable(&second.join(name));
         let path = env::join_paths([&PathBuf::from("relative"), &first, &second]).expect("a PATH");
         assert_eq!(find_on_path(&path, "gemini"), Some(second.join(name)));
-        fs::write(first.join(name), "").expect("a file");
+        runnable(&first.join(name));
         assert_eq!(find_on_path(&path, "gemini"), Some(first.join(name)));
         assert_eq!(find_on_path(&path, "opencode"), None);
     }

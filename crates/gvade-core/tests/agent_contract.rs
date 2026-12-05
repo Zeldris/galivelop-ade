@@ -32,6 +32,7 @@ fn main() {
             the_session_id_is_none_until_the_agent_tells_it,
             after_a_malformed_line_every_call_returns_protocol_naming_the_line,
             a_new_session_is_refused_while_one_is_open,
+            a_version_that_never_comes_is_given_up_with_everything_it_started,
         ],
     );
 }
@@ -46,7 +47,7 @@ enum Kind {
 const KINDS: [Kind; 2] = [Kind::Claude, Kind::Acp];
 
 impl Kind {
-    fn agent(self, case: &'static str) -> Box<dyn Agent> {
+    fn agent(self, case: &str) -> Box<dyn Agent> {
         let mode = format!("{}:{case}", self.name());
         match self {
             Self::Claude => Box::new(ClaudeAgent::with_command(move || {
@@ -115,8 +116,26 @@ fn drain() {
     }
 }
 
+/// Keeps running a while after a malformed line, as an agent that is slow to exit does.
+fn linger() {
+    std::thread::sleep(Duration::from_secs(4));
+}
+
 fn fake_claude(case: &str) {
-    if env::args().nth(1).as_deref() == Some("--version") {
+    if env::args().nth(1).as_deref() == Some("--version") || case.starts_with("sleeper:") {
+        if let Some(pidfile) = case.strip_prefix("hung:") {
+            // A shim: the real program is a process of its own, holding the same pipe open.
+            let mut grandchild = harness::fake_child(&format!("claude:sleeper:{pidfile}"))
+                .spawn()
+                .expect("the grandchild");
+            let _ = grandchild.wait();
+            return;
+        }
+        if let Some(pidfile) = case.strip_prefix("sleeper:") {
+            std::fs::write(pidfile, std::process::id().to_string()).expect("the pid");
+            std::thread::sleep(Duration::from_secs(120));
+            return;
+        }
         match case {
             "old" => println!("2.1.336 (Claude Code)"),
             "missing" => {}
@@ -137,6 +156,7 @@ fn fake_claude(case: &str) {
     }));
     if case == "malformed" {
         println!("this is not JSON");
+        linger();
     }
     drain();
 }
@@ -177,6 +197,7 @@ fn fake_acp(case: &str) {
     }));
     if case == "malformed" {
         println!("this is not JSON-RPC");
+        linger();
     }
     drain();
 }
@@ -189,7 +210,7 @@ fn never() -> Arc<dyn PermissionPolicy> {
 
 fn start(
     kind: Kind,
-    case: &'static str,
+    case: &str,
     folder: &Path,
 ) -> (Box<dyn Agent>, Result<Receiver<AgentEvent>, AgentError>) {
     let mut agent = kind.agent(case);
@@ -211,7 +232,7 @@ fn next(events: &Receiver<AgentEvent>) -> AgentEvent {
 
 // The cases.
 
-fn refused_at_start(kind: Kind, case: &'static str, said: &[&str]) {
+fn refused_at_start(kind: Kind, case: &str, said: &[&str]) {
     let folder = TempDir::new().expect("a folder");
     let (mut agent, started) = start(kind, case, folder.path());
     let error = started.expect_err("the version is refused");
@@ -270,15 +291,24 @@ fn after_a_malformed_line_every_call_returns_protocol_naming_the_line() {
         let (mut agent, started) = start(kind, "malformed", folder.path());
         let events = started.expect("started");
         agent.prompt("hi").expect("the prompt");
+        // The error comes with the line, well before the process is gone (it lingers for 4 seconds).
         let error = loop {
-            if let AgentEvent::Error(error) = next(&events) {
+            let event = events
+                .recv_timeout(Duration::from_secs(1))
+                .expect("the error, before the process has ended");
+            if let AgentEvent::Error(error) = event {
                 break error;
             }
         };
         let line = format!("line {} ", kind.malformed_line());
         let first = protocol(kind, error);
         assert!(first.contains(&line), "{kind:?}: {first}");
-        // Once the process is gone, which is the last event.
+        // At once, while the fake agent is still running: it lingers before it exits.
+        for error in [agent.prompt("more"), agent.cancel()] {
+            let message = protocol(kind, error.expect_err("the session is refused"));
+            assert_eq!(message, first, "{kind:?}");
+        }
+        // Once the process is gone, which is the last event, nothing changes.
         while !matches!(next(&events), AgentEvent::Ended(_)) {}
         for error in [agent.prompt("more"), agent.cancel()] {
             let message = protocol(kind, error.expect_err("the session is over"));
@@ -301,3 +331,45 @@ fn a_new_session_is_refused_while_one_is_open() {
         agent.close().expect("closed");
     }
 }
+
+/// Whether the process `pid` is running (a zombie is not).
+#[cfg(unix)]
+fn running(pid: &str) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Ok(stat) => !stat
+            .rsplit(')')
+            .next()
+            .unwrap_or("")
+            .trim_start()
+            .starts_with('Z'),
+        Err(_) => false,
+    }
+}
+
+#[cfg(unix)]
+fn a_version_that_never_comes_is_given_up_with_everything_it_started() {
+    let folder = TempDir::new().expect("a folder");
+    let pidfile = folder.path().join("pid");
+    let mut agent = Kind::Claude.agent(&format!("hung:{}", pidfile.display()));
+    let began = std::time::Instant::now();
+    let error = agent
+        .start_session(folder.path(), never())
+        .expect_err("no version, no session");
+    let message = protocol(Kind::Claude, error);
+    assert!(message.contains("did not answer `--version`"), "{message}");
+    assert!(
+        began.elapsed() < Duration::from_secs(30),
+        "it waited for the pipe"
+    );
+    let pid = std::fs::read_to_string(&pidfile).expect("the grandchild ran");
+    // The group is killed, not only its leader.
+    let mut waited = 0;
+    while running(&pid) && waited < 50 {
+        std::thread::sleep(Duration::from_millis(100));
+        waited += 1;
+    }
+    assert!(!running(&pid), "the grandchild {pid} is still running");
+}
+
+#[cfg(not(unix))]
+fn a_version_that_never_comes_is_given_up_with_everything_it_started() {}

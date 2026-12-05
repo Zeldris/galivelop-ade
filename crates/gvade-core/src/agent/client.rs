@@ -18,7 +18,7 @@ use super::acp::{
     PromptResponse, Request, RequestPermissionRequest, RequestPermissionResponse, SessionId,
     SessionNotification, SessionUpdate,
 };
-use super::jsonrpc::{RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
+use super::jsonrpc::{MalformedLine, RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
 use super::permission::{PermissionDesk, PermissionPolicy};
 use super::process::ProcessEnd;
 use super::{Agent, AgentError, AgentEvent, Spend, check_session_folder};
@@ -319,17 +319,22 @@ impl RpcHandler for Handler {
         state.send(AgentEvent::Update(Box::new(update)));
     }
 
+    fn malformed(&mut self, malformed: &MalformedLine) {
+        // At once, not when the process is gone: it may take its grace to go, and the caller is refused meanwhile.
+        let mut state = self.shared.lock();
+        let reason = malformed.to_string();
+        state.refused = Some(reason.clone());
+        state.in_turn = false;
+        state.send(AgentEvent::Error(AgentError::Protocol(reason)));
+    }
+
     fn ended(self: Box<Self>, end: RpcEnd) {
         // Nothing can be written any more: this only releases the requests still waiting.
         self.desk.cancel_turn();
         let mut state = self.shared.lock();
         state.ended = Some(end.process.clone());
-        if let Some(malformed) = &end.malformed {
-            state.refused = Some(malformed.to_string());
-            state.send(AgentEvent::Error(AgentError::Protocol(
-                malformed.to_string(),
-            )));
-        } else if state.in_turn && !state.closing {
+        // A malformed line has told its error already.
+        if end.malformed.is_none() && state.in_turn && !state.closing {
             state.send(AgentEvent::Error(AgentError::Ended(end.process.clone())));
         }
         state.in_turn = false;

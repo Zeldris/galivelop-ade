@@ -10,6 +10,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -32,6 +33,9 @@ use updates::Mapper;
 
 /// The oldest `claude` the adapter accepts: the one its recordings come from (2.1.337, 2026-12-05).
 pub const MINIMUM_VERSION: &str = "2.1.337";
+
+/// The program of Claude Code.
+pub const PROGRAM: &str = "claude";
 
 /// How long `claude --version` has to answer.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
@@ -99,17 +103,42 @@ pub fn program_in_path() -> PathBuf {
     let found = cfg!(windows)
         .then(|| env::var_os("PATH"))
         .flatten()
-        .and_then(|path| find_program(&path, &["claude.exe", "claude.cmd"]));
+        .and_then(|path| find_program(&path, &program_names(PROGRAM)));
     // Not found: spawning the bare name reports it.
-    found.unwrap_or_else(|| PathBuf::from("claude"))
+    found.unwrap_or_else(|| PathBuf::from(PROGRAM))
 }
 
-/// The first of `names` in the first absolute folder of `path` that has one.
-fn find_program(path: &OsStr, names: &[&str]) -> Option<PathBuf> {
+/// The file names `program` is installed under: on Windows an `.exe`, or a `.cmd` shim.
+pub(super) fn program_names(program: &str) -> Vec<String> {
+    if cfg!(windows) {
+        vec![format!("{program}.exe"), format!("{program}.cmd")]
+    } else {
+        vec![program.to_owned()]
+    }
+}
+
+/// The first of `names` in the first absolute folder of `path` that has one that can be run: on Unix a file with an
+/// execute bit, as the shell finds it.
+pub(super) fn find_program(path: &OsStr, names: &[impl AsRef<str>]) -> Option<PathBuf> {
     env::split_paths(path)
         .filter(|folder| folder.is_absolute())
-        .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
-        .find(|candidate| candidate.is_file())
+        .flat_map(|folder| names.iter().map(move |name| folder.join(name.as_ref())))
+        .find(|candidate| can_run(candidate))
+}
+
+fn can_run(candidate: &Path) -> bool {
+    let Ok(metadata) = candidate.metadata() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        metadata.is_file()
+    }
 }
 
 impl Agent for ClaudeAgent {
@@ -395,7 +424,8 @@ impl LineHandler for Handler {
 }
 
 /// The version `command --version` prints, which is the first word of its output: `2.1.337 (Claude Code)`. `None`
-/// when it prints none, or fails.
+/// when it prints none, or fails. It has [`VERSION_TIMEOUT`] to end, and past it the command and everything it
+/// started (a `.cmd` shim's real program) are killed.
 fn read_version(mut command: Command, cwd: &Path) -> Result<Option<String>, AgentError> {
     command
         .arg("--version")
@@ -403,6 +433,8 @@ fn read_version(mut command: Command, cwd: &Path) -> Result<Option<String>, Agen
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let program = command.get_program().to_owned();
     let mut child = command
         .spawn()
@@ -415,7 +447,25 @@ fn read_version(mut command: Command, cwd: &Path) -> Result<Option<String>, Agen
         let _ = stdout.read_to_string(&mut text);
         let _ = sender.send(text);
     });
-    let Ok(text) = receiver.recv_timeout(VERSION_TIMEOUT) else {
+    let deadline = Instant::now() + VERSION_TIMEOUT;
+    let answered = receiver
+        .recv_timeout(VERSION_TIMEOUT)
+        .ok()
+        .and_then(|text| {
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break Some((text, status.success())),
+                    Ok(None) if Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(10))
+                    }
+                    // Still running, or it cannot be asked.
+                    _ => break None,
+                }
+            }
+        });
+    let Some((text, succeeded)) = answered else {
+        // Its group too: the pipe is held open by every process that inherited it.
+        super::process::kill_group(child.id());
         let _ = child.kill();
         let _ = child.wait();
         return Err(AgentError::Protocol(format!(
@@ -424,8 +474,7 @@ fn read_version(mut command: Command, cwd: &Path) -> Result<Option<String>, Agen
             VERSION_TIMEOUT.as_secs()
         )));
     };
-    let status = child.wait();
-    if !status.is_ok_and(|status| status.success()) {
+    if !succeeded {
         return Ok(None);
     }
     Ok(text.split_whitespace().next().map(str::to_owned))
@@ -462,18 +511,46 @@ mod tests {
 
     use super::*;
 
+    /// Writes a file that can be run.
+    fn runnable(file: &Path) {
+        fs::write(file, "").expect("a file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(file, fs::Permissions::from_mode(0o755)).expect("a mode");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_without_an_execute_bit_is_not_a_program_and_hides_none() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let (first, second) = (folder.path().join("a"), folder.path().join("b"));
+        fs::create_dir_all(&first).expect("a folder");
+        fs::create_dir_all(&second).expect("a folder");
+        fs::write(first.join("gemini"), "").expect("a file");
+        runnable(&second.join("gemini"));
+        let path = env::join_paths([&first, &second]).expect("a PATH");
+        assert_eq!(
+            find_program(&path, &["gemini"]),
+            Some(second.join("gemini"))
+        );
+        fs::remove_file(second.join("gemini")).expect("removed");
+        assert_eq!(find_program(&path, &["gemini"]), None);
+    }
+
     #[test]
     fn a_program_is_found_by_the_order_of_the_path_then_of_the_names() {
         let folder = tempfile::tempdir().expect("a folder");
         let (first, second) = (folder.path().join("a"), folder.path().join("b"));
         fs::create_dir_all(&first).expect("a folder");
         fs::create_dir_all(&second).expect("a folder");
-        fs::write(first.join("claude.cmd"), "").expect("a file");
-        fs::write(second.join("claude.exe"), "").expect("a file");
+        runnable(&first.join("claude.cmd"));
+        runnable(&second.join("claude.exe"));
         let path = env::join_paths([Path::new("relative"), &first, &second]).expect("a PATH");
         let names = ["claude.exe", "claude.cmd"];
         assert_eq!(find_program(&path, &names), Some(first.join("claude.cmd")));
-        fs::write(first.join("claude.exe"), "").expect("a file");
+        runnable(&first.join("claude.exe"));
         assert_eq!(find_program(&path, &names), Some(first.join("claude.exe")));
         assert_eq!(find_program(&path, &["other"]), None);
     }
