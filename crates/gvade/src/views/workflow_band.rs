@@ -164,10 +164,8 @@ impl Component for Details {
             body = body.child(title(strings::NOTICES));
         }
         for notice in &card.notices {
-            let mut notice = notice.clone();
-            notice.path = one_line(&notice.path);
-            body = body
-                .child(text_line(notice.to_string(), LETRA_85, OSCURO.tinta_2).width(Size::fill()));
+            let text = strings::workflow_notice(notice, &one_line(&notice.path));
+            body = body.child(text_line(text, LETRA_85, OSCURO.tinta_2).width(Size::fill()));
         }
         body
     }

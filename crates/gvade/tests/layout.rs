@@ -676,6 +676,11 @@ fn a_click_on_the_folded_line_opens_the_band_and_the_notice_path_stays_on_one_li
         "the control characters are spaces"
     );
     assert!(!shows_containing(&runner, "\n"));
+    assert!(
+        shows(&runner, "Log docs/missing name .md: does not exist"),
+        "the notice is plain text from strings.rs, without backticks"
+    );
+    assert!(!shows_containing(&runner, "`"));
 }
 
 fn shows_containing(runner: &TestingRunner, text: &str) -> bool {

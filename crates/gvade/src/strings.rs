@@ -8,6 +8,7 @@ use gvade_core::git::{GitError, Head};
 use gvade_core::repos::{BrokenRepo, ReposError};
 use gvade_core::state::{SetAside, StateError};
 use gvade_core::time::{RelativeTime, TimeUnit};
+use gvade_core::workflow::{Notice, Problem, SOURCE_LIMIT, Source};
 use gvade_core::workspace::OpenError;
 
 /// Start of the notice of a state file that was renamed.
@@ -310,4 +311,29 @@ pub fn open_questions(count: usize) -> String {
 /// "4 pending".
 pub fn pending(count: usize) -> String {
     format!("{count} pending")
+}
+
+/// A workflow source that gave nothing, as plain text: "Log docs/handoff.md: does not exist". `path` is the configured
+/// path already made one line by the caller.
+pub fn workflow_notice(notice: &Notice, path: &str) -> String {
+    let source = match notice.source {
+        Source::Config => "Workflow settings",
+        Source::Log => "Log",
+        Source::Questions => "Questions",
+        Source::Pending => "Pending",
+    };
+    // The reasons come from the system or from serde, which quotes with backticks.
+    let problem = match &notice.problem {
+        Problem::Missing => "does not exist".to_string(),
+        Problem::Unreadable(why) => format!("could not be read: {}", why.replace('`', "")),
+        Problem::NotUtf8 => "is not UTF-8 text".to_string(),
+        Problem::TooLarge => format!("is over the {SOURCE_LIMIT} byte limit"),
+        Problem::OutsideRoot => "is outside the workspace and is not read".to_string(),
+        Problem::Unparseable(why) => format!("cannot be used: {}", why.replace('`', "")),
+        Problem::NoStateSection => {
+            "has no state section (Current state, Estado actual or Status)".to_string()
+        }
+        Problem::NoStateTable => "has a state section but no table in it".to_string(),
+    };
+    format!("{source} {path}: {problem}")
 }
