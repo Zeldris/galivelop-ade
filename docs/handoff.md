@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t5-workflow-card`, cut from `version/0.1.0` (`b6821ff`) with T4's closing log commit merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T5 (workflow card) in progress: design, questions Q-113…Q-124 asked (all with a recommendation), waiting for the person's answers. Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell). T5 (workflow card) in progress, record `docs/tasks/T5.md`: design closed (Q-113…Q-124, all as recommended); chunk A (core parser) next. T37 (answering questions from the ADE) added to `0.1`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `b6821ff`; CI on its head `5482b66` green on Linux and Windows (Windows: 266 passed, 0 failed). `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Record the answers to Q-113…Q-124 (`questions.py answer`), then write `docs/tasks/T5.md` (goal, done-when, chunks) and deal the core parser first (TDD). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md` (Deck desktop and a Windows machine) |
+| **Next step** | Deal chunk A of `docs/tasks/T5.md` (`gvade-core::workflow`, done-when 1-6, TDD) to a `gw-worker` (sonnet medium), review its diff, then chunk B (band). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md` (Deck desktop and a Windows machine) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
