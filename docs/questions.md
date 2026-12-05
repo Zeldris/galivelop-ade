@@ -1324,3 +1324,24 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: keep done-when 7 as it is and turn TodoWrite into a plan only when claude offers it; in 2.1.337 it is not offered by default, and forcing it needs --tools, which replaces the session's whole tool list, plus CLAUDE_CODE_ENABLE_TASKS=false; mapping claude's newer task tools to a plan goes to 'Not here' for a later task
 - Answer: a
 - Answered: 2026-12-05
+
+## Q-148
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Claude adapter: a tool_call_update sends the call's diffs again before the result text. Keep it (a) or send only the result text (b)?
+- Recommendation: keep it: in ACP an update's content replaces the earlier one, so leaving the diffs out would erase them when the call completes (author and reviewer agree)
+
+## Q-149
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Claude adapter: a Write shows no diff when the target is not a regular file, is not UTF-8, cannot be read or belongs to claude (~/.claude, ~/.claude.json, CLAUDE_CONFIG_DIR; ADR 0003). Keep it (a) or show the new text as a new file (b)?
+- Recommendation: a: keep it, with files over 1 MiB under the same rule; a diff without old text would wrongly say the file is new (author and reviewer agree)
+
+## Q-150
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Claude adapter: a Write's old text is read from disk when the assistant line arrives, so an auto-allowed Write may race it. Log it as pending (a) or correct it in C2 from tool_use_result.originalFile, under the same size and claude-owned rules (b)?
+- Recommendation: a: log it as pending; it only races for auto-allowed Writes, since can_use_tool arrives after the line where the old text is read
