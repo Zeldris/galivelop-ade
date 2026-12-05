@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t6-acp-core`, cut from `version/0.1.0` (`7f1412e`) with T37's closing commit (`41e8855`) merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter), record `docs/tasks/T6.md`: A1, A2, B and C1 reviewed and merged; C2 (11-13, 15, 16) reviewed, its medium fix done (no `allow` reaches the agent after a cancel), being merged from `agent/T6-claude-turns`; minor findings in pending. Q-151…Q-154 open. Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter), record `docs/tasks/T6.md`: A1, A2, B and C1 reviewed and merged; C2 (11-13, 15, 16) reviewed, its medium fix done (no `allow` reaches the agent after a cancel), merged at `d19bcb4` (check green); minor findings in pending. Q-151…Q-154 open. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `7f1412e` (PR #9); CI on `3c1b6e0` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Merge `agent/T6-claude-turns` (`merge-branch.sh`), then close the wave (a reviewer compares the merged result with `docs/tasks/T6.md`); the person answers Q-151…Q-154 and still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
+| **Next step** | Close the T6 wave (a reviewer compares the merged result with `docs/tasks/T6.md`); the person answers Q-151…Q-154 and still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
