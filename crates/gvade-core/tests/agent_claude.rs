@@ -61,6 +61,7 @@ fn main() {
             every_other_tool_has_its_kind_and_title,
             a_multi_edit_has_a_diff_per_edit,
             a_write_over_a_file_carries_its_text_on_disk,
+            a_write_over_a_file_larger_than_1_mib_has_no_diff,
             thinking_deltas_are_thought_chunks,
             a_result_in_blocks_keeps_its_texts,
             the_messages_of_subagents_are_dropped,
@@ -624,6 +625,24 @@ fn a_write_over_a_file_carries_its_text_on_disk() {
     assert_eq!(diffs(&calls[0].content), diff("after\n"));
     assert_eq!(diffs(&calls[1].content), diff("again"));
     assert!(calls[2].content.is_empty());
+}
+
+fn a_write_over_a_file_larger_than_1_mib_has_no_diff() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let full = "x".repeat(1 << 20);
+    fs::write(folder.path().join("full.txt"), &full).expect("the file");
+    fs::write(folder.path().join("over.txt"), format!("{full}x")).expect("the file");
+    let write = |id, file| tool_use(id, "Write", json!({"file_path": file, "content": "new"}));
+    let script = session_of(vec![write("t1", "full.txt"), write("t2", "over.txt")]);
+    let mut session = Session::hand_made_in(script, folder);
+    let updates = session.updates(PROMPT);
+    let calls = calls(&updates);
+    let old: Vec<_> = diffs(&calls[0].content)
+        .into_iter()
+        .map(|(_, old, _)| old.map(str::len))
+        .collect();
+    assert_eq!(old, [Some(1 << 20)]);
+    assert!(calls[1].content.is_empty(), "a diff of the larger file");
 }
 
 fn thinking_deltas_are_thought_chunks() {

@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 use std::env;
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -13,6 +13,15 @@ use super::super::acp::{
     ContentChunk, Diff, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionUpdate,
     ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
+
+/// The largest file whose text goes into a diff: it is read on the thread that reads `claude`.
+const DIFF_BYTES: u64 = 1 << 20;
+
+/// The `open` flag of that name, which the standard library does not give.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const O_NONBLOCK: i32 = 0o4000;
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+const O_NONBLOCK: i32 = 0x4;
 
 /// Turns the lines of one session into updates.
 pub(super) struct Mapper {
@@ -200,18 +209,38 @@ fn plan(input: &Value) -> Option<SessionUpdate> {
 }
 
 /// The text of the file a `Write` is about to replace; `None` when there is no file. An error when there is something
-/// that is not read: not a file, not text, or `claude`'s own (ADR 0003).
+/// that is not read: what [`read_small_text`] refuses, or `claude`'s own (ADR 0003).
 fn text_before(path: &Path) -> io::Result<Option<String>> {
-    let metadata = match fs::metadata(path) {
-        Ok(metadata) => metadata,
+    let real = match fs::canonicalize(path) {
+        Ok(real) => real,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    let real = fs::canonicalize(path)?;
-    if !metadata.is_file() || is_claude_own(&real, &claude_own()) {
+    if is_claude_own(&real, &claude_own()) {
         return Err(io::ErrorKind::Unsupported.into());
     }
-    fs::read_to_string(real).map(Some)
+    read_small_text(&real).map(Some)
+}
+
+/// The text of the file at `path`; an error unless it is a file of text of at most [`DIFF_BYTES`] bytes. It is opened
+/// once and judged by what was opened, without waiting for the writer of a FIFO.
+fn read_small_text(path: &Path) -> io::Result<String> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, O_NONBLOCK);
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > DIFF_BYTES {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let mut text = String::new();
+    file.take(DIFF_BYTES + 1).read_to_string(&mut text)?;
+    // It may have grown since.
+    if text.len() as u64 > DIFF_BYTES {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(text)
 }
 
 /// Where `claude` keeps its settings and login.
@@ -232,6 +261,9 @@ fn is_claude_own(real: &Path, own: &[PathBuf]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::{process::Command, sync::mpsc, thread, time::Duration};
+
     use super::*;
 
     #[test]
@@ -245,5 +277,21 @@ mod tests {
         assert!(!is_claude_own(&root.join("notes.txt"), &own));
         assert!(is_claude_own(&root.join(".claude/.credentials.json"), &own));
         assert!(is_claude_own(&root.join(".claude.json"), &own));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_refused_without_waiting_for_a_writer() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let fifo = folder.path().join("fifo");
+        let made = Command::new("mkfifo").arg(&fifo).status().expect("mkfifo");
+        assert!(made.success(), "{made}");
+        // As if the path had been swapped for a FIFO after it was looked at.
+        let (read, done) = mpsc::channel();
+        thread::spawn(move || read.send(read_small_text(&fifo).map_err(|error| error.kind())));
+        let outcome = done
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read waits for a writer");
+        assert_eq!(outcome, Err(io::ErrorKind::Unsupported));
     }
 }
