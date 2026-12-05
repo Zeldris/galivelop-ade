@@ -45,6 +45,7 @@ What is still open; the log only points here. Add and remove items in this file.
 - T4 chunk H review, observation (`crates/gvade/src/views/mod.rs:19`): the doc comment of `placeholder` sits above `head_or_status`.
 - T4 chunk I review, minor (`crates/gvade/src/views/file_view.rs:425`): every row sends y=1 to `EditableEvent::Down`, so two quick clicks at the same x on different lines count as a double click and copy a word. Tell lines apart, with a test.
 - T4 chunk I review, minor (`crates/gvade/tests/file_tree.rs:436`): the "Read-only" block cannot fail (passes with `with_allow_changes(true)`). Assert through the editor or drop it.
+- T4 chunk I, accepted limit (Q-105): the file view has no selection by touch, and dragging past the edge scrolls only vertically and only while the pointer moves; a finger drag has to scroll. Revisit after trying it on the Deck.
 - T4 chunk I review, minor (`crates/gvade/src/views/file_view.rs:454`): once scrolled sideways, line numbers leave and code lies under the resize handle's 44 px, so a press there resizes the tree. Keep the gutter fixed and clip the text.
 - T4 chunk I review, minor (`crates/gvade/src/views/file_view.rs:284`): tests replace the clipboard with `Copier`, the real `Clipboard::set` is never run and its error is dropped. Add a smoke test or record the manual check.
 - T4 chunk I review, minor (`crates/gvade/tests/file_tree.rs:500`): tree minimum width and line height repeated by hand; use the `gvade_core::tokens` constants.
