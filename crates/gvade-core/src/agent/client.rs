@@ -102,9 +102,7 @@ impl Agent for AcpAgent {
         let session = self.session()?;
         {
             let mut state = session.shared.lock();
-            if let Some(end) = &state.ended {
-                return Err(AgentError::Ended(end.clone()));
-            }
+            state.usable()?;
             if state.in_turn {
                 return Err(AgentError::TurnInProgress);
             }
@@ -126,9 +124,7 @@ impl Agent for AcpAgent {
         let session = self.session()?;
         {
             let state = session.shared.lock();
-            if let Some(end) = &state.ended {
-                return Err(AgentError::Ended(end.clone()));
-            }
+            state.usable()?;
             if !state.in_turn {
                 return Ok(());
             }
@@ -204,6 +200,8 @@ struct State {
     cost: Option<acp::Cost>,
     /// The session is being closed by us.
     closing: bool,
+    /// Why the agent's line could not be read, which ended the session.
+    refused: Option<String>,
     ended: Option<ProcessEnd>,
 }
 
@@ -214,7 +212,19 @@ impl State {
             in_turn: false,
             cost: None,
             closing: false,
+            refused: None,
             ended: None,
+        }
+    }
+
+    /// Why nothing more can be asked of this session, if so.
+    fn usable(&self) -> Result<(), AgentError> {
+        if let Some(reason) = &self.refused {
+            return Err(AgentError::Protocol(reason.clone()));
+        }
+        match &self.ended {
+            Some(end) => Err(AgentError::Ended(end.clone())),
+            None => Ok(()),
         }
     }
 
@@ -315,6 +325,7 @@ impl RpcHandler for Handler {
         let mut state = self.shared.lock();
         state.ended = Some(end.process.clone());
         if let Some(malformed) = &end.malformed {
+            state.refused = Some(malformed.to_string());
             state.send(AgentEvent::Error(AgentError::Protocol(
                 malformed.to_string(),
             )));

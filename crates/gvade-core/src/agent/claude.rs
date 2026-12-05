@@ -3,10 +3,13 @@
 
 use std::env;
 use std::ffi::OsStr;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -29,6 +32,9 @@ use updates::Mapper;
 
 /// The oldest `claude` the adapter accepts: the one its recordings come from (2.1.337, 2026-12-05).
 pub const MINIMUM_VERSION: &str = "2.1.337";
+
+/// How long `claude --version` has to answer.
+const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What `claude` is launched with (done-when 7 of T6).
 const FLAGS: [&str; 8] = [
@@ -107,8 +113,8 @@ fn find_program(path: &OsStr, names: &[&str]) -> Option<PathBuf> {
 }
 
 impl Agent for ClaudeAgent {
-    /// Runs `claude` and returns at once: it says nothing before the first prompt, so its version is checked, and its
-    /// session id known, only after it.
+    /// Runs `claude --version` and refuses a version below [`MINIMUM_VERSION`], or none, then runs `claude` and
+    /// returns at once: it says nothing before the first prompt, so its session id is known only after it.
     fn start_session(
         &mut self,
         cwd: &Path,
@@ -118,6 +124,8 @@ impl Agent for ClaudeAgent {
             return Err(AgentError::AlreadyStarted);
         }
         check_session_folder(cwd)?;
+        let version = read_version((self.command)(), cwd)?;
+        check_version(version.as_deref(), "in its `--version`").map_err(AgentError::Protocol)?;
         let mut command = (self.command)();
         command.args(FLAGS).current_dir(cwd);
         let program = command.get_program().to_owned();
@@ -350,7 +358,7 @@ impl Handler {
     }
 
     fn init(&self, message: &Value) -> Result<(), String> {
-        check_version(message["claude_code_version"].as_str())?;
+        check_version(message["claude_code_version"].as_str(), "in `system/init`")?;
         if let Some(id) = message["session_id"].as_str() {
             self.shared.lock().session_id = Some(SessionId::new(id));
         }
@@ -386,12 +394,49 @@ impl LineHandler for Handler {
     }
 }
 
+/// The version `command --version` prints, which is the first word of its output: `2.1.337 (Claude Code)`. `None`
+/// when it prints none, or fails.
+fn read_version(mut command: Command, cwd: &Path) -> Result<Option<String>, AgentError> {
+    command
+        .arg("--version")
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let program = command.get_program().to_owned();
+    let mut child = command
+        .spawn()
+        .map_err(|source| AgentError::launch(program.clone(), source))?;
+    let mut stdout = child.stdout.take().expect("a piped stdout");
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut text = String::new();
+        // A read that fails leaves what it got: the version is then missing or wrong, which is said.
+        let _ = stdout.read_to_string(&mut text);
+        let _ = sender.send(text);
+    });
+    let Ok(text) = receiver.recv_timeout(VERSION_TIMEOUT) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(AgentError::Protocol(format!(
+            "`{}` did not answer `--version` in {} seconds",
+            Path::new(&program).display(),
+            VERSION_TIMEOUT.as_secs()
+        )));
+    };
+    let status = child.wait();
+    if !status.is_ok_and(|status| status.success()) {
+        return Ok(None);
+    }
+    Ok(text.split_whitespace().next().map(str::to_owned))
+}
+
 /// Refuses a version below [`MINIMUM_VERSION`], compared as numbers part by part, and a missing one.
-fn check_version(version: Option<&str>) -> Result<(), String> {
+fn check_version(version: Option<&str>, said_in: &str) -> Result<(), String> {
     let needed = format!("this adapter needs {MINIMUM_VERSION} or newer");
     let Some(version) = version else {
         return Err(format!(
-            "`claude` did not say its version in `system/init`: {needed}"
+            "`claude` did not say its version {said_in}: {needed}"
         ));
     };
     let parts = |version: &str| {
@@ -435,7 +480,7 @@ mod tests {
 
     #[test]
     fn a_version_that_is_not_numbers_is_refused() {
-        let error = check_version(Some("2.x")).expect_err("not numbers");
+        let error = check_version(Some("2.x"), "in its `--version`").expect_err("not numbers");
         assert!(error.contains("not numbers"), "{error}");
     }
 }
