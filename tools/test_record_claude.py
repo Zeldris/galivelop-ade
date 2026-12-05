@@ -228,8 +228,11 @@ class Missing(unittest.TestCase):
         called = out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write"}]}})
         request = asks("Write")
         sent = {"dir": "in", "line": script.cancelled_answer(request)}
-        asked = [called, out(request)]
+        ended = out({"type": "result", "subtype": "error_during_execution"})
+        asked = [called, out(request), ended]
         self.assertEqual(script.missing(case, [*asked, sent]), [])
+        went_on = [called, out(request), sent, out({"type": "result", "subtype": "success"})]
+        self.assertEqual(script.missing(case, went_on), ["no error_during_execution result"])
         self.assertEqual(script.missing(case, asked), ["no Write permission answered cancelled"])
         denied = {"dir": "in", "line": script.answer_to(case, request, ".", [])}
         self.assertEqual(script.missing(case, [*asked, denied]), ["no Write permission answered cancelled"])

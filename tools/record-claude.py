@@ -96,6 +96,7 @@ CASES = {
         "tools": ["Write"],
         "answers": {"Write": "deny"},
         "cancel_on_permission": True,
+        "result": "error_during_execution",
     },
     "max_turns": {
         "prompt": "Use the Read tool on notes.txt, then reply with its first line only.",
