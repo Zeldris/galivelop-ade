@@ -28,6 +28,9 @@ pub mod tree;
 /// The sections of the welcome screen and its filter.
 pub mod welcome;
 
+/// The workflow card: the task, next step, questions and pending count read from a repo's workflow files.
+pub mod workflow;
+
 /// Opening a working tree as a workspace.
 pub mod workspace;
 

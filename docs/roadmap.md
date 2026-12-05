@@ -35,8 +35,9 @@ the basics of GitHub.
 
 | Id | Task | Status |
 |---|---|---|
-| T4 | Workspaces: open any git repo, recent list, repos folders, file tree and a read-only file view, on every desktop resolution from a 960x600 window ([record](tasks/T4.md)) | in progress |
-| T5 | Workflow card: branch, task, next step, check and open questions, read from the workflow's files | pending |
+| T4 | Workspaces: open any git repo, recent list, repos folders, file tree and a read-only file view, on every desktop resolution from a 960x600 window ([record](tasks/T4.md)) | done (2026-12-05) |
+| T5 | Workflow card: branch, task, next step, check, open questions and the number of pending items, read from the workflow's files ([record](tasks/T5.md)) | in progress |
+| T37 | Answering a workflow question from the ADE: the open questions of the card answered by number, written to the questions file as `questions.py answer` does (left out of T5, Q-117) | pending |
 | T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md)) | pending |
 | T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)) | pending |
 | T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)) | pending |
@@ -64,6 +65,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 | T19 | Turn trace: rendered prompt, token counts, sampling settings, actions and their results per turn (`gdev.event/1`) | pending |
 | T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
 | T36 | State persistence sweep: the six open T4 minors of `crates/gvade-core/src/state.rs` and its failure tests in `docs/records/pending.md` | pending |
+| T38 | Workflow card sweep: the six open T5 minors of `crates/gvade-core/src/workflow.rs`, its tests and `crates/gvade/src/views/workflow_band.rs` in `docs/records/pending.md` | pending |
 
 ## `0.3` — GitHub
 

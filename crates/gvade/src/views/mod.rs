@@ -10,6 +10,7 @@ pub mod tree_handle;
 pub mod tree_pane;
 pub mod welcome;
 mod widgets;
+pub mod workflow_band;
 pub mod workspace;
 
 /// The branch or short sha of a workspace, or why it has none.

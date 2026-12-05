@@ -1009,3 +1009,165 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Yes
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-113
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Card source: read the workflow's files directly in Rust instead of running its Python scripts?
+- Recommendation: Yes: gvade-core parses the log's state table, the questions file and the three keys it needs from .claude/gw.json; no Python needed on the person's machine (Windows), fast, and one parser serves the sibling repos; the --json blocker of Galivelop-workflow stays 'when a panel needs it'
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-114
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Which log fields does the card show, given that sibling repos may use other labels?
+- Recommendation: Known labels in English and Spanish (task, next step, check, last stable point) on top; every other row of the first state table ('Current state' / 'Estado actual' / 'Status') shown below as label and value, in the log's order, so a repo with other labels still shows its state. With logRows, the row of the workspace's current branch first and the other branches' rows below
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-115
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Branch: from git or from the log's Branch cell?
+- Recommendation: From git, as the header already shows it; the log's Branch cell is just one more row
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-116
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: What does 'check' show on the card?
+- Recommendation: The log's Check cell as text; the branch's CI status comes with T12 (GitHub) and running the check from the ADE with T11
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-117
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Open questions: what does the card show, and can the person answer from the ADE?
+- Recommendation: The number of open questions on the folded card; expanded, each open one with its id, question and recommendation, read-only. Answering from the ADE is a new task (T37, in 0.1 after T5) because it writes the file the way questions.py does
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-118
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Add the number of pending items (pendingFile) to the card?
+- Recommendation: Yes, only the number of '- ' entries of pendingFile, one line, no list
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-119
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Where does the card go, given the 960x600 minimum window?
+- Recommendation: A band under the workspace header, folded to one line (task · next step · N open questions · N pending); a click or Ctrl+I expands it to all the fields, at most 50% of the window height with its own scroll; the tree and the file view keep the rest
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-120
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: What does a workspace without .claude/gw.json show?
+- Recommendation: No band at all
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-121
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Paths and broken sources: how are the log, questions and pending files found, and what if one is missing or malformed?
+- Recommendation: Read log, questions.path and pendingFile from .claude/gw.json with the workflow's defaults (docs/handoff.md, docs/questions.md, docs/records/pending.md); each source missing or unreadable gives its own notice inside the card and the others still show; a gw.json that cannot be parsed falls back to the defaults with a notice
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-122
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Refresh: same triggers as the workspace (F5, window focus), read off the UI thread?
+- Recommendation: Yes: with the workspace refresh (F5 and window focus), read off the UI thread; no file watcher (as T4)
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-123
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Markdown in the cells (bold, backticks, links): how is it shown?
+- Recommendation: Plain text: ** and backticks removed, a link shown as its text; code spans in the data font are left for later
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-124
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Show a summary of each repo's state (next step) in the welcome screen's lists too?
+- Recommendation: No: the welcome entries keep only the workflow mark; a per-repo summary across repos is a later task
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-125
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: gw-opt-tokens P1: until the workflow ships Q-111, every gw-reviewer brief says to review the diff itself and not invoke /code-review (this session it forked a background review of 266k input whose result was never read), recorded in .claude/gw/gw-opt-tokens.md?
+- Recommendation: Yes
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-126
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: gw-opt-tokens P2: at the start of a design, read the roadmap row with roadmap.py show and open questions with questions.py instead of sed ranges of roadmap.md, GLOSSARY.md and questions.md (each read 4 times here, ~220k dragged), recorded in .claude/gw/gw-opt-tokens.md?
+- Recommendation: Yes
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-127
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: gw-opt-tokens P3: once a design is closed and recorded, the orchestrating session moves to Sonnet medium (the selector's rule for orchestrating sessions); this session ran 74 calls, 6.05M input, on Opus, about half after the design closed. Block reviews stay on Opus gw-reviewer as the counterweight?
+- Recommendation: Yes, as a recommendation the selector line gives once the design record is written
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-128
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P4: T38 in 0.2, a workflow card sweep that clears the six open T5 minors in docs/records/pending.md (core: the gw.json failure tests that only match the variant, read_source's stat-then-open, the pending count's '- ' rule against handoff.py; band: the '0 open questions' line when the questions file is missing, bidi and format characters in card text, notices cut to one line)?
+- Recommendation: Yes, in 0.2
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-129
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P5 (workflow): the gw-orchestrate-dealer brief asks a worker for one red-without-fix.sh run per finding, naming its test, instead of one run over the whole test target, where a test that passes without its fix hides behind the others that go red?
+- Recommendation: Yes, to the workflow
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-130
+- Refs: T5
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P6 (workflow): the Stop hook that reports uncommitted changes stays quiet while a dealt subagent is still running (its own commit carries them); this session it asked twice to commit a log the worker was about to commit?
+- Recommendation: Yes, to the workflow
+- Answer: ok
+- Answered: 2026-12-05

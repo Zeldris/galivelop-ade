@@ -10,6 +10,11 @@ the workflow once; from then on it belongs to the project.
 - `python3 .claude/gw/scripts/recover.py --state` and `--search "<text>"`: get back what a compaction dropped.
 - `gw-orchestrate-dealer`: multi-step work dealt to clean-context subagents.
 - Long docs read by section or through `Explore` (`AGENTS.md`, Project rules; phase 0.0 retro, Q-70).
+- `python3 .claude/gw/scripts/roadmap.py show <id>` (or `list <version>`) for a roadmap row and
+  `python3 .claude/gw/scripts/questions.py` for the open questions, instead of `sed` ranges of `docs/roadmap.md`,
+  `GLOSSARY.md` or `docs/questions.md` (each read 4 times in T5, ~220k dragged; Q-126).
+- `gw-reviewer` briefs say not to call `/code-review` (`.claude/gw/gw-orchestrate-dealer.md`, Q-125); the selector
+  recommends Sonnet medium after a closed design (`.claude/gw/gw-selector.md`, Q-127).
 
 ## Known costs
 
@@ -33,3 +38,5 @@ the workflow once; from then on it belongs to the project.
 - 2026-12-05, T4 chunk J session: main 60 calls, 5.25M input, average context 87.5k, ceiling 116k, no compaction;
   subagents 83 calls, 5.89M input. Retro `docs/records/retro-2026-12-05-t4.md`: dealer skill size, ledger handling in
   `merge-branch.sh` and the reviewer's nested agent are proposed to the workflow (Q-108, Q-109, Q-111).
+- 2026-12-05, T5 session (design to chunk B fix): main 77 calls, 6.18M input, average context 80k, ceiling 116k,
+  one compaction; subagents 98 calls, 4.28M input. Retro `docs/records/retro-2026-12-05-t5.md` (Q-125 to Q-130).

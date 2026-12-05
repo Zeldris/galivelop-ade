@@ -557,3 +557,88 @@ fn a_new_error_of_a_repos_folder_replaces_its_old_listing() {
     }
     assert!(model.welcome().folders[0].repos.is_empty());
 }
+
+const LOG: &str = "# Log\n\n## Current state\n\n| Item | Value |\n|---|---|\n| **Phase / task** | T5 band |\n| **Next step** | Read the card |\n\n## Other\n";
+const QUESTIONS: &str =
+    "## Q-1\n\n- Status: open\n- Question: Which?\n- Recommendation: This one\n";
+
+/// A workflow repository with a log, a questions file and a pending file.
+fn flow(parent: &Path) -> PathBuf {
+    let root = repo(parent, "flow");
+    write(&root, ".claude/gw.json", "{}\n");
+    write(&root, "docs/handoff.md", LOG);
+    write(&root, "docs/questions.md", QUESTIONS);
+    write(&root, "docs/records/pending.md", "- one\n- two\n");
+    root_of(&root)
+}
+
+#[test]
+fn a_scan_reads_the_workflow_card_of_a_workflow_workspace() {
+    let dir = scratch();
+    let root = flow(dir.path());
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    let card = model
+        .active()
+        .and_then(|one| one.card.as_ref())
+        .expect("a card");
+    assert_eq!(card.task.as_deref(), Some("T5 band"));
+    assert_eq!(card.next_step.as_deref(), Some("Read the card"));
+    assert_eq!(card.open_questions.len(), 1);
+    assert_eq!(card.pending, Some(2));
+}
+
+#[test]
+fn a_workspace_without_workflow_settings_has_no_card() {
+    let dir = scratch();
+    let root = project(dir.path(), "plain");
+    write(&root, "docs/handoff.md", LOG);
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    assert!(model.active().expect("active").card.is_none());
+}
+
+#[test]
+fn a_refresh_reads_the_card_again() {
+    let dir = scratch();
+    let root = flow(dir.path());
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    write(&root, "docs/records/pending.md", "- one\n");
+    write(&root, "docs/handoff.md", &LOG.replace("T5 band", "T6"));
+    model.refresh();
+    settle(&mut model);
+    let card = model
+        .active()
+        .and_then(|one| one.card.as_ref())
+        .expect("card");
+    assert_eq!(card.pending, Some(1));
+    assert_eq!(card.task.as_deref(), Some("T6"));
+}
+
+#[test]
+fn the_band_is_folded_by_default_and_open_or_folded_per_workspace() {
+    let dir = scratch();
+    let first = flow(dir.path());
+    let second = project(dir.path(), "second");
+    let mut model = start(dir.path());
+    open(&mut model, &first);
+    open(&mut model, &second);
+    model.activate_next();
+    assert!(model.workspaces().all(|one| !one.band_open));
+    let active = model.active().expect("active").root.clone();
+    model.toggle_band();
+    assert!(model.active().expect("active").band_open);
+    assert_eq!(
+        model.workspaces().filter(|one| one.band_open).count(),
+        1,
+        "only the active workspace"
+    );
+    model.activate_next();
+    assert!(!model.active().expect("active").band_open);
+    model.activate_next();
+    assert_eq!(model.active().expect("active").root, active);
+    assert!(model.active().expect("active").band_open);
+    model.toggle_band();
+    assert!(!model.active().expect("active").band_open);
+}

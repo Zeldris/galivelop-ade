@@ -602,3 +602,61 @@ fn another_workspace_does_not_take_the_scroll_of_the_tree() {
         window.has("file10.txt")
     });
 }
+
+/// A workspace that uses the workflow, with a task in its log.
+fn with_a_band(place: &Place) -> Window {
+    let roots = place.open(&["alpha"]);
+    write(&roots[0], ".claude/gw.json", "{}\n");
+    write(
+        &roots[0],
+        "docs/handoff.md",
+        "## Current state\n\n| Item | Value |\n|---|---|\n| **Phase / task** | T5 band |\n| **Next step** | Review it |\n",
+    );
+    let mut window = start(place, &Dialog::default(), WIDE);
+    window.wait("the band", |window| window.has(strings::BAND_OPEN));
+    window
+}
+
+#[test]
+fn ctrl_i_opens_and_folds_the_workflow_band() {
+    let place = place();
+    let mut window = with_a_band(&place);
+    assert!(!window.has(strings::BAND_FOLD));
+    window.command("i");
+    assert!(window.has(strings::BAND_FOLD) && !window.has(strings::BAND_OPEN));
+    window.command("i");
+    assert!(window.has(strings::BAND_OPEN) && !window.has(strings::BAND_FOLD));
+}
+
+#[test]
+fn ctrl_i_with_alt_or_shift_or_without_ctrl_leaves_the_band_as_it_is() {
+    let place = place();
+    let mut window = with_a_band(&place);
+    window.press(Key::Character("i".into()), Modifiers::default());
+    window.press(
+        Key::Character("i".into()),
+        Modifiers::ctrl_or_meta() | Modifiers::ALT,
+    );
+    window.press(
+        Key::Character("I".into()),
+        Modifiers::ctrl_or_meta() | Modifiers::SHIFT,
+    );
+    assert!(window.has(strings::BAND_OPEN) && !window.has(strings::BAND_FOLD));
+}
+
+#[test]
+fn ctrl_i_does_nothing_where_there_is_no_band() {
+    let place = place();
+    place.open(&["alpha"]);
+    let mut window = start(&place, &Dialog::default(), WIDE);
+    window.wait("the tree", |window| window.has("readme.txt"));
+    window.command("i");
+    assert!(!window.has(strings::BAND_FOLD) && !window.has(strings::BAND_OPEN));
+    // Nor on the welcome screen, where it must not open the band of the workspace behind.
+    let place = self::place();
+    let mut window = with_a_band(&place);
+    window.click(strings::OPEN_ENTRY);
+    window.command("i");
+    window.ctrl_tab(false);
+    assert!(window.has(strings::BAND_OPEN), "still folded");
+}
