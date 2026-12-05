@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t37-answer-questions`, cut from `version/0.1.0` (`a9621b2`) with T5's closing log commit merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T37 (answering a workflow question from the ADE): design, decisions Q-131…Q-135 open in `docs/questions.md`, no record yet. T5 done (PR #8). Compaction budget: 1 |
+| **Phase / task** | `0.1` (shell). T37 (answering a workflow question from the ADE): design closed (Q-131…Q-135 answered), record `docs/tasks/T37.md` with chunks A (core write) and B (band controls), none started. T5 done (PR #8). Compaction budget: 1 |
 | **Last stable point** | `version/0.1.0` at `a9621b2` (PR #8); CI on `946a94f` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Get the person's answers to Q-131…Q-135 (`questions.py answer`), then write `docs/tasks/T37.md` with its chunks (core write + lock + golden test against `questions.py answer`, then the band's answer controls) and deal them. The Windows job runs only on pull requests. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md` and `docs/tasks/T5.md` |
+| **Next step** | Deal chunk A of `docs/tasks/T37.md` to a `gw-worker` (`sonnet medium`, TDD, golden fixtures from `questions.py answer`, measure `jiff` first), review its diff, then chunk B. Orchestrating session on `sonnet medium` (`.claude/gw/gw-selector.md`). The Windows job runs only on pull requests. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md` and `docs/tasks/T5.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release

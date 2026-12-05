@@ -463,3 +463,7 @@
 {"agent":"main","branch":"t5-workflow-card","cacheRead":104244,"cacheWrite":1028,"date":"2026-12-05","input":2,"model":"claude-opus-5-5","output":85,"recorded":"2026-12-05T11:21:56Z","refs":[],"session":"cd8f5ce8"}
 {"agent":"main","branch":"t5-workflow-card","cacheRead":211010,"cacheWrite":642,"date":"2026-12-05","input":6,"model":"claude-opus-5-5","output":279,"recorded":"2026-12-05T11:24:35Z","refs":[],"session":"cd8f5ce8"}
 {"agent":"main","branch":"t37-answer-questions","cacheRead":786933,"cacheWrite":46364,"date":"2026-12-05","input":36,"model":"claude-opus-5-5","output":7661,"recorded":"2026-12-05T11:44:11Z","refs":[],"session":"475c3fb0"}
+{"agent":"main","branch":"t37-answer-questions","cacheRead":195226,"cacheWrite":3317,"date":"2026-12-05","input":6,"model":"claude-opus-5-5","output":1234,"recorded":"2026-12-05T11:44:28Z","refs":[],"session":"475c3fb0"}
+{"agent":"main","branch":"t37-answer-questions","cacheRead":202476,"cacheWrite":1160,"date":"2026-12-05","input":8,"model":"claude-opus-5-5","output":370,"recorded":"2026-12-05T11:45:51Z","refs":[],"session":"475c3fb0"}
+{"agent":"main","branch":"t37-answer-questions","cacheRead":137225,"cacheWrite":1127,"date":"2026-12-05","input":4,"model":"claude-opus-5-5","output":291,"recorded":"2026-12-05T11:45:58Z","refs":[],"session":"475c3fb0"}
+{"agent":"main","branch":"t37-answer-questions","cacheRead":139269,"cacheWrite":574,"date":"2026-12-05","input":6,"model":"claude-opus-5-5","output":227,"recorded":"2026-12-05T11:53:25Z","refs":[],"session":"475c3fb0"}
