@@ -1561,49 +1561,63 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-174
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: T7 scope: a: core (worktrees, branches, session list, adapter contract) plus a session pane with per-request approvals; b: core and cleanup view only, the pane later; c: a, plus a model and effort picker
 - Recommendation: a: core plus a session pane (prompt box, streamed text, tool calls one line each with their status, the plan, stop button, spend at turn end); each permission request shown in the pane with the agent's own options, answered by the person one by one; T8 adds rules and guards over it. Model and effort stay claude's default (picker later)
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-175
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Where does a session's worktree go: a: sibling folder <parent>/<repo>.sessions/<name>; b: the app data dir; c: <repo>/.claude/worktrees/<name>, as Claude Code --worktree and the workflow's subagents do
 - Recommendation: a: a sibling folder <parent>/<repo>.sessions/<name>: short paths (Windows MAX_PATH with cargo target dirs), nothing written inside the repo, not listed by repos folders (not a git repo itself); app data dir paths are long, and <repo>/.claude/worktrees needs an ignore entry in every repo
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-176
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Session name, branch and base: a: name asked at creation (task id or s<n> prefilled), branch <agent prefix><name>, cut from the workspace's current HEAD recorded as base; b: generated name with no dialog; c: the person picks the base branch too
 - Recommendation: a: the new-session dialog asks for a short name, prefilled with the log's task id in a workflow repo, else s<n>; branch <prefix><name> with prefix branchPrefixes.agent of a workflow repo, else agent/; cut from the workspace's current HEAD, which is recorded as the session's base; a name already used as branch or folder is refused
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-177
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Settling the T6 observation (Q-162): a: one contract for both adapters on the Agent trait, tested by one sequence over both (version fails start_session, session_id None until told, Protocol after a malformed line); b: document the differences and leave the code
 - Recommendation: a: one contract for both adapters, written on the Agent trait and run by one test sequence over both (fake agents): a wrong or missing agent version fails start_session (Claude runs claude --version first); session_id stays None until the agent tells it, documented, and the ADE keys sessions by its own id; after a malformed line every call returns Protocol naming the line, in both
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-178
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Sessions after a restart: a: kept in the app state file and shown as ended, worktree openable, no resume; b: also resume the conversation (claude --resume, ACP session/load) in T7
 - Recommendation: a: sessions recorded in the app state file (schema bump): id, repo, name, branch, base, worktree, agent, created, ended; after a restart every session shows as ended (no resume and no transcript until T14 and session/load), its worktree still openable as a workspace
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-179
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Cleanup view: a: ended sessions of the active workspace with merged, dirty and unpushed state; remove worktree and branch, a second confirmation forces an unmerged or dirty one; forget a missing one; b: remove only merged and clean sessions, the rest by hand
 - Recommendation: a: the cleanup view lists the ended sessions of the active workspace: branch, base, merged into base or not, uncommitted changes, commits not pushed; remove = git worktree remove + git branch -d; an unmerged or dirty one asks a second confirmation naming what is lost, then forces; a session worktree missing on disk is offered to forget
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-180
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Closing the app or a workspace with running sessions: a: close them (asking first if a turn is running), worktrees and branches stay; b: keep the agents running in the background
 - Recommendation: a: closing the app or the workspace ends its running sessions with close(); if a turn is in progress it asks first; worktrees and branches stay
+- Answer: ok
+- Answered: 2026-12-05

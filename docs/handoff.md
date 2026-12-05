@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t7-sessions`, cut from `version/0.1.0` (`7a25f48`) with `main` (`34a8c6d`) merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter) done and in `version/0.1.0` (PR #1, Q-173 a). T7 (agent sessions) in design: publication retro P1 applied (`tools/cargo.sh` test `TMPDIR`); grilling round 1 asked (Q-174 to Q-180), waiting for the answers. Compaction budget: 2. Minor findings and observations in pending |
+| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter) done and in `version/0.1.0` (PR #1, Q-173 a). T7 (agent sessions) in design: publication retro P1 applied (`tools/cargo.sh` test `TMPDIR`); grilling round 1 answered (Q-174 to Q-180, all as recommended); research of the galivelop repos and of other ADEs under way for round 2. Compaction budget: 2. Minor findings and observations in pending |
 | **Last stable point** | `version/0.1.0` at `7a25f48` (PR #1), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Record the answers to Q-174 to Q-180 (`questions.py answer`), then the next grilling round of T7 (Opus high) and complete its record `docs/tasks/T7.md`. Repository public since 2026-12-05 (Q-170 a); the earlier one is `galivelop-ade-private`, and its PR numbers go up to #10. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
+| **Next step** | With the research of the galivelop repos and other ADEs, the next grilling round of T7 (Opus high) and complete its record `docs/tasks/T7.md`. Repository public since 2026-12-05 (Q-170 a); the earlier one is `galivelop-ade-private`, and its PR numbers go up to #10. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
