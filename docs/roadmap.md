@@ -48,7 +48,7 @@ the basics of GitHub.
 | T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | pending |
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
 | T15 | Interface in Spanish and English, following the system language | pending |
-| T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit | pending |
+| T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit; the size and idle RAM measurement saved under `tools/` with a pointer in `docs/build.md`, from `docs/records/measure-draft-T16.md` (Q-138) | pending |
 | T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md` | pending |
 | T33 | Brand scan sweep: the five open minors of `crates/gvade/tests/brand.rs` in `docs/records/pending.md`, each with its must-flag and must-pass samples | pending |
 | T34 | `tools/tokens.py` sweep: tests first (one per `validate` message, the `compare` parsers), then the five open minors in `docs/records/pending.md` | pending |
@@ -65,7 +65,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 | T19 | Turn trace: rendered prompt, token counts, sampling settings, actions and their results per turn (`gdev.event/1`) | pending |
 | T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
 | T36 | State persistence sweep: the six open T4 minors of `crates/gvade-core/src/state.rs` and its failure tests in `docs/records/pending.md` | pending |
-| T38 | Workflow card sweep: the six open T5 minors of `crates/gvade-core/src/workflow.rs`, its tests and `crates/gvade/src/views/workflow_band.rs` in `docs/records/pending.md` | pending |
+| T38 | Workflow card sweep: the six open T5 minors of `crates/gvade-core/src/workflow.rs`, its tests and `crates/gvade/src/views/workflow_band.rs` in `docs/records/pending.md`, and the three T37 minors listed there under T38 (Q-139) | pending |
 
 ## `0.3` — GitHub
 

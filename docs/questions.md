@@ -1219,28 +1219,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-136
 - Refs: T37
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro T37 P1: un commit hecho mientras corría el push subió sin pasar el pre-push y push.sh dio error. ¿Lo evitamos?
 - Recommendation: Sí: una línea en .claude/gw/gw-orchestrate-dealer.md (no hacer commits mientras corre un push) y llevar al workflow que push.sh empuje el sha que comprobó
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-137
 - Refs: T37
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro T37 P2: el aviso de revisión pendiente salió varias veces aunque el bloque A estaba revisado, porque su commit no llevaba Findings. ¿Fijamos la regla?
 - Recommendation: Sí: una línea en .claude/gw/gw-orchestrate-dealer.md: el commit del log previo a fusionar un bloque revisado lleva Findings: <n>
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-138
 - Refs: T37
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro T37 P3: medir binario y RAM en reposo se volvió a escribir desde cero (subagente de 38 llamadas, 2,5M de entrada). ¿Guardamos la medida como herramienta?
 - Recommendation: Sí, dentro de T16: guardar en tools/ la medida de tamaño del binario y RAM en reposo, con puntero en docs/build.md
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-139
 - Refs: T37
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro T37 P4: ¿barrido de los menores nuevos dentro de T38?
 - Recommendation: Sí: sumar a T38 los menores de T37 (cifras no ASCII en questions.rs, la constante ok del botón, el foco tras responder con teclado)
+- Answer: ok
+- Answered: 2026-12-05
