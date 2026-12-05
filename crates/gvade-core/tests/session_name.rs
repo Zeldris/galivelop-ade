@@ -76,6 +76,35 @@ fn a_workflow_repo_without_a_task_id_falls_back_to_s_n() {
 }
 
 #[test]
+fn the_branch_task_id_wins_over_the_log() {
+    let scratch = scratch();
+    let root = workflow_repo(scratch.path(), "T6 done", r#"["agent/*"]"#);
+    git(
+        &root,
+        &["checkout", "--quiet", "-b", "t37-answer-questions"],
+    );
+    assert_eq!(suggested_name(&cli(), &root), "T37-");
+}
+
+#[test]
+fn a_branch_without_an_id_falls_back_to_the_log() {
+    let scratch = scratch();
+    let root = workflow_repo(scratch.path(), "T6 done", r#"["agent/*"]"#);
+    for branch in ["main", "develop", "version/0.1.0"] {
+        git(&root, &["checkout", "--quiet", "-B", branch]);
+        assert_eq!(suggested_name(&cli(), &root), "T6-", "{branch}");
+    }
+}
+
+#[test]
+fn a_detached_head_falls_back_to_the_log() {
+    let scratch = scratch();
+    let root = workflow_repo(scratch.path(), "T6 done", r#"["agent/*"]"#);
+    git(&root, &["checkout", "--quiet", "--detach"]);
+    assert_eq!(suggested_name(&cli(), &root), "T6-");
+}
+
+#[test]
 fn a_broken_settings_file_gives_the_default_prefix() {
     let scratch = scratch();
     let root = repo(scratch.path(), "p");

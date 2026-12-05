@@ -206,10 +206,26 @@ fn task_id(text: &str) -> Option<String> {
         })
 }
 
+/// The task id a branch name starts with: a letter, digits and a dash (`t7-sessions` gives `T7`).
+fn branch_task_id(branch: &str) -> Option<String> {
+    let (id, _) = branch.split_once('-')?;
+    let mut chars = id.chars();
+    let first = chars.next()?;
+    let rest = chars.as_str();
+    (first.is_ascii_alphabetic() && !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+        .then(|| id.to_ascii_uppercase())
+}
+
 /// The name the new-session dialog starts with: `<log task id>-` in a workflow repo whose log names a task, else the
 /// lowest unused `s<n>`.
 pub fn suggested_name(git: &GitCli, root: &Path) -> String {
     if is_workflow_repo(root) {
+        // The workspace's own branch wins: `t7-sessions` is task `T7`.
+        if let Ok(Head::Branch(branch)) = git.head(root)
+            && let Some(id) = branch_task_id(&branch)
+        {
+            return format!("{id}-");
+        }
         let card = workflow::read_card(root, None);
         if let Some(id) = card.task.as_deref().and_then(task_id) {
             return format!("{id}-");
