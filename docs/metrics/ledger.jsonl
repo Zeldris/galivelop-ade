@@ -685,3 +685,4 @@
 {"agent":"main","branch":"t6-acp-core","cacheRead":99094,"cacheWrite":27618,"date":"2026-12-05","input":8,"model":"claude-sonnet-5-5","output":3788,"recorded":"2026-12-05T21:22:38Z","refs":[],"session":"9c476d4d"}
 {"agent":"main","branch":"t6-acp-core","cacheRead":575598,"cacheWrite":20026,"date":"2026-12-05","input":22,"model":"claude-sonnet-5-5","output":6320,"recorded":"2026-12-05T21:25:07Z","refs":[],"session":"9c476d4d"}
 {"agent":"main","branch":"t6-acp-core","cacheRead":547211,"cacheWrite":7866,"date":"2026-12-05","input":20,"model":"claude-sonnet-5-5","output":2545,"recorded":"2026-12-05T21:26:56Z","refs":[],"session":"9c476d4d"}
+{"agent":"main","branch":"license-main","cacheRead":11824650,"cacheWrite":630036,"date":"2026-12-05","input":320,"model":"claude-sonnet-5-5","output":141052,"recorded":"2026-12-05T20:53:20Z","refs":[],"session":"65919e2e"}
