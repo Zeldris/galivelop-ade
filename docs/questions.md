@@ -1525,14 +1525,18 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-170
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Publishing cannot be undone in practice: code, whole history, log, questions, research, brand and token metrics become visible, and clones, forks and caches cannot be recalled. a: understood, publish once the previous answers are applied; b: prepare everything and do not publish yet
 - Recommendation: a, once the GitHub email settings are on
+- Answer: a. Both of the person's addresses (the one in `LICENSE` and the GitHub account's) may be public: the GitHub email settings are not needed
+- Answered: 2026-12-05
 
 ## Q-171
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: The public front page is main, 101 commits behind version/0.1.0 and without a LICENSE. a: add the LICENSE to main now; b: leave main as it is until 0.1.0 reaches it
 - Recommendation: a: a one-file pull request with LICENSE to main right after publishing, as an exception to the branch flow, merged with green CI
+- Answer: a
+- Answered: 2026-12-05
