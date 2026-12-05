@@ -590,10 +590,8 @@ fn the_workflow_band_fits_every_window_size_and_scale_folded_and_open() {
                     runner.move_cursor(button);
                     runner.click_cursor(button);
                     runner.sync_and_update();
-                    assert!(
-                        bounds(&runner, scale, strings::BAND_DETAILS).is_some(),
-                        "the details are shown, {at}"
-                    );
+                    let details = region(&runner, scale, strings::BAND_DETAILS);
+                    assert_answer_controls(&runner, scale, details, &at);
                 }
                 let at = format!("{at}, open {open}");
                 let header = region(&runner, scale, strings::HEADER);
@@ -629,6 +627,30 @@ fn the_workflow_band_fits_every_window_size_and_scale_folded_and_open() {
                     assert!(height < tokens::OBJETIVO_TACTIL * 2., "{at}: {band:?}");
                 }
             }
+        }
+    }
+}
+
+/// The `ok` button, field and `Answer` button of the first question: in a row, inside the details, each a touch
+/// target.
+fn assert_answer_controls(runner: &TestingRunner, scale: f32, details: Bounds, at: &str) {
+    let controls = [
+        strings::answer_ok("Q-1"),
+        strings::answer_field("Q-1"),
+        strings::answer_button("Q-1"),
+    ]
+    .map(|name| region(runner, scale, &name));
+    for (index, one) in controls.iter().enumerate() {
+        assert!(
+            one.left > details.left - 0.5
+                && one.right < details.right + 0.5
+                && one.width() >= tokens::OBJETIVO_TACTIL - 0.5
+                && near(one.bottom - one.top, tokens::OBJETIVO_TACTIL),
+            "control {index} is cut, {at}: {one:?} in {details:?}"
+        );
+        assert!(near(one.top, controls[0].top), "not in a row, {at}");
+        if let Some(next) = controls.get(index + 1) {
+            assert!(one.right <= next.left + 0.5, "{one:?} {next:?}, {at}");
         }
     }
 }

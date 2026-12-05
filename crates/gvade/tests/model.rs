@@ -642,3 +642,213 @@ fn the_band_is_folded_by_default_and_open_or_folded_per_workspace() {
     model.toggle_band();
     assert!(!model.active().expect("active").band_open);
 }
+
+// Answering a question (T37).
+
+fn questions_text(root: &Path) -> String {
+    fs::read_to_string(root.join("docs/questions.md")).expect("the questions file")
+}
+
+const TWO_QUESTIONS: &str =
+    "## Q-1\n\n- Status: open\n- Question: Which?\n\n## Q-2\n\n- Status: open\n- Question: Why?\n";
+
+/// A committed workflow repository called `name` with two open questions.
+fn asking(parent: &Path, name: &str) -> PathBuf {
+    let root = repo(parent, name);
+    write(&root, ".claude/gw.json", "{}\n");
+    write(&root, "docs/handoff.md", LOG);
+    write(&root, "docs/questions.md", TWO_QUESTIONS);
+    commit(&root, "questions");
+    root_of(&root)
+}
+
+fn open_ids(model: &Model, root: &Path) -> Vec<String> {
+    let one = model.workspaces().find(|one| one.root == root);
+    let card = one.and_then(|one| one.card.as_ref()).expect("a card");
+    card.open_questions.iter().map(|q| q.id.clone()).collect()
+}
+
+fn answering(model: &Model, root: &Path, number: u64) -> bool {
+    let one = model.workspaces().find(|one| one.root == root);
+    one.expect("open").is_answering(number)
+}
+
+fn apply_all(model: &mut Model, outcomes: Vec<Outcome>) {
+    for outcome in outcomes {
+        model.apply(outcome);
+    }
+}
+
+#[test]
+fn an_answer_is_written_by_a_job_and_the_card_is_read_again() {
+    let dir = scratch();
+    let root = asking(dir.path(), "flow");
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    model.activate_row(Path::new("readme.txt"));
+    model.toggle_band();
+    let before = (rows(&model), lines(&model));
+    let head = git(&root, &["rev-parse", "HEAD"]);
+
+    model.answer(&root, 1, "ok");
+    assert!(answering(&model, &root, 1));
+    assert!(!answering(&model, &root, 2));
+    assert_eq!(questions_text(&root), TWO_QUESTIONS, "only the job writes");
+    let written = answers(&mut model);
+    assert_eq!(written.len(), 1);
+    apply_all(&mut model, written);
+    assert!(answering(&model, &root, 1), "until the card is read again");
+    settle(&mut model);
+
+    assert!(!answering(&model, &root, 1));
+    assert_eq!(open_ids(&model, &root), ["Q-2"]);
+    let text = questions_text(&root).replace("\r\n", "\n");
+    assert!(
+        text.contains("- Status: answered\n- Question: Which?\n- Answer: ok\n- Answered: "),
+        "{text}"
+    );
+    assert!(model.notices().is_empty(), "{:?}", model.notices());
+    assert_eq!((rows(&model), lines(&model)), before);
+    assert!(model.active().expect("active").band_open);
+    // Left modified, not committed (Q-134).
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+    let status = git(&root, &["status", "--porcelain"]);
+    assert_eq!(status.trim(), "M docs/questions.md");
+}
+
+#[test]
+fn a_refused_answer_is_told_with_its_reason_and_the_card_is_read_again() {
+    let dir = scratch();
+    let root = asking(dir.path(), "flow");
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    let changed = TWO_QUESTIONS.replacen("Status: open", "Status: answered", 1);
+    write(&root, "docs/questions.md", &changed);
+
+    model.answer(&root, 1, "ok");
+    settle(&mut model);
+
+    assert_eq!(
+        model.notices(),
+        ["Q-1 of flow was not answered: Q-1 is already answered."]
+    );
+    assert_eq!(open_ids(&model, &root), ["Q-2"]);
+    assert!(!answering(&model, &root, 1));
+    assert_eq!(questions_text(&root), changed);
+}
+
+#[test]
+fn an_empty_answer_is_refused_with_its_reason() {
+    let dir = scratch();
+    let root = asking(dir.path(), "flow");
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    model.answer(&root, 2, "  ,; ");
+    settle(&mut model);
+    assert_eq!(
+        model.notices(),
+        ["Q-2 of flow was not answered: the answer is empty."]
+    );
+    assert!(!answering(&model, &root, 2));
+    assert_eq!(questions_text(&root), TWO_QUESTIONS);
+}
+
+#[test]
+fn a_question_being_written_takes_no_second_answer() {
+    let dir = scratch();
+    let root = asking(dir.path(), "flow");
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    model.answer(&root, 1, "first");
+    model.answer(&root, 1, "second");
+    assert_eq!(answers(&mut model).len(), 1);
+}
+
+#[test]
+fn a_write_that_ends_after_a_switch_applies_to_its_own_workspace() {
+    let dir = scratch();
+    let first = asking(dir.path(), "first");
+    let second = asking(dir.path(), "second");
+    let mut model = start(dir.path());
+    open(&mut model, &first);
+    open(&mut model, &second);
+    model.switch(&first);
+    model.answer(&first, 1, "ok");
+    model.switch(&second);
+    assert!(!answering(&model, &second, 1));
+    settle(&mut model);
+    assert_eq!(open_ids(&model, &first), ["Q-2"]);
+    assert_eq!(open_ids(&model, &second), ["Q-1", "Q-2"]);
+    assert!(!answering(&model, &first, 1));
+    assert_eq!(questions_text(&second), TWO_QUESTIONS);
+}
+
+#[test]
+fn a_scan_that_read_the_card_before_the_write_does_not_bring_it_back() {
+    let dir = scratch();
+    let root = asking(dir.path(), "flow");
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    model.refresh();
+    // The scan has read the file, but its answer comes late.
+    let scanned = answers(&mut model);
+    model.answer(&root, 1, "ok");
+    let written = answers(&mut model);
+    apply_all(&mut model, written);
+    apply_all(&mut model, scanned);
+    assert!(answering(&model, &root, 1), "that card is older");
+    settle(&mut model);
+    assert_eq!(open_ids(&model, &root), ["Q-2"]);
+    assert!(!answering(&model, &root, 1));
+}
+
+#[test]
+fn of_two_answers_the_card_read_last_stays() {
+    let dir = scratch();
+    let root = asking(dir.path(), "flow");
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    model.answer(&root, 1, "ok");
+    let first = answers(&mut model);
+    apply_all(&mut model, first);
+    // The card read after the first write only, answering late.
+    let early = answers(&mut model);
+    model.answer(&root, 2, "ok");
+    let second = answers(&mut model);
+    apply_all(&mut model, second);
+    settle(&mut model);
+    apply_all(&mut model, early);
+    assert!(open_ids(&model, &root).is_empty());
+    assert!(!answering(&model, &root, 1) && !answering(&model, &root, 2));
+}
+
+#[test]
+fn a_reading_that_fails_after_a_write_leaves_no_question_waiting() {
+    let dir = scratch();
+    let root = asking(dir.path(), "flow");
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    model.answer(&root, 1, "ok");
+    let written = answers(&mut model);
+    apply_all(&mut model, written);
+    // This scan takes over from the reading of the card, and finds no folder.
+    model.refresh();
+    fs::remove_dir_all(&root).expect("gone");
+    settle(&mut model);
+    assert!(!answering(&model, &root, 1));
+}
+
+#[test]
+fn a_refusal_that_ends_after_its_workspace_closed_is_still_told() {
+    let dir = scratch();
+    let root = asking(dir.path(), "flow");
+    let mut model = start(dir.path());
+    open(&mut model, &root);
+    model.answer(&root, 9, "ok");
+    model.close(&root);
+    settle(&mut model);
+    assert_eq!(
+        model.notices(),
+        ["Q-9 of flow was not answered: Q-9 does not exist."]
+    );
+}
