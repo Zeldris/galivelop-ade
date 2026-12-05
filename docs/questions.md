@@ -1386,3 +1386,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-05
 - Question: The glossary defines Turn as one model reply and what the harness does with it (roadmap T19 traces per turn in that sense), but T6's code, following ACP, calls a turn everything from a prompt to its stop reason, with many replies and tool calls. a: change the glossary to ACP's meaning and name the single reply a model call; b: keep the glossary and name the code's turn differently; c: keep both meanings, each qualified (prompt turn, model turn)
 - Recommendation: a: redefine Turn as ACP's prompt turn (one prompt and everything the agent does until its stop reason), name the single model reply a model call, and reword T19 to match
+
+## Q-156
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: T6 done-when 15 asks for a test on a recording for every mapped row, but two stay tested only on hand-made lines: MultiEdit (claude 2.1.337 did not offer it, even named in --tools) and the text of thinking deltas (every thinking block recorded with haiku was empty). a: accept hand-made lines for those two and note the exception in the record; b: keep T6 open until they are recorded with another model or claude version, spending the person's claude account
+- Recommendation: a: accept the hand-made lines for those two and note the exception in done-when 15
