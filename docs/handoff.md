@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t6-acp-core`, cut from `version/0.1.0` (`7f1412e`) with T37's closing commit (`41e8855`) merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter) done, record `docs/tasks/T6.md`: chunks A1-C5 reviewed and merged on `t6-acp-core`; Q-151…Q-157 answered, all **a**. Minor findings and observations in pending. Not yet in `version/0.1.0`. Compaction budget: 2 |
-| **Last stable point** | `version/0.1.0` at `7f1412e` (PR #9); CI on `3c1b6e0` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `t7-sessions`, cut from `version/0.1.0` (`7a25f48`) with `main` (`34a8c6d`) merged in; goes back to `version/0.1.0` by pull request |
+| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter) done and in `version/0.1.0` (PR #1, Q-173 a). Next task T7 (agent sessions), not started: no record yet. Minor findings and observations in pending |
+| **Last stable point** | `version/0.1.0` at `7a25f48` (PR #1), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Repository **public** since 2026-12-05 (Q-170 a), Actions on; the earlier one is `galivelop-ade-private`, and PR numbers up to #10 are its. PR #1 (T6, into `version/0.1.0`) open: merge only with the person's yes (Q-173) and green CI. `license-main` pushed (`LICENSE`, one line of `.claude/gw.json`, a retro with status pending): with the answer to Q-172, write the retro's status, `reviewed.sh`, PR to `main`, merge with green CI (Q-171 a). Then T7, clean session, new branch from `version/0.1.0`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
+| **Next step** | Clean session on `t7-sessions`: first the publication retro's P1 (Q-172 a, in pending), then design T7 (`grilling`; the roadmap row names the T6 observation it settles). Repository public since 2026-12-05 (Q-170 a); the earlier one is `galivelop-ade-private`, and its PR numbers go up to #10. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
@@ -27,7 +27,7 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-05 — T6 done: ACP client core and the Claude Code adapter, with recorded sessions of claude replayed in tests (on `t6-acp-core`, pull request pending).
+1. 2026-12-05 — T6 done and merged into `version/0.1.0` (PR #1): ACP client core and the Claude Code adapter, with recorded sessions of claude replayed in tests. MIT licence on `main` (PR #2).
 2. 2026-12-05 — T4 done: workspaces merged into `version/0.1.0` (PR #7), first Windows run of the tests green.
 3. 2026-12-04 — T3 built: tokens file, generator, generated Rust, brand and contrast tests; Q-65…Q-68 answered as recommended.
 4. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
