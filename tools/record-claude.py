@@ -87,9 +87,60 @@ DELTA_FIELDS = {"text_delta": "text", "thinking_delta": "thinking", "input_json_
 ACCOUNT_KEYS = ("credential_expires_at",)
 
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
-API_ID_RE = re.compile(r"\b(msg|toolu|srvtoolu|req)_(?=[A-Za-z0-9]*[A-Z])[A-Za-z0-9]{16,}")
+# Ids of the API; the placeholders (eight digits) do not match.
+API_ID_RE = re.compile(r"\b(msg|toolu|srvtoolu|req)_(?!\d{8}(?![A-Za-z0-9]))(?:[a-z]+_)?(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{8,}")
 EMAIL_RE = re.compile(r"\w[\w.+-]*@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
+# Opaque blobs: URL-safe runs, and standard base64, whose "/" must not make every long path one.
 OPAQUE_RE = re.compile(r"[A-Za-z0-9+_-]{80,}={0,2}")
+BASE64_RE = re.compile(r"[A-Za-z0-9+/]{40,}={0,2}")
+# The only absolute paths a recording may hold.
+PLACEHOLDER_ROOTS = ("/work/repo", "/home/user", "/tmp/agent")
+PATH_KEYS = ("cwd", "file_path", "filePath", "path", "blocked_path", "notebook_path", "directories")
+POSIX_PATH_RE = re.compile(r"(?<![A-Za-z0-9_.~/\\-])/(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]*")
+DRIVE_PATH_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:(?:\\+|/)[A-Za-z0-9_.$]")
+
+
+def is_blob(run):
+    """Whether a base64 run is data: some part between slashes is long and mixes cases and digits."""
+    return any(len(part) >= 20 and all(re.search(kind, part) for kind in ("[A-Z]", "[a-z]", "[0-9]"))
+               for part in run.rstrip("=").split("/"))
+
+
+def outside_placeholders(path):
+    return not any(path == root or path.startswith(root + "/") for root in PLACEHOLDER_ROOTS)
+
+
+def delta_blocks(records):
+    """The streamed deltas of each content block, as (field, deltas)."""
+    blocks, current = [], {}
+    for record in records:
+        event = record["line"].get("event")
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") in ("content_block_start", "content_block_stop"):
+            current.pop(event.get("index"), None)
+        delta = event.get("delta") or {}
+        field = DELTA_FIELDS.get(delta.get("type"))
+        if field:
+            block = current.get(event.get("index"))
+            if block is None or block[0] != field:
+                block = current[event.get("index")] = (field, [])
+                blocks.append(block)
+            block[1].append(delta)
+    return blocks
+
+
+def strings(value, key=None):
+    """Every string of a JSON value, keys included, with the key it sits under."""
+    if isinstance(value, dict):
+        for name, inner in value.items():
+            yield None, name
+            yield from strings(inner, name)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from strings(inner, key)
+    elif isinstance(value, str):
+        yield key, value
 
 
 class Sanitizer:
@@ -98,16 +149,23 @@ class Sanitizer:
     def __init__(self, repo):
         self.ids = {}
         self.counts = {}
-        pairs = []
+        forms = {}
         for paths, placeholder, encoded in (((repo, os.path.realpath(repo)), "/work/repo", "-work-repo"),
                                             ((Path.home(), os.path.realpath(Path.home())), "/home/user",
                                              "-home-user")):
             for path in {str(p) for p in paths}:
-                pairs += [(form, placeholder) for form in {path, path.replace("\\", "/")} if len(form) > 3]
-                if len(path) > 3:
-                    pairs.append((re.sub(r"[^A-Za-z0-9]", "-", path), encoded))
+                if len(path) <= 3:
+                    continue
+                windows = "\\" in path
+                # As it is, with forward slashes, and escaped as in the JSON source of `partial_json`.
+                forms[path] = (placeholder, "\\" if windows else None)
+                forms[path.replace("\\", "/")] = (placeholder, None)
+                for escaped in (json.dumps(path)[1:-1], json.dumps(path, ensure_ascii=False)[1:-1]):
+                    if escaped != path:
+                        forms[escaped] = (placeholder, "\\\\" if windows else None)
+                forms[re.sub(r"[^A-Za-z0-9]", "-", path)] = (encoded, None)
         # Longest first, so a repo under the home folder is replaced as the repo.
-        self.paths = sorted(pairs, key=lambda p: len(p[0]), reverse=True)
+        self.paths = sorted(((old, *new) for old, new in forms.items()), key=lambda p: len(p[0]), reverse=True)
         self.words = []
         for name, placeholder in ((getpass.getuser(), "user"), (socket.gethostname(), "host")):
             if len(name) > 2 and name not in ("user", "root", "localhost"):
@@ -122,14 +180,21 @@ class Sanitizer:
         return self.ids[original]
 
     def text(self, value):
-        for old, new in self.paths:
-            value = value.replace(old, new)
+        for old, new, separator in self.paths:
+            if separator is None:
+                value = value.replace(old, new)
+            else:
+                # What follows a Windows path takes forward slashes too.
+                tail = "((?:" + re.escape(separator) + r"""[^\\/\s"'<>|:*?]+)*)"""
+                value = re.sub(re.escape(old) + tail,
+                               lambda m: new + m.group(1).replace(separator, "/"), value)
         value = re.sub(r"/(?:private/)?tmp/claude-\d+", "/tmp/agent", value)
         for pattern, new in self.words:
             value = pattern.sub(new, value)
         value = EMAIL_RE.sub("someone-at-example", value)
         value = UUID_RE.sub(lambda m: self._numbered(m.group(0), "uuid"), value)
         value = API_ID_RE.sub(lambda m: self._numbered(m.group(0), m.group(1)), value)
+        value = BASE64_RE.sub(lambda m: "opaque-placeholder" if is_blob(m.group(0)) else m.group(0), value)
         return OPAQUE_RE.sub("opaque-placeholder", value)
 
     def value(self, value, key=None):
@@ -167,22 +232,7 @@ class Sanitizer:
         records = json.loads(json.dumps(records))
         records = [{"dir": r["dir"], "line": self.reduce(r["line"])} for r in records]
         # A path can be split between streamed deltas: join each block, replace, split again.
-        blocks, current = [], {}
-        for record in records:
-            event = record["line"].get("event")
-            if not isinstance(event, dict):
-                continue
-            if event.get("type") in ("content_block_start", "content_block_stop"):
-                current.pop(event.get("index"), None)
-            delta = event.get("delta") or {}
-            field = DELTA_FIELDS.get(delta.get("type"))
-            if field:
-                block = current.get(event.get("index"))
-                if block is None or block[0] != field:
-                    block = current[event.get("index")] = (field, [])
-                    blocks.append(block)
-                block[1].append(delta)
-        for field, deltas in blocks:
+        for field, deltas in delta_blocks(records):
             original = "".join(d[field] for d in deltas)
             clean = self.text(original)
             if clean != original:
@@ -194,17 +244,36 @@ class Sanitizer:
                     start = end
         return [{"dir": r["dir"], "line": self.value(r["line"])} for r in records]
 
-    def leaks(self, text):
-        found = []
-        if any(old in text for old, new in self.paths if old != new):
-            found.append("a private path")
-        if any(pattern.search(text) for pattern, _ in self.words):
-            found.append("the user or host name")
-        if EMAIL_RE.search(text):
-            found.append("an e-mail address")
-        if any(not u.startswith(PLACEHOLDER_UUID) for u in UUID_RE.findall(text)):
-            found.append("a real UUID")
-        return found
+    def leaks(self, records):
+        """What is still private in sanitized records, judged on the decoded strings."""
+        records = json.loads(json.dumps(records))
+        # A placeholder or a secret can be split between deltas: look at each block whole.
+        for field, deltas in delta_blocks(records):
+            whole = "".join(d[field] for d in deltas)
+            for delta in deltas:
+                delta[field] = ""
+            deltas[0][field] = whole
+        found = set()
+        for key, text in strings([r["line"] for r in records]):
+            if any(old in text for old, new, _ in self.paths if old != new):
+                found.add("a private path")
+            if any(pattern.search(text) for pattern, _ in self.words):
+                found.add("the user or host name")
+            if EMAIL_RE.search(text):
+                found.add("an e-mail address")
+            if any(not u.startswith(PLACEHOLDER_UUID) for u in UUID_RE.findall(text)):
+                found.add("a real UUID")
+            if API_ID_RE.search(text):
+                found.add("an API id")
+            if OPAQUE_RE.search(text) or any(is_blob(run) for run in BASE64_RE.findall(text)):
+                found.add("an opaque blob")
+            # An escaped line break of JSON source would hide the path after it.
+            posix = POSIX_PATH_RE.findall(re.sub(r"\\[nrt]", " ", text))
+            if key in PATH_KEYS and text.startswith("/"):
+                posix.append(text)
+            if DRIVE_PATH_RE.search(text) or any(outside_placeholders(p) for p in posix):
+                found.add("an absolute path outside the placeholders")
+        return sorted(found)
 
 
 def child_environment(extra, no_git_config):
@@ -355,7 +424,7 @@ def record(name, options, claude):
         clean = sanitizer.records(records)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    leaks = sanitizer.leaks("\n".join(json.dumps(r, ensure_ascii=False) for r in clean))
+    leaks = sanitizer.leaks(clean)
     if leaks:
         raise RuntimeError("not written, the sanitized recording still holds " + ", ".join(leaks))
     problems = missing(case, records)

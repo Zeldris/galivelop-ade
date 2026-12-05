@@ -40,6 +40,9 @@ timestamps hold placeholders; streamed deltas of a block that held one are split
 `system/init` keeps `cwd`, `session_id`, `uuid`, `tools` (no MCP ones), `model`, `permissionMode`,
 `claude_code_version`, `capabilities` and `apiKeySource`; its lists of the setup are empty and its other keys are
 left out. `rate_limit_event.rate_limit_info` keeps only a fixed `status`; `result.credential_expires_at` is removed.
+What follows a replaced Windows path takes forward slashes, and long base64 runs become `opaque-placeholder`. The
+script's samples are in [`tools/test_record_claude.py`](../../../../../tools/test_record_claude.py), run by
+`claude_fixtures.rs`.
 
 ## What the wire does, beyond the research (2.1.337, 2026-12-05)
 
