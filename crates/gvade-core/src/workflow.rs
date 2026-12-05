@@ -3,7 +3,7 @@
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// The most a source file may hold; a bigger one is not read.
 pub const SOURCE_LIMIT: usize = 1024 * 1024;
@@ -145,6 +145,8 @@ const CONFIG_PATH: &str = ".claude/gw.json";
 const DEFAULT_LOG: &str = "docs/handoff.md";
 const DEFAULT_QUESTIONS: &str = "docs/questions.md";
 const DEFAULT_PENDING: &str = "docs/records/pending.md";
+/// The default of `handoff.lockWait` in the workflow's schema, in seconds.
+const DEFAULT_LOCK_WAIT: u64 = 10;
 
 const STATE_HEADINGS: [&str; 3] = ["estado actual", "current state", "status"];
 // Spellings found in the workflow's log templates and in the logs of the sibling repos, lower case.
@@ -214,11 +216,13 @@ fn is_archived_line(line: &str) -> bool {
     shape && digits > 0 && rest[digits..].starts_with(' ')
 }
 
-/// The configured paths of the three sources, relative to the workspace root.
-struct Paths {
+/// What `gw.json` says: the paths of the three sources, relative to the workspace root, and the lock wait.
+pub(crate) struct Paths {
     log: String,
-    questions: String,
+    pub(crate) questions: String,
     pending: String,
+    /// `handoff.lockWait`, in seconds.
+    pub(crate) lock_wait: u64,
 }
 
 fn notice(source: Source, path: &str, problem: Problem) -> Notice {
@@ -229,11 +233,12 @@ fn notice(source: Source, path: &str, problem: Problem) -> Notice {
     }
 }
 
-fn read_paths(root: &Path, notices: &mut Vec<Notice>) -> Paths {
+pub(crate) fn read_paths(root: &Path, notices: &mut Vec<Notice>) -> Paths {
     let mut paths = Paths {
         log: DEFAULT_LOG.to_owned(),
         questions: DEFAULT_QUESTIONS.to_owned(),
         pending: DEFAULT_PENDING.to_owned(),
+        lock_wait: DEFAULT_LOCK_WAIT,
     };
     let text = match read_source(root, CONFIG_PATH, Source::Config) {
         Ok(text) => text,
@@ -268,11 +273,33 @@ fn read_paths(root: &Path, notices: &mut Vec<Notice>) -> Paths {
         .and_then(|questions| questions.get("path"));
     set("questions.path", nested, &mut paths.questions);
     set("pendingFile", object.get("pendingFile"), &mut paths.pending);
+    // A value that is not a whole number of seconds gives the default, as the workflow's own reader does.
+    if let Some(seconds) = object
+        .get("handoff")
+        .and_then(|handoff| handoff.get("lockWait"))
+        .and_then(serde_json::Value::as_u64)
+    {
+        paths.lock_wait = seconds;
+    }
     paths
 }
 
-/// Reads one source file: inside the root, a regular file, at most [`SOURCE_LIMIT`] bytes of UTF-8.
+/// The text of one source file, read as [`read_file`] does, without its byte order mark.
 fn read_source(root: &Path, relative: &str, source: Source) -> Result<String, Notice> {
+    let (_, text) = read_file(root, relative, source)?;
+    Ok(match text.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    })
+}
+
+/// Reads one source file: inside the root, a regular file, at most [`SOURCE_LIMIT`] bytes of UTF-8. Gives the path
+/// it resolves to and its whole text.
+pub(crate) fn read_file(
+    root: &Path,
+    relative: &str,
+    source: Source,
+) -> Result<(PathBuf, String), Notice> {
     let failed = |problem: Problem| notice(source, relative, problem);
     let io_failed = |error: io::Error| match error.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => failed(Problem::Missing),
@@ -313,10 +340,7 @@ fn read_source(root: &Path, relative: &str, source: Source) -> Result<String, No
         return Err(failed(Problem::TooLarge));
     }
     let text = String::from_utf8(bytes).map_err(|_| failed(Problem::NotUtf8))?;
-    Ok(match text.strip_prefix('\u{feff}') {
-        Some(rest) => rest.to_owned(),
-        None => text,
-    })
+    Ok((real, text))
 }
 
 /// A row of the state table before it is sorted into the card.
@@ -550,6 +574,29 @@ mod tests {
         assert_eq!(first_separator("a \\| b | c"), Some(7));
         assert_eq!(first_separator("a \\\\| b"), Some(4));
         assert_eq!(first_separator("a b"), None);
+    }
+
+    #[test]
+    fn the_lock_wait_is_the_configured_one_or_the_workflow_default() {
+        for (config, seconds) in [
+            (None, 10),
+            (Some("{}"), 10),
+            (Some(r#"{"handoff": {"lockWait": 3}}"#), 3),
+            (Some(r#"{"handoff": {"lockWait": 0}}"#), 0),
+            (Some(r#"{"handoff": {"lockWait": -1}}"#), 10),
+            (Some(r#"{"handoff": {"lockWait": "3"}}"#), 10),
+            (Some(r#"{"handoff": {"lockWait": true}}"#), 10),
+        ] {
+            let dir = tempfile::tempdir().expect("a temporary folder");
+            if let Some(config) = config {
+                fs::create_dir(dir.path().join(".claude")).expect("the folder");
+                fs::write(dir.path().join(CONFIG_PATH), config).expect("the settings");
+            }
+            let mut notices = Vec::new();
+            let paths = read_paths(dir.path(), &mut notices);
+            assert_eq!(paths.lock_wait, seconds, "{config:?}");
+            assert!(notices.is_empty(), "{notices:?}");
+        }
     }
 
     #[test]
