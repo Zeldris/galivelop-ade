@@ -30,6 +30,7 @@ fn main() {
         fake_agent,
         tests![
             a_text_reply_arrives_in_chunks_and_the_turn_ends_with_its_spend,
+            a_cost_reported_between_turns_ends_the_next_turn,
             a_tool_call_with_a_diff_and_its_update_arrive_as_updates,
             an_allowed_permission_selects_the_allow_option,
             a_denied_permission_selects_the_reject_option,
@@ -177,6 +178,17 @@ fn fake_agent(mode: &str) {
             }}));
             let id = client.prompt("again");
             end_turn(id, "max_tokens");
+        }
+        "between-turns" => {
+            let id = client.prompt("first");
+            end_turn(id, "end_turn");
+            update(json!({
+                "sessionUpdate": "usage_update",
+                "used": 10, "size": 100,
+                "cost": {"amount": 3.0, "currency": "credits"}
+            }));
+            let id = client.prompt("second");
+            end_turn(id, "end_turn");
         }
         "tool" => {
             let id = client.prompt("edit it");
@@ -402,11 +414,23 @@ fn a_text_reply_arrives_in_chunks_and_the_turn_ends_with_its_spend() {
     assert_eq!((cost.amount, cost.currency.as_str()), (0.25, "USD"));
     assert_eq!(spend.usage.expect("usage").total_tokens, 15);
     session.prompt("again");
-    // Nothing of the last turn's spend stays.
-    assert_eq!(
-        session.turn_end(),
-        (StopReason::MaxTokens, Spend::default())
-    );
+    // The cost is the session's running total, so it stays; the usage was the last turn's.
+    let (stop_reason, spend) = session.turn_end();
+    assert_eq!(stop_reason, StopReason::MaxTokens);
+    let cost = spend.cost.expect("the cost last reported");
+    assert_eq!((cost.amount, cost.currency.as_str()), (0.25, "USD"));
+    assert_eq!(spend.usage, None);
+    session.close();
+}
+
+fn a_cost_reported_between_turns_ends_the_next_turn() {
+    let mut session = start("between-turns");
+    session.prompt("first");
+    assert_eq!(session.turn_end(), (StopReason::EndTurn, Spend::default()));
+    assert!(matches!(session.update(), SessionUpdate::UsageUpdate(_)));
+    session.prompt("second");
+    let cost = session.turn_end().1.cost.expect("a cost");
+    assert_eq!((cost.amount, cost.currency.as_str()), (3.0, "credits"));
     session.close();
 }
 

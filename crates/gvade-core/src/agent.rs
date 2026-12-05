@@ -63,10 +63,14 @@ pub enum AgentEvent {
     Ended(ProcessEnd),
 }
 
-/// What a turn spent, as far as the agent says.
+/// The spend known at the end of a turn, as far as the agent says.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Spend {
+    /// The session's running total as the agent last reported it, in whatever unit it gives: not this turn's alone,
+    /// so callers take differences between turns and never add these up.
     pub cost: Option<acp::Cost>,
+    /// Passed through as the agent sends it, from an ACP field that is still unstable; read as this turn's, as the
+    /// field's documentation says.
     pub usage: Option<acp::Usage>,
 }
 
@@ -81,7 +85,7 @@ pub enum AgentError {
     AlreadyStarted,
     /// The folder of a session must be an absolute path.
     RelativeFolder(PathBuf),
-    /// The folder of a session does not exist.
+    /// The folder of a session does not exist, or is not a folder.
     MissingFolder(PathBuf),
     /// A turn is still in progress.
     TurnInProgress,

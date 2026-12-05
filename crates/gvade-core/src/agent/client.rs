@@ -115,7 +115,6 @@ impl Agent for AcpAgent {
                 return Err(AgentError::TurnInProgress);
             }
             state.in_turn = true;
-            state.cost = None;
         }
         session.desk.begin_turn();
         let request = PromptRequest::new(session.id.clone(), vec![text.to_owned().into()]);
@@ -206,7 +205,7 @@ struct State {
     /// `None` once the end of the process has been sent.
     events: Option<Sender<AgentEvent>>,
     in_turn: bool,
-    /// The cost the agent last reported during this turn.
+    /// The session's running cost, as the agent last reported it.
     cost: Option<acp::Cost>,
     /// The session is being closed by us.
     closing: bool,
@@ -250,7 +249,7 @@ impl Shared {
         };
         let mut state = self.lock();
         state.in_turn = false;
-        let cost = state.cost.take();
+        let cost = state.cost.clone();
         state.send(match outcome {
             Ok(response) => AgentEvent::TurnEnded {
                 stop_reason: response.stop_reason,
@@ -307,8 +306,7 @@ impl RpcHandler for Handler {
             return;
         };
         let mut state = self.shared.lock();
-        if state.in_turn
-            && let SessionUpdate::UsageUpdate(usage) = &update
+        if let SessionUpdate::UsageUpdate(usage) = &update
             && let Some(cost) = &usage.cost
         {
             state.cost = Some(cost.clone());
