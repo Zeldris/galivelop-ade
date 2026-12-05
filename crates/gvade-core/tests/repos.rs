@@ -8,7 +8,9 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use common::*;
-use gvade_core::git::{Git, GitCli, GitError, Head};
+#[cfg(unix)]
+use gvade_core::git::Git;
+use gvade_core::git::{GitCli, GitError, Head};
 use gvade_core::repos::{RepoListing, ReposError, list_repos, name_matches};
 
 fn list(folder: &Path) -> RepoListing {

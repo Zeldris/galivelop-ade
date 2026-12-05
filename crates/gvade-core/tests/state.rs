@@ -8,7 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use common::*;
 use gvade_core::git::Head;
-use gvade_core::state::{AppState, RECENT_LIMIT, StateError, StateFile};
+#[cfg(unix)]
+use gvade_core::state::StateError;
+use gvade_core::state::{AppState, RECENT_LIMIT, StateFile};
 use gvade_core::workspace::Workspace;
 
 fn at(seconds: u64) -> SystemTime {
