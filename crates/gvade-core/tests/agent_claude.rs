@@ -763,6 +763,9 @@ fn a_recorded_write_over_a_file_carries_the_text_it_replaces() {
     let results = results(&updates);
     let content = content_of(results[1], "toolu_00000002", ToolCallStatus::Completed);
     assert_eq!(diffs(content), diff);
+    // The recording holds thinking deltas with no text.
+    let thought = |update: &SessionUpdate| matches!(update, SessionUpdate::AgentThoughtChunk(_));
+    assert!(!updates.iter().any(thought), "{updates:?}");
 }
 
 fn a_recorded_notebook_edit_is_an_edit_without_a_diff() {
@@ -999,6 +1002,9 @@ fn a_write_over_a_file_larger_than_1_mib_has_no_diff() {
 
 fn thinking_deltas_are_thought_chunks() {
     let updates = run(vec![
+        // Empty deltas say nothing.
+        delta(json!({"type": "thinking_delta", "thinking": ""})),
+        text_delta(""),
         delta(json!({"type": "thinking_delta", "thinking": "hmm"})),
         delta(json!({"type": "signature_delta", "signature": "s"})),
         out(

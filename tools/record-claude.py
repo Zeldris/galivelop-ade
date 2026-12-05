@@ -148,6 +148,10 @@ EPOCH_MILLIS = 1796428800000
 # The random ids of a subagent's run, which `claude` also quotes in text and file names.
 RUN_ID_KEYS = {"agent_id": "agent", "agentId": "agent", "task_id": "agent", "run_id": "run"}
 RUN_ID_RE = re.compile(r"(?:agent|run)_\d{8}")
+# What is taken for such an id: shorter values (a task numbered "1") would match all over a recording.
+RUN_ID_SHAPE_RE = re.compile(r"[A-Za-z0-9_-]{8,}")
+# The tools that write or read the file their input names: allowed only inside the throwaway repo.
+FILE_TOOLS = ("Read", "Edit", "MultiEdit", "Write", "NotebookEdit")
 PLACEHOLDER_UUID = "00000000-0000-4000-8000-"
 INIT_KEEP = ("type", "subtype", "cwd", "session_id", "uuid", "tools", "model", "permissionMode",
              "claude_code_version", "capabilities", "apiKeySource")
@@ -178,6 +182,10 @@ def is_blob(run):
 
 def outside_placeholders(path):
     return not any(path == root or path.startswith(root + "/") for root in PLACEHOLDER_ROOTS)
+
+
+def is_run_id(text):
+    return bool(RUN_ID_SHAPE_RE.fullmatch(text)) and not RUN_ID_RE.fullmatch(text)
 
 
 def delta_blocks(records):
@@ -252,7 +260,7 @@ class Sanitizer:
 
     def text(self, value):
         for original, placeholder in self.run_ids.items():
-            value = value.replace(original, placeholder)
+            value = re.sub(r"(?<![A-Za-z0-9])" + re.escape(original) + r"(?![A-Za-z0-9])", placeholder, value)
         for old, new, separator in self.paths:
             if separator is None:
                 value = value.replace(old, new)
@@ -308,7 +316,7 @@ class Sanitizer:
         records = [{"dir": r["dir"], "line": self.reduce(r["line"])} for r in records]
         # Collected first: an id may be quoted before the line that names it.
         for key, text in strings([r["line"] for r in records]):
-            if key in RUN_ID_KEYS and text and not RUN_ID_RE.fullmatch(text):
+            if key in RUN_ID_KEYS and is_run_id(text):
                 self.run_ids[text] = self._numbered(text, RUN_ID_KEYS[key])
         # A path can be split between streamed deltas: join each block, replace, split again.
         for field, deltas in delta_blocks(records):
@@ -336,7 +344,7 @@ class Sanitizer:
         for key, text in strings([r["line"] for r in records]):
             if any(old in text for old, new, _ in self.paths if old != new):
                 found.add("a private path")
-            if key in RUN_ID_KEYS and text and not RUN_ID_RE.fullmatch(text):
+            if key in RUN_ID_KEYS and is_run_id(text):
                 found.add("a subagent run id")
             if any(pattern.search(text) for pattern, _ in self.words):
                 found.add("the user or host name")
@@ -389,7 +397,48 @@ def end_process(child, grace):
         return child.wait(timeout=30)
 
 
-def run_case(case, command, repo, env, options, records, stderr_path):
+def outside_repo(request, repo):
+    """The path of a request that reaches outside `repo`; None when it stays inside or names no file."""
+    given = request.get("input") or {}
+    paths = [given[key] for key in ("file_path", "notebook_path") if key in given]
+    if not paths:
+        return "(no path)" if request.get("tool_name") in FILE_TOOLS else None
+    root = Path(os.path.realpath(repo))
+    for path in paths:
+        if not isinstance(path, str) or not Path(os.path.realpath(os.path.join(root, path))).is_relative_to(root):
+            return str(path)
+    return None
+
+
+def answer_to(case, line, repo, refused):
+    """The answer to a control request of `claude`; a path an allowed tool may not reach is added to `refused`."""
+    request = line["request"]
+    response = {"subtype": "success", "request_id": line["request_id"]}
+    if request.get("subtype") != "can_use_tool":
+        response = {"subtype": "error", "request_id": line["request_id"], "error": "not supported"}
+    else:
+        allow = case.get("answers", {}).get(request.get("tool_name")) == "allow"
+        if allow:
+            path = outside_repo(request, repo)
+            if path is not None:
+                refused.append(path)
+                allow = False
+        response["response"] = ({"behavior": "allow", "updatedInput": request.get("input", {})} if allow
+                                else {"behavior": "deny", "message": DENY_MESSAGE})
+    return {"type": "control_response", "response": response}
+
+
+def interrupt_line():
+    return {"type": "control_request", "request_id": "req_2_interrupt", "request": {"subtype": "interrupt"}}
+
+
+def cancel_lines(line):
+    """As the adapter's cancel: the interrupt first, then the waiting request answered `cancelled`."""
+    return [interrupt_line(), {"type": "control_response", "response": {
+        "subtype": "success", "request_id": line["request_id"], "response": CANCELLED}}]
+
+
+def run_case(case, command, repo, env, options, records, refused, stderr_path):
     """Runs one case, appending to `records` as lines are exchanged. Returns claude's exit status."""
     group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
              else {"start_new_session": True})
@@ -426,27 +475,6 @@ def run_case(case, command, repo, env, options, records, stderr_path):
         send({"type": "user", "message": {"role": "user", "content": case["prompt"]},
               "parent_tool_use_id": None})
 
-    def interrupt():
-        send({"type": "control_request", "request_id": "req_2_interrupt", "request": {"subtype": "interrupt"}})
-
-    def answer(line):
-        request = line["request"]
-        response = {"subtype": "success", "request_id": line["request_id"]}
-        if request.get("subtype") != "can_use_tool":
-            response = {"subtype": "error", "request_id": line["request_id"], "error": "not supported"}
-        elif case.get("answers", {}).get(request.get("tool_name")) == "allow":
-            response["response"] = {"behavior": "allow", "updatedInput": request.get("input", {})}
-        else:
-            response["response"] = {"behavior": "deny", "message": DENY_MESSAGE}
-        send({"type": "control_response", "response": response})
-
-    def cancel(line):
-        # As the adapter's cancel: the interrupt first, then the waiting request answered `cancelled`.
-        interrupt()
-        if not case.get("leave_unanswered"):
-            send({"type": "control_response",
-                  "response": {"subtype": "success", "request_id": line["request_id"], "response": CANCELLED}})
-
     try:
         # No `initialize` control request first: permission requests arrive without it.
         prompt()
@@ -459,14 +487,15 @@ def run_case(case, command, repo, env, options, records, stderr_path):
             if kind == "control_request":
                 if (case.get("interrupt_on_permission") and not interrupted
                         and line["request"].get("subtype") == "can_use_tool"):
-                    cancel(line)
+                    for reply in cancel_lines(line):
+                        send(reply)
                     interrupted = True
                 else:
-                    answer(line)
+                    send(answer_to(case, line, repo, refused))
             elif kind == "stream_event" and (line["event"].get("delta") or {}).get("type") == "text_delta":
                 text_deltas += 1
                 if not interrupted and text_deltas == case.get("interrupt_after_text_deltas"):
-                    interrupt()
+                    send(interrupt_line())
                     interrupted = True
             elif kind == "result":
                 break
@@ -479,13 +508,14 @@ def run_case(case, command, repo, env, options, records, stderr_path):
     return end_process(child, 30)
 
 
-def missing(case, records):
-    """What the case was meant to record and did not."""
+def missing(case, records, refused=()):
+    """What keeps a run from being the case: what it did not record, and what it tried outside the repo."""
     out = [r["line"] for r in records if r["dir"] == "out"]
     used = {block.get("name") for line in out if line.get("type") == "assistant"
             for block in line["message"]["content"] if block.get("type") == "tool_use"}
     asked = {line["request"].get("tool_name") for line in out if line.get("type") == "control_request"}
-    problems = [f"no {tool} call" for tool in case.get("tools", []) if tool not in used]
+    problems = [f"a request outside the throwaway repo, denied: {path}" for path in refused]
+    problems += [f"no {tool} call" for tool in case.get("tools", []) if tool not in used]
     problems += [f"no permission request for {tool}" for tool in case.get("answers", {}) if tool not in asked]
     if "result" in case and not any(line.get("type") == "result" and line.get("subtype") == case["result"]
                                     for line in out):
@@ -512,9 +542,9 @@ def record(name, options, claude):
         env = child_environment(case.get("env", {}), folder / "no-git-config")
         make_repo(repo, env, case.get("files", {}))
         command = [claude, *ADAPTER_FLAGS, *ISOLATION_FLAGS, "--model", options.model, *case.get("flags", [])]
-        records = []
+        records, refused = [], []
         try:
-            status = run_case(case, command, repo, env, options, records, folder / "stderr.txt")
+            status = run_case(case, command, repo, env, options, records, refused, folder / "stderr.txt")
         finally:
             if options.raw_dir:
                 raw = Path(options.raw_dir)
@@ -525,12 +555,13 @@ def record(name, options, claude):
         clean = sanitizer.records(records)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+    # First, so that a refused path is named even when it is also a leak.
+    problems = missing(case, records, refused)
+    if problems:
+        raise RuntimeError("not written: " + "; ".join(problems))
     leaks = sanitizer.leaks(clean)
     if leaks:
         raise RuntimeError("not written, the sanitized recording still holds " + ", ".join(leaks))
-    problems = missing(case, records)
-    if problems:
-        raise RuntimeError("not written: " + "; ".join(problems))
     write_lines(Path(options.out) / f"{name}.jsonl", clean)
     result = next(r["line"] for r in records if r["line"].get("type") == "result")
     print(f"{name}: {len(clean)} lines, result {result.get('subtype')}, exit {status}, "

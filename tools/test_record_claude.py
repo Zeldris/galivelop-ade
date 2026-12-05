@@ -7,7 +7,9 @@
 import base64
 import importlib.util
 import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
@@ -88,6 +90,15 @@ class Replaces(unittest.TestCase):
             {"type": "system", "task_id": "agent_00000001", "run_id": "run_00000001",
              "patch": {"end_time": 1796428800000}}])
 
+    def test_a_short_task_id_is_not_replaced(self):
+        short = {"type": "x", "task_id": "1", "text": "print(1) cost 0.001 line 10"}
+        long = {"type": "x", "task_id": "ab12cd34", "text": "ab12cd34 xab12cd34 ab12cd345"}
+        clean = sanitizer(POSIX_REPO, POSIX_HOME)
+        records = clean.records([out(short), out(long)])
+        self.assertEqual([r["line"] for r in records], [
+            short, {"type": "x", "task_id": "agent_00000001", "text": "agent_00000001 xab12cd34 ab12cd345"}])
+        self.assertEqual(clean.leaks(records), [])
+
     def test_an_unknown_init_key(self):
         line = {"type": "system", "subtype": "init", "organisation": "Acme", "mcp_servers": ["mine"]}
         with mock.patch("sys.stderr"):
@@ -145,6 +156,72 @@ class Leaks(unittest.TestCase):
     def test_a_placeholder_split_between_deltas(self):
         records = deltas("partial_json", "input_json_delta", ['{"file_path":"/wo', 'rk/', 'repo/a"}'])
         self.assertEqual(sanitizer(POSIX_REPO, POSIX_HOME).leaks(records), [])
+
+
+def asks(tool, **given):
+    return {"type": "control_request", "request_id": "r1",
+            "request": {"subtype": "can_use_tool", "tool_name": tool, "input": given}}
+
+
+class Answers(unittest.TestCase):
+    def answered(self, tool, **given):
+        refused = []
+        line = script.answer_to({"answers": {tool: "allow"}}, asks(tool, **given), self.repo, refused)
+        return line["response"]["response"]["behavior"], refused
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = Path(folder.name) / "repo"
+        self.repo.mkdir()
+
+    def test_a_file_inside_the_repo_is_allowed(self):
+        self.assertEqual(self.answered("Write", file_path=str(self.repo / "new.txt")), ("allow", []))
+        self.assertEqual(self.answered("NotebookEdit", notebook_path="book.ipynb"), ("allow", []))
+        self.assertEqual(self.answered("Bash", command="ls"), ("allow", []))
+
+    def test_a_file_outside_the_repo_is_denied(self):
+        for path in (str(self.repo.parent / "other.txt"), "../other.txt", str(self.repo) + "-2/a"):
+            self.assertEqual(self.answered("Write", file_path=path), ("deny", [path]))
+        self.assertEqual(self.answered("NotebookEdit", notebook_path="/elsewhere/a.ipynb"),
+                         ("deny", ["/elsewhere/a.ipynb"]))
+        self.assertEqual(self.answered("Edit"), ("deny", ["(no path)"]))
+
+    @unittest.skipIf(os.name == "nt", "symbolic links need a privilege on Windows")
+    def test_a_link_that_leaves_the_repo_is_denied(self):
+        (self.repo / "out").symlink_to(self.repo.parent)
+        self.assertEqual(self.answered("Write", file_path="out/a"), ("deny", ["out/a"]))
+
+    def test_cancel_interrupts_then_answers_cancelled(self):
+        interrupt, answer = script.cancel_lines(asks("Write"))
+        self.assertEqual(interrupt["request"], {"subtype": "interrupt"})
+        self.assertEqual(answer["response"], {"subtype": "success", "request_id": "r1", "response": {
+            "behavior": "deny", "message": "The turn was cancelled.", "interrupt": True}})
+
+
+class Missing(unittest.TestCase):
+    def test_a_refused_path(self):
+        self.assertEqual(script.missing({}, [], ["/elsewhere/a"]),
+                         ["a request outside the throwaway repo, denied: /elsewhere/a"])
+        self.assertEqual(script.missing({}, [], []), [])
+
+    def test_the_result_subtype(self):
+        case = {"result": "error_max_turns"}
+        self.assertEqual(script.missing(case, [out({"type": "result", "subtype": "error_max_turns"})]), [])
+        self.assertEqual(script.missing(case, [out({"type": "result", "subtype": "success"})]),
+                         ["no error_max_turns result"])
+
+    def test_the_message_of_a_subagent(self):
+        case = {"subagent": True}
+        self.assertEqual(script.missing(case, [out({"type": "user", "parent_tool_use_id": "toolu_1"})]), [])
+        self.assertEqual(script.missing(case, [out({"type": "user", "parent_tool_use_id": None})]),
+                         ["no message of a subagent"])
+
+    def test_the_interrupt_on_a_permission(self):
+        case = {"interrupt_on_permission": True}
+        sent = {"dir": "in", "line": script.interrupt_line()}
+        self.assertEqual(script.missing(case, [sent]), [])
+        self.assertEqual(script.missing(case, []), ["the turn ended before the interrupt"])
 
 
 if __name__ == "__main__":

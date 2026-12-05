@@ -89,6 +89,8 @@ Compared with section C of [`docs/research/acp-and-claude-stream.md`](../../../.
 - A `tool_result` has a string `content`; `is_error` is absent from the successful `Read` and `Edit`, false for
   `Bash`, true when denied.
 - `permissionMode` in `init` is `default` with `--permission-mode manual`.
+- In `subagent.jsonl`, `init.tools` names the tool `Task` while the call is named `Agent`.
+- `subagent.jsonl` keeps `tool_use_result.harnessSectionHash`, a hash of `claude`'s built-in prompt text.
 - This haiku session offers no `Grep`, `Glob`, `WebFetch`, `MultiEdit` or `TodoWrite` tool by default (see
   `init.tools`). `TodoWrite` needed both `--tools` naming it and `CLAUDE_CODE_ENABLE_TASKS=false`; with only one of
   the two it was not offered. The adapter's launch (done-when 7) sets neither.
