@@ -530,8 +530,10 @@ fn a_malformed_line_ends_the_session_naming_its_number() {
     assert!(message.contains("line 4"), "{message}");
     assert!(message.contains("not JSON-RPC"), "{message}");
     session.ended();
-    let error = session.agent.prompt("more").expect_err("ended");
-    assert!(matches!(error, AgentError::Ended(_)), "{error:?}");
+    // The refusal outlives the process: every call names the line again.
+    let error = session.agent.prompt("more").expect_err("refused");
+    assert!(matches!(&error, AgentError::Protocol(_)), "{error:?}");
+    assert!(error.to_string().contains("line 4"), "{error}");
 }
 
 fn an_agent_that_dies_mid_turn_ends_with_its_status_and_stderr() {

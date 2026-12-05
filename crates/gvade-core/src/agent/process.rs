@@ -278,7 +278,7 @@ fn read_tail(mut stderr: impl Read, tail: &Mutex<Tail>, _open: Sender<()>) {
 
 /// Kills the processes that `leader` started along with it: a shim's real program, the commands of an agent. It only
 /// tries: the direct kill of `leader` follows.
-fn kill_group(leader: u32) {
+pub(super) fn kill_group(leader: u32) {
     #[cfg(unix)]
     let mut command = {
         // The shell's own `kill`: the `kill` programs differ in how they read a negative id.

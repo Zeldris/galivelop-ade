@@ -125,6 +125,14 @@ fn main() {
 
 fn fake_claude(script: &str) {
     let args: Vec<String> = env::args().skip(1).collect();
+    // The adapter asks for the version first, as `claude` prints it.
+    if args == ["--version"] {
+        println!(
+            "{} (Claude Code)",
+            gvade_core::agent::claude::MINIMUM_VERSION
+        );
+        return;
+    }
     assert_eq!(args, FLAGS, "the launch flags");
     let expected = PathBuf::from(env::var_os(FAKE_FOLDER).expect("the expected folder"));
     assert_eq!(

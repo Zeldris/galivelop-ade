@@ -88,6 +88,9 @@ pub trait RpcHandler: Send + 'static {
     /// A request, to be answered with [`RpcPeer::respond`], now or later.
     fn request(&mut self, peer: &RpcPeer, request: Request<Value>);
     fn notification(&mut self, peer: &RpcPeer, notification: Notification<Value>);
+    /// A line is not JSON-RPC: the connection is being closed, and no line is read after it. Called as soon as the
+    /// line is read, before the process has ended, on the reading thread.
+    fn malformed(&mut self, _malformed: &MalformedLine) {}
     /// The process is gone and every request of ours has been answered: the last call.
     fn ended(self: Box<Self>, end: RpcEnd);
 }
@@ -340,10 +343,12 @@ impl LineHandler for Lines {
             }
             Ok(Incoming::Response(..)) => {}
             Err(reason) => {
-                lock(&self.calls).malformed = Some(MalformedLine {
+                let malformed = MalformedLine {
                     line: number,
                     reason,
-                });
+                };
+                lock(&self.calls).malformed = Some(malformed.clone());
+                self.handler.malformed(&malformed);
                 input.request_close();
             }
         }
