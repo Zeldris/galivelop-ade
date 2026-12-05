@@ -116,4 +116,3 @@ Several agents and sessions side by side.
 - macOS.
 - Steam Deck game mode and gamepad.
 - Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
-- Making the repository public (the person decides when the ADE is finished).

@@ -1480,38 +1480,48 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-165
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: The Linux check of PR #10 does not start (GitHub billing); Windows is green and the full check passed locally on 427152f. a: fix billing and rerun; b: accept the local check as checked only locally
 - Recommendation: a: fix billing and rerun (moot if the repository goes public, where Actions minutes are free)
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-166
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Anonymising this repository alone does not hide the owner: 15 other public repositories of the account carry the real name or email in their commits and the GitHub profile shows the real name. a: anonymise and publish this one now, the rest later; b: include all public repositories; c: drop the anonymisation and publish as is
 - Recommendation: a: finish this repository now and treat the others as a separate task
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-167
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How to publish with an anonymised history. a: new public repository with the rewritten history, the current one renamed and kept private (PRs #1-#10 stay private, PR #10 is reopened); b: force-push over this repository (the old commits stay reachable through the refs of PRs #1-#10); c: as b after GitHub Support purges those refs; d: new repository with a single commit and no history
 - Recommendation: a: new public repository, the current one renamed and kept private
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-168
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: There is no LICENSE file. a: MIT; b: Apache-2.0; c: none (all rights reserved)
 - Recommendation: a: MIT, Copyright (c) 2026 Zeldris
+- Answer: a with the copyright line of the person's other repositories instead of the recommended one
+- Answered: 2026-12-05
 
 ## Q-169
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: The docs describe private repositories (galivelop-developer, galivelop-evaluator and two more). a: remove the notes on those two others from the whole history; b: publish as is; c: remove every research note on private repositories from the history
 - Recommendation: a: drop the notes on those two others from the whole history, keep the rest
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-170
 - Refs: T6
