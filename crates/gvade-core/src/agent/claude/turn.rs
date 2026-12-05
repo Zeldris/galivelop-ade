@@ -8,11 +8,12 @@ use super::super::acp::{self, Cost, StopReason, Usage};
 const INTERNAL_ERROR: i32 = -32603;
 
 /// How a `result` ends a turn: why it stopped, or the error it failed with. `None` for one that is neither, of a
-/// subtype added later. `cancelled` says whether the turn was cancelled.
+/// subtype added later. `cancelled` says whether the turn was cancelled, by the caller or by a permission answered
+/// `cancelled`. A `success` that says `is_error` is a failure (an error of the API).
 pub(super) fn outcome(result: &Value, cancelled: bool) -> Option<Result<StopReason, acp::Error>> {
     let subtype = result["subtype"].as_str().unwrap_or_default();
     match subtype {
-        "success" => Some(Ok(StopReason::EndTurn)),
+        "success" if result["is_error"] != true => Some(Ok(StopReason::EndTurn)),
         "error_max_turns" => Some(Ok(StopReason::MaxTurnRequests)),
         "error_during_execution" if cancelled => Some(Ok(StopReason::Cancelled)),
         _ if subtype.starts_with("error") || result["is_error"] == true => Some(Err(

@@ -1,8 +1,10 @@
 //! Permissions (done-when 11 of T6): a `can_use_tool` control request becomes a permission request, put to the
 //! session's policy through its [`PermissionDesk`], and the outcome goes back as a `control_response`. Only the
-//! option that allows, as offered here, allows a tool.
+//! option that allows, as offered here, allows a tool. A request of the turn in progress answered `cancelled` makes
+//! that turn a cancelled one.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
@@ -37,7 +39,7 @@ impl Permissions {
     pub(super) fn ask(
         &mut self,
         message: &Value,
-        shared: &Shared,
+        shared: &Arc<Shared>,
         input: &ProcessInput,
     ) -> Result<(), String> {
         let Some(id) = message["request_id"].as_str() else {
@@ -45,7 +47,10 @@ impl Permissions {
         };
         // A request that takes the id of one still waiting replaces it: one id, one answer.
         self.withdraw(id);
-        let session_id = shared.lock().session_id.clone();
+        let (session_id, turn) = {
+            let state = shared.lock();
+            (state.session_id.clone(), state.turn)
+        };
         let Some((request, tool_input)) =
             session_id.and_then(|session| request(session, &message["request"]))
         else {
@@ -59,9 +64,14 @@ impl Permissions {
             .lock()
             .send(AgentEvent::Permission(Box::new(request.clone())));
         let (input, id_of_answer) = (input.clone(), id.to_owned());
+        let shared = shared.clone();
         let ticket = self.desk.ask(&request, move |outcome| {
-            let line = response(&id_of_answer, behavior(&outcome, tool_input));
-            let _ = input.write_line(&line);
+            let behavior = behavior(&outcome, tool_input);
+            if behavior["interrupt"] == true {
+                // Before the answer is written: the `result` it brings may be read at once.
+                shared.lock().cancel_turn(turn);
+            }
+            let _ = input.write_line(&response(&id_of_answer, behavior));
         });
         self.asked.insert(id.to_owned(), ticket);
         Ok(())
