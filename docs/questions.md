@@ -1624,84 +1624,178 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-181
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Worktree location, reopening Q-175 with the research: a: <repo>/.claude/worktrees/<name> plus a .git/info/exclude entry where it is not ignored; b: keep the sibling folder <parent>/<repo>.sessions/<name>
 - Recommendation: a: <repo>/.claude/worktrees/<name>: the workflow's merge-branch.sh and doctor.py clean and check only there, Claude Code and its desktop app use it, workflow repos already ignore it; in a repo that does not, the ADE adds it to .git/info/exclude (local, never committed). Replaces Q-175 a
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-182
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Session name in a workflow repo: a: <task id>-<topic> (branch agent/<id>-<topic>, D16 Refs), prefilled with the log's task id and a dash; b: the task id alone
 - Recommendation: a: in a workflow repo the name is <task id>-<topic> (D16 reads the task id from agent/<id>-<topic> for Refs), the dialog prefilled with '<log task id>-'; elsewhere s<n>; branch agent/<name>
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-183
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Lock a live session's worktree (workflow D136, Claude Code does it): a: git worktree lock with gvade, pid and session id, unlocked at end, stale locks offered to unlock in the cleanup view; b: no lock
 - Recommendation: a: git worktree lock --reason 'gvade <pid> <session id>' while the session runs, unlocked when it ends; the cleanup view refuses a lock held by a live gvade process and offers to unlock a stale one (dead pid)
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-184
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Creating a session while the workspace has uncommitted changes: a: cut from HEAD and say the session will not see them; b: refuse, as gvc does; c: carry them over, as Codex does
 - Recommendation: a: cut from HEAD anyway; the dialog says the workspace has uncommitted changes and that the session will not see them
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-185
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Setup of a new worktree: a: copy what .worktreeinclude matches, warn on an absolute core.hooksPath, setup commands later with the repo manifest; b: also a setup command per repo in T7; c: nothing
 - Recommendation: a: on creation copy the files that .worktreeinclude matches and git ignores (same file as Claude Code and Codex); warn when core.hooksPath is absolute (the session would run the main checkout's hooks); setup commands, ports and shared build caches wait for the repo manifest
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-186
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Merged detection in the cleanup view: a: merge-base --is-ancestor against the base, git branch -d as backstop, PR state with T12; b: also the PR state through gh in T7
 - Recommendation: a: merged = git merge-base --is-ancestor <branch> <base> (as the workflow's doctor.py), with git branch -d refusing as the backstop; squash merges show as not merged until T12 reads the PR state through gh
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-187
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Session states and their marks: a: running ●, needs input ◌, idle ✓, ended, failed ✗ in GVTerm's status colours, unknown never guessed; b: only running and ended
 - Recommendation: a: states running (celeste ●), needs input: an approval waits (amber ◌), idle: turn over, session open (green ✓), ended (ink, no icon), failed (magenta ✗); unknown shown as unknown, never guessed; GVTerm's status colours and icons, no spinner
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-188
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Where sessions live in the window: a: under their workspace in the sidebar, the pane in the main area instead of the file view, the tree shows the session's worktree; b: a separate sessions screen; c: a split beside the file view
 - Recommendation: a: sessions listed under their workspace in the sidebar; selecting one puts its pane in the main area instead of the file view and the tree pane shows its worktree; Esc or the workspace row returns to the file view
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-189
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How an approval looks: a: an amber bordered box in the pane with the agent's options as buttons and 1..n keys, the session row amber, nothing answered without the person; b: a modal dialog
 - Recommendation: a: each permission request is an amber bordered box in the pane with the agent's options as buttons, 1..n as keys; the session row turns amber; nothing is answered without the person (fails closed)
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-190
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Rules the ADE gives the agent: a: none, the repo's own instructions and hooks apply; b: prepend the workflow's subagent rules (no push, no log edits, WIP commits)
 - Recommendation: a: the ADE injects no rules: the session follows the repo's own instructions (AGENTS.md, CLAUDE.md, hooks) as Claude Code run by hand does
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-191
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Safety of a forced removal: a: keep the tip and the uncommitted changes under refs/gvade/removed/<name>, restorable or purged from the cleanup view; b: no copy, the second confirmation is enough
 - Recommendation: a: before a forced removal the ADE keeps the branch tip and a commit of the uncommitted changes under refs/gvade/removed/<name>, listed in the cleanup view to restore or purge; no archive state
+- Answer: ok
+- Answered: 2026-12-05
 
 ## Q-192
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Worktrees the ADE did not create: a: listed in the cleanup view, marked, removable with the same rules, never removed on their own; b: ignored
 - Recommendation: a: the cleanup view also lists worktrees under .claude/worktrees/ the ADE did not create (Claude Code, workflow subagents) and gvade worktrees missing from the state, marked as such, removable with the same rules; nothing is removed on its own
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-193
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: How are sessions stored in the app state file, whose loader sets aside any file not of its schema?
+- Recommendation: a: bump the state file to gvade.recent/2, which reads a /1 file as /2 with no sessions (a /1 file is not set aside); each session record holds the ADE id, name, agent, workspace root, worktree path, branch, base commit, created and ended times, last state and the agent's session id when known
+
+## Q-194
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Which agents can a session run in T7?
+- Recommendation: a: Claude Code through its adapter, plus a small built-in table of ACP agents (Gemini CLI, opencode, Codex through codex-acp) shown when their program is on PATH; custom commands wait for the per-repo config; agents not tried on a device are pending outside the tests
+
+## Q-195
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: What does the new-session dialog ask and show?
+- Recommendation: a: the dialog asks agent, name (prefilled, Q-182) and an optional first prompt, shows the base (HEAD and its short hash) and the notices of Q-184 and Q-185; Enter creates, Esc cancels
+
+## Q-196
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: How does the session pane render what the agent sends?
+- Recommendation: a: plain wrapped text for messages (markdown rendering is a later task); a tool call is one line with its kind as a neutral tag, its title and its state icon; the plan as a checklist; thoughts folded under one line; the pane follows the end unless the person scrolled up
+
+## Q-197
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: How does the person write to and stop a session?
+- Recommendation: a: input box at the bottom; Enter sends, Shift+Enter breaks the line; while a turn runs the box stays writable but Send waits (no queue); a Stop button and Ctrl+C with no selection cancel the turn
+
+## Q-198
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: How does a session that needs the person get attention when its pane is not shown?
+- Recommendation: a: a session needing input shows amber in the sidebar and the window title counts sessions waiting; no system notification in T7
+
+## Q-199
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Does T7 need a trust gate before running an agent in a repo, given headless agents load the repo's hooks, MCP servers and instructions (Q-146)?
+- Recommendation: a: no trust gate in T7: sessions start only in workspaces the person opened, and T8 (the gate) closes before 0.1 is released; the record says so
+
+## Q-200
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: What spend does a session show?
+- Recommendation: a: the pane header shows the session's running cost when the agent reports it and 'unknown' otherwise; the ADE writes no ledger rows; spend per task waits for T14
+
+## Q-201
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: Is there a limit on sessions running at once?
+- Recommendation: a: no limit on sessions at once in T7; the sidebar shows how many run per workspace; a limit comes only if measurements on the Deck ask for it
+
+## Q-202
+- Refs: T7
+- Status: open
+- Asked: 2026-12-05
+- Question: How is T7 split into chunks?
+- Recommendation: a: four chunks: A core sessions (create, lock, remove, records, state /2), B the adapter contract over both adapters, C the session pane and the new-session dialog, D the cleanup view; each with its own review
