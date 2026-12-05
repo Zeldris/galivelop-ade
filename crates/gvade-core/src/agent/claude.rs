@@ -89,7 +89,7 @@ impl Default for ClaudeAgent {
 
 /// What to run for `claude`. Windows only finds `.exe` programs by a bare name, and `claude` may be installed there
 /// as a `.cmd` shim.
-fn program_in_path() -> PathBuf {
+pub fn program_in_path() -> PathBuf {
     let found = cfg!(windows)
         .then(|| env::var_os("PATH"))
         .flatten()
