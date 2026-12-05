@@ -15,7 +15,9 @@ Made by [`tools/record-claude.py`](../../../../../tools/record-claude.py) for T6
   ```
 
   The flags up to `stdio` are the adapter's; the rest only keep the person's setup out of the recording. `todo` adds
-  `--tools Read,TodoWrite` and sets `CLAUDE_CODE_ENABLE_TASKS=false`. The variables of an enclosing Claude Code
+  `--tools Read,TodoWrite` and sets `CLAUDE_CODE_ENABLE_TASKS=false`; `max_turns` adds `--max-turns 1`;
+  `notebook_edit` (whose repo also holds `book.ipynb`) adds `--tools Read,NotebookEdit`; `grep`, `glob`, `web_fetch`
+  and `web_search` add `--tools` naming their one tool; `subagent` adds `--tools Read,Agent`. The variables of an enclosing Claude Code
   session (`CLAUDECODE`, `CLAUDE_CODE_*`) are removed.
 
 ## Format
@@ -32,11 +34,24 @@ stdout, in the order the script sent and received them.
 | `bash.jsonl` | a `Bash` allowed |
 | `todo.jsonl` | a `TodoWrite` |
 | `interrupt.jsonl` | `interrupt` sent after the second text delta |
+| `write_over.jsonl` | a `Read`, then a `Write` over the existing `notes.txt`, allowed |
+| `interrupt_permission.jsonl` | `interrupt` sent while a `Write` permission waits, then the request answered `cancelled`, as the adapter does |
+| `max_turns.jsonl` | `--max-turns 1`: a `Read`, then a `result` with subtype `error_max_turns` |
+| `notebook_edit.jsonl` | a `Read`, then a `NotebookEdit` allowed |
+| `grep.jsonl` | a `Grep` |
+| `glob.jsonl` | a `Glob` |
+| `web_fetch.jsonl` | a `WebFetch` denied |
+| `web_search.jsonl` | a `WebSearch` denied |
+| `subagent.jsonl` | an `Agent` call (a tool outside the mapping table) whose subagent reads `notes.txt`; its messages carry `parent_tool_use_id` |
+
+Still hand-made only (lines written in `agent_claude.rs`): `MultiEdit`, which `claude` 2.1.337 did not offer even when
+`--tools Read,MultiEdit` named it (`init.tools` held only `Read`; one attempt, 2026-12-05), and the text of thinking
+deltas (below).
 
 ## Replaced or left out
 
-Paths (`/work/repo`), UUIDs and API ids (numbered per file, equal ids stay equal), thinking signatures and
-timestamps hold placeholders; streamed deltas of a block that held one are split again, so their boundaries differ.
+Paths (`/work/repo`), UUIDs, API ids and the ids of a subagent's run (numbered per file, equal ids stay equal),
+thinking signatures and timestamps (also `start_time` and `end_time` in milliseconds) hold placeholders; streamed deltas of a block that held one are split again, so their boundaries differ.
 `system/init` keeps `cwd`, `session_id`, `uuid`, `tools` (no MCP ones), `model`, `permissionMode`,
 `claude_code_version`, `capabilities` and `apiKeySource`; its lists of the setup are empty and its other keys are
 left out. `rate_limit_event.rate_limit_info` keeps only a fixed `status`; `result.credential_expires_at` is removed.
@@ -59,7 +74,13 @@ Compared with section C of [`docs/research/acp-and-claude-stream.md`](../../../.
   with `"aborted":true`, a `user` line with the text `[Request interrupted by user]`, `content_block_stop`,
   `message_delta`, `message_stop` (with `abandoned_blocks`) and a `result` with subtype `error_during_execution`,
   `is_error` true, `terminal_reason` `aborted_streaming`, `stop_reason` null, an `errors` list and **no `result`
-  text**. After stdin closes, `claude` then exits with status 1 (0 in the other cases).
+  text**. After stdin closes, `claude` then exits with status 1 (also in `interrupt_permission` and `max_turns`;
+  0 in the other cases).
+- An `interrupt` while a permission waits (`interrupt_permission`, the request answered right after it): `claude`
+  sends `control_cancel_request` for that request, then the answer to the interrupt, a `user` line with the rejected
+  `tool_result`, one with the text `[Request interrupted by user for tool use]`, and a `result` with
+  `error_during_execution` and `terminal_reason` `aborted_tools`. An exploratory run that never answered the request
+  (not checked in; 2.1.337, 2026-12-05) showed the same: `claude` does send `control_cancel_request`.
 - Lines the research does not list: `system` with subtype `status` (`"status":"requesting"`) and
   `rate_limit_event`.
 - Extra fields: `assistant.wire_tool_inputs`, `assistant.request_id`, `stream_event.api_message_id` and
@@ -71,5 +92,6 @@ Compared with section C of [`docs/research/acp-and-claude-stream.md`](../../../.
 - This haiku session offers no `Grep`, `Glob`, `WebFetch`, `MultiEdit` or `TodoWrite` tool by default (see
   `init.tools`). `TodoWrite` needed both `--tools` naming it and `CLAUDE_CODE_ENABLE_TASKS=false`; with only one of
   the two it was not offered. The adapter's launch (done-when 7) sets neither.
-- No file here holds thinking. A discarded run with only the variable did: its `thinking` text was empty (a
+- No file here holds thinking text (`write_over` and `notebook_edit` hold thinking blocks and deltas with an empty
+  one). A discarded run with only the variable did: its `thinking` text was empty (a
   `signature`, and `system` lines with subtype `thinking_tokens`), so a test of thought chunks needs hand-made lines.

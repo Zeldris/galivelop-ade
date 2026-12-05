@@ -78,6 +78,16 @@ class Replaces(unittest.TestCase):
         self.assertEqual(clean, {"type": "result", "note": "mail someone-at-example",
                                  "memory": "/home/user/.claude/projects/-work-repo/memory"})
 
+    def test_the_ids_of_a_subagent_run(self):
+        quoted = {"type": "x", "text": "agentId: ab12cd34ef56ab78c", "output_file": "tasks/ab12cd34ef56ab78c.output"}
+        named = {"type": "system", "task_id": "ab12cd34ef56ab78c", "run_id": "0abc1de2f-a1b2c3d4",
+                 "patch": {"end_time": 1790000000123}}
+        clean = sanitizer(POSIX_REPO, POSIX_HOME).records([out(quoted), out(named)])
+        self.assertEqual([r["line"] for r in clean], [
+            {"type": "x", "text": "agentId: agent_00000001", "output_file": "tasks/agent_00000001.output"},
+            {"type": "system", "task_id": "agent_00000001", "run_id": "run_00000001",
+             "patch": {"end_time": 1796428800000}}])
+
     def test_an_unknown_init_key(self):
         line = {"type": "system", "subtype": "init", "organisation": "Acme", "mcp_servers": ["mine"]}
         with mock.patch("sys.stderr"):
@@ -119,6 +129,10 @@ class Leaks(unittest.TestCase):
                 ("owner alice", "the user or host name"),
                 ("on wonderland", "the user or host name")):
             self.assertIn(why, self.found({"type": "x", "v": value}, WINDOWS_REPO, WINDOWS_HOME), value)
+
+    def test_a_subagent_run_id(self):
+        self.assertIn("a subagent run id", self.found({"agent_id": "ab12cd34ef56ab78c"}))
+        self.assertEqual(self.found({"agent_id": "agent_00000001", "run_id": "run_00000001"}), [])
 
     def test_a_path_key_outside_the_placeholders(self):
         self.assertIn("an absolute path outside the placeholders", self.found({"cwd": "/srv"}))

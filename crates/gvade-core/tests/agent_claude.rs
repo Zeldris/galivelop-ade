@@ -60,6 +60,12 @@ fn main() {
             a_write_of_a_new_file_has_no_old_text_and_a_denial_fails_it,
             a_bash_call_is_an_execution,
             a_todo_write_is_a_plan_and_nothing_else,
+            a_recorded_write_over_a_file_carries_the_text_it_replaces,
+            a_recorded_notebook_edit_is_an_edit_without_a_diff,
+            recorded_searches_and_fetches_have_their_kind_and_title,
+            a_recorded_tool_outside_the_table_is_other_and_its_subagent_is_dropped,
+            a_recorded_interrupt_answers_the_waiting_permission_cancelled,
+            a_recorded_turn_over_its_limit_ends_as_max_turn_requests,
             every_other_tool_has_its_kind_and_title,
             a_multi_edit_has_a_diff_per_edit,
             a_write_over_a_file_carries_its_text_on_disk,
@@ -283,7 +289,7 @@ fn reject() -> Arc<dyn PermissionPolicy> {
 
 /// What a recording was answered.
 fn policy_of(name: &str) -> Arc<dyn PermissionPolicy> {
-    if name == "write_denied" {
+    if ["write_denied", "web_fetch", "web_search"].contains(&name) {
         reject()
     } else {
         allow()
@@ -596,7 +602,19 @@ fn a_text_reply_arrives_once_and_the_session_id_is_kept() {
 }
 
 fn every_recording_carries_its_text_once() {
-    for name in ["read", "edit_allowed", "write_denied", "bash", "todo"] {
+    for name in [
+        "read",
+        "edit_allowed",
+        "write_denied",
+        "bash",
+        "todo",
+        "write_over",
+        "notebook_edit",
+        "grep",
+        "glob",
+        "web_fetch",
+        "web_search",
+    ] {
         let said: String = records(&recording(name))
             .iter()
             .filter(|record| record["line"]["type"] == "assistant")
@@ -705,6 +723,150 @@ fn a_todo_write_is_a_plan_and_nothing_else() {
             ("second step", PlanEntryStatus::Pending, medium),
         ]
     );
+}
+
+/// Rewrites the recorded folder in every string of `value`.
+fn moved_to(value: &mut Value, folder: &str) {
+    match value {
+        Value::String(text) => *text = text.replace("/work/repo", folder),
+        Value::Array(items) => items.iter_mut().for_each(|item| moved_to(item, folder)),
+        Value::Object(fields) => fields.values_mut().for_each(|item| moved_to(item, folder)),
+        _ => {}
+    }
+}
+
+fn a_recorded_write_over_a_file_carries_the_text_it_replaces() {
+    // The old text of a `Write` is read from disk, so the recording is moved to a folder that holds the file.
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path().to_str().expect("a UTF-8 path").to_owned();
+    let mut script = records(&recording("write_over"));
+    let replaced = script
+        .iter()
+        .find_map(|record| record["line"]["tool_use_result"]["originalFile"].as_str())
+        .expect("the text claude replaced")
+        .to_owned();
+    for record in &mut script {
+        moved_to(record, &root);
+    }
+    let path = as_given(&folder, "notes.txt");
+    fs::write(&path, &replaced).expect("the file");
+    let script = write_script(&script, &folder);
+    let prompt = recorded_prompt(&script);
+    let mut session = Session::start(&script, folder, allow());
+    let updates = session.turn(&prompt);
+    let calls = calls(&updates);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(&*calls[1].tool_call_id.0, "toolu_00000002");
+    assert_eq!(calls[1].kind, ToolKind::Edit);
+    let diff = vec![(path, Some(replaced.as_str()), "delta\n")];
+    assert_eq!(diffs(&calls[1].content), diff);
+    let results = results(&updates);
+    let content = content_of(results[1], "toolu_00000002", ToolCallStatus::Completed);
+    assert_eq!(diffs(content), diff);
+}
+
+fn a_recorded_notebook_edit_is_an_edit_without_a_diff() {
+    let updates = replay("notebook_edit");
+    let calls = calls(&updates);
+    assert_eq!(calls.len(), 2);
+    let title = "NotebookEdit /work/repo/book.ipynb";
+    assert_call(calls[1], "toolu_00000002", ToolKind::Edit, title);
+    assert!(calls[1].content.is_empty());
+    let results = results(&updates);
+    let content = content_of(results[1], "toolu_00000002", ToolCallStatus::Completed);
+    assert_eq!(texts(content), ["Updated cell first with print(2)"]);
+}
+
+fn recorded_searches_and_fetches_have_their_kind_and_title() {
+    use ToolCallStatus::{Completed, Failed};
+    let denied = "Denied by the recording script.";
+    for (name, kind, title, status, said) in [
+        (
+            "grep",
+            ToolKind::Search,
+            "Grep beta",
+            Completed,
+            "notes.txt",
+        ),
+        (
+            "glob",
+            ToolKind::Search,
+            "Glob *.txt",
+            Completed,
+            "notes.txt",
+        ),
+        (
+            "web_fetch",
+            ToolKind::Fetch,
+            "WebFetch https://example.com",
+            Failed,
+            denied,
+        ),
+        (
+            "web_search",
+            ToolKind::Fetch,
+            "WebSearch rust language",
+            Failed,
+            denied,
+        ),
+    ] {
+        let updates = replay(name);
+        let calls = calls(&updates);
+        assert_eq!(calls.len(), 1, "{name}");
+        assert_call(calls[0], "toolu_00000001", kind, title);
+        assert!(calls[0].content.is_empty(), "{name}");
+        let results = results(&updates);
+        assert_eq!(results.len(), 1, "{name}");
+        let content = content_of(results[0], "toolu_00000001", status);
+        assert!(texts(content)[0].contains(said), "{name}");
+    }
+}
+
+fn a_recorded_tool_outside_the_table_is_other_and_its_subagent_is_dropped() {
+    let updates = replay("subagent");
+    // The subagent's own `Read` is `toolu_00000002`: neither its call nor its result arrives.
+    let calls = calls(&updates);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_call(calls[0], "toolu_00000001", ToolKind::Other, "Agent");
+    let results = results(&updates);
+    assert_eq!(results.len(), 1, "{results:?}");
+    content_of(results[0], "toolu_00000001", ToolCallStatus::Completed);
+    assert_eq!(
+        message(&updates),
+        "The subagent reports that the first line of notes.txt is `alpha`.\n\ndone"
+    );
+}
+
+fn a_recorded_interrupt_answers_the_waiting_permission_cancelled() {
+    let script = recording("interrupt_permission");
+    let (policy, replies) = keeping();
+    let mut session = Session::replay_with(&script, policy);
+    session
+        .agent
+        .prompt(&recorded_prompt(&script))
+        .expect("the prompt");
+    session.permission();
+    let reply = replies.recv_timeout(WAIT).expect("the reply");
+    // The fake checks that the interrupt and then the `cancelled` answer are sent.
+    session.agent.cancel().expect("cancelled");
+    assert!(!reply.select("allow"), "cancelled");
+    let (stop_reason, spend) = session.turn_end();
+    assert_eq!(stop_reason, StopReason::Cancelled);
+    assert_eq!(spend.cost.map(|cost| cost.amount), Some(0.001_123_01));
+    session.finish();
+}
+
+fn a_recorded_turn_over_its_limit_ends_as_max_turn_requests() {
+    let script = recording("max_turns");
+    let mut session = Session::replay(&script);
+    session
+        .agent
+        .prompt(&recorded_prompt(&script))
+        .expect("the prompt");
+    let (stop_reason, spend) = session.turn_end();
+    assert_eq!(stop_reason, StopReason::MaxTurnRequests);
+    assert_eq!(spend.cost.map(|cost| cost.amount), Some(0.000_742_45));
+    session.finish();
 }
 
 // Hand-made lines.
