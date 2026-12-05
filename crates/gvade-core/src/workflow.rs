@@ -1,0 +1,519 @@
+//! The workflow card: where the work stands, read from a Galivelop-workflow repo's own files (T5).
+
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Component, Path};
+
+/// The most a source file may hold; a bigger one is not read.
+pub const SOURCE_LIMIT: usize = 1024 * 1024;
+
+/// Which file of the workflow a notice is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// `.claude/gw.json`.
+    Config,
+    /// The log (`log`).
+    Log,
+    /// The questions file (`questions.path`).
+    Questions,
+    /// The pending file (`pendingFile`).
+    Pending,
+}
+
+/// Why a source gave nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// Nothing exists at the path.
+    Missing,
+    /// The path exists but cannot be read; the text says why.
+    Unreadable(String),
+    /// The file is not UTF-8.
+    NotUtf8,
+    /// The file is over [`SOURCE_LIMIT`].
+    TooLarge,
+    /// The configured path is absolute, has `..` or resolves outside the workspace root.
+    OutsideRoot,
+    /// `gw.json` cannot be used; the text says why.
+    Unparseable(String),
+    /// The log has no "Current state", "Estado actual" or "Status" section.
+    NoStateSection,
+    /// The log's state section has no table.
+    NoStateTable,
+}
+
+/// One broken source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// Which source.
+    pub source: Source,
+    /// The path as configured, relative to the workspace root.
+    pub path: String,
+    /// Why it gave nothing.
+    pub problem: Problem,
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Config => "workflow settings",
+            Self::Log => "log",
+            Self::Questions => "questions",
+            Self::Pending => "pending",
+        })
+    }
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing => f.write_str("does not exist"),
+            Self::Unreadable(why) => write!(f, "could not be read: {why}"),
+            Self::NotUtf8 => f.write_str("is not UTF-8 text"),
+            Self::TooLarge => write!(f, "is over the {} byte limit", SOURCE_LIMIT),
+            Self::OutsideRoot => f.write_str("is outside the workspace and is not read"),
+            Self::Unparseable(why) => write!(f, "cannot be used: {why}"),
+            Self::NoStateSection => {
+                f.write_str("has no state section (Current state, Estado actual or Status)")
+            }
+            Self::NoStateTable => f.write_str("has a state section but no table in it"),
+        }
+    }
+}
+
+impl fmt::Display for Notice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} (`{}`) {}", self.source, self.path, self.problem)
+    }
+}
+
+/// A row of the log's state table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// The label, as plain text.
+    pub label: String,
+    /// The value, as plain text.
+    pub value: String,
+}
+
+/// A branch's row of the log's state table (`**<label> · `<branch>`**`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchRow {
+    /// The label before the branch, as plain text.
+    pub label: String,
+    /// The branch the row belongs to.
+    pub branch: String,
+    /// The value, as plain text.
+    pub value: String,
+}
+
+/// An open question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    /// The id, such as `Q-12`.
+    pub id: String,
+    /// The question, as plain text.
+    pub question: String,
+    /// The recommendation, as plain text, when the entry has one.
+    pub recommendation: Option<String>,
+}
+
+/// Where the work stands.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorkflowCard {
+    /// The task.
+    pub task: Option<String>,
+    /// The next step.
+    pub next_step: Option<String>,
+    /// The check.
+    pub check: Option<String>,
+    /// The last stable point.
+    pub last_stable_point: Option<String>,
+    /// Every other row of the state table, in the log's order, the Branch row among them.
+    pub other_rows: Vec<Row>,
+    /// The branch rows: the current branch's first, then the others in the log's order.
+    pub branch_rows: Vec<BranchRow>,
+    /// The open questions, in file order.
+    pub open_questions: Vec<Question>,
+    /// The number of pending entries; `None` when the file could not be read.
+    pub pending: Option<usize>,
+    /// One per broken source.
+    pub notices: Vec<Notice>,
+}
+
+const CONFIG_PATH: &str = ".claude/gw.json";
+const DEFAULT_LOG: &str = "docs/handoff.md";
+const DEFAULT_QUESTIONS: &str = "docs/questions.md";
+const DEFAULT_PENDING: &str = "docs/records/pending.md";
+
+const STATE_HEADINGS: [&str; 3] = ["estado actual", "current state", "status"];
+// Spellings found in the workflow's log templates and in the logs of the sibling repos, lower case.
+const TASK_LABELS: [&str; 6] = [
+    "phase / task",
+    "fase / tarea",
+    "tarea en curso",
+    "task in progress",
+    "task",
+    "tarea",
+];
+const NEXT_STEP_LABELS: [&str; 2] = ["next step", "siguiente paso"];
+const CHECK_LABELS: [&str; 2] = ["check", "tests"];
+const LAST_STABLE_POINT_LABELS: [&str; 2] = ["last stable point", "último punto estable"];
+
+/// Reads the card of the workspace at `root`, whose current branch is `branch`. It never fails as a whole: each
+/// source is read on its own and a broken one leaves a [`Notice`] while the others still show.
+pub fn read_card(root: &Path, branch: Option<&str>) -> WorkflowCard {
+    let mut card = WorkflowCard::default();
+    let paths = read_paths(root, &mut card.notices);
+
+    match read_source(root, &paths.log, Source::Log) {
+        Ok(text) => match parse_state(&text) {
+            Ok(rows) => fill_log(&mut card, rows, branch),
+            Err(problem) => card.notices.push(notice(Source::Log, &paths.log, problem)),
+        },
+        Err(found) => card.notices.push(found),
+    }
+    match read_source(root, &paths.questions, Source::Questions) {
+        Ok(text) => card.open_questions = open_questions(&text),
+        Err(found) => card.notices.push(found),
+    }
+    match read_source(root, &paths.pending, Source::Pending) {
+        Ok(text) => card.pending = Some(text.lines().filter(|line| line.starts_with("- ")).count()),
+        Err(found) => card.notices.push(found),
+    }
+    card
+}
+
+/// The configured paths of the three sources, relative to the workspace root.
+struct Paths {
+    log: String,
+    questions: String,
+    pending: String,
+}
+
+fn notice(source: Source, path: &str, problem: Problem) -> Notice {
+    Notice {
+        source,
+        path: path.to_owned(),
+        problem,
+    }
+}
+
+fn read_paths(root: &Path, notices: &mut Vec<Notice>) -> Paths {
+    let mut paths = Paths {
+        log: DEFAULT_LOG.to_owned(),
+        questions: DEFAULT_QUESTIONS.to_owned(),
+        pending: DEFAULT_PENDING.to_owned(),
+    };
+    let text = match read_source(root, CONFIG_PATH, Source::Config) {
+        Ok(text) => text,
+        // A workspace without settings simply uses the defaults.
+        Err(found) if found.problem == Problem::Missing => return paths,
+        Err(found) => {
+            notices.push(found);
+            return paths;
+        }
+    };
+    let unusable = |why: String| notice(Source::Config, CONFIG_PATH, Problem::Unparseable(why));
+    let value: serde_json::Value = match serde_json::from_str(&text) {
+        Ok(value) => value,
+        Err(error) => {
+            notices.push(unusable(error.to_string()));
+            return paths;
+        }
+    };
+    let Some(object) = value.as_object() else {
+        notices.push(unusable("it is not a JSON object".to_owned()));
+        return paths;
+    };
+    let mut set = |key: &str, found: Option<&serde_json::Value>, slot: &mut String| match found {
+        None | Some(serde_json::Value::Null) => {}
+        Some(serde_json::Value::String(path)) => slot.clone_from(path),
+        Some(_) => notices.push(unusable(format!("`{key}` is not a string"))),
+    };
+    set("log", object.get("log"), &mut paths.log);
+    // `questions` that is not an object (the workflow also takes a switch there) leaves the default.
+    let nested = object
+        .get("questions")
+        .and_then(|questions| questions.get("path"));
+    set("questions.path", nested, &mut paths.questions);
+    set("pendingFile", object.get("pendingFile"), &mut paths.pending);
+    paths
+}
+
+/// Reads one source file: inside the root, a regular file, at most [`SOURCE_LIMIT`] bytes of UTF-8.
+fn read_source(root: &Path, relative: &str, source: Source) -> Result<String, Notice> {
+    let failed = |problem: Problem| notice(source, relative, problem);
+    let io_failed = |error: io::Error| match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => failed(Problem::Missing),
+        _ => failed(Problem::Unreadable(error.to_string())),
+    };
+    let relative_path = Path::new(relative);
+    let escapes = relative_path.has_root()
+        || relative_path.is_absolute()
+        || relative_path.components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::Prefix(_) | Component::RootDir
+            )
+        });
+    if escapes {
+        return Err(failed(Problem::OutsideRoot));
+    }
+    let inside = fs::canonicalize(root).map_err(io_failed)?;
+    let real = fs::canonicalize(root.join(relative_path)).map_err(io_failed)?;
+    if !real.starts_with(&inside) {
+        return Err(failed(Problem::OutsideRoot));
+    }
+    let kind = fs::metadata(&real).map_err(io_failed)?;
+    if kind.is_dir() {
+        return Err(failed(Problem::Unreadable("it is a folder".to_owned())));
+    }
+    if !kind.is_file() {
+        return Err(failed(Problem::Unreadable(
+            "it is not a regular file".to_owned(),
+        )));
+    }
+    let mut bytes = Vec::new();
+    // One byte past the limit tells whether there is more.
+    File::open(&real)
+        .and_then(|file| file.take(SOURCE_LIMIT as u64 + 1).read_to_end(&mut bytes))
+        .map_err(io_failed)?;
+    if bytes.len() > SOURCE_LIMIT {
+        return Err(failed(Problem::TooLarge));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| failed(Problem::NotUtf8))?;
+    Ok(match text.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    })
+}
+
+/// A row of the state table before it is sorted into the card.
+enum StateRow {
+    Plain(Row),
+    Branch(BranchRow),
+}
+
+fn fill_log(card: &mut WorkflowCard, rows: Vec<StateRow>, branch: Option<&str>) {
+    for row in rows {
+        match row {
+            StateRow::Branch(row) => card.branch_rows.push(row),
+            StateRow::Plain(row) => {
+                let label = row.label.to_lowercase();
+                let field = if TASK_LABELS.contains(&label.as_str()) {
+                    &mut card.task
+                } else if NEXT_STEP_LABELS.contains(&label.as_str()) {
+                    &mut card.next_step
+                } else if CHECK_LABELS.contains(&label.as_str()) {
+                    &mut card.check
+                } else if LAST_STABLE_POINT_LABELS.contains(&label.as_str()) {
+                    &mut card.last_stable_point
+                } else {
+                    card.other_rows.push(row);
+                    continue;
+                };
+                // The first row of a label is the field; a repeat stays visible as a row.
+                if field.is_none() {
+                    *field = Some(row.value);
+                } else {
+                    card.other_rows.push(row);
+                }
+            }
+        }
+    }
+    if let Some(branch) = branch {
+        // Stable: each group keeps the log's order.
+        card.branch_rows.sort_by_key(|row| row.branch != branch);
+    }
+}
+
+/// The rows of the first table of the log's first state section.
+fn parse_state(text: &str) -> Result<Vec<StateRow>, Problem> {
+    let mut lines = text.lines();
+    lines
+        .by_ref()
+        .find(|line| is_state_heading(line))
+        .ok_or(Problem::NoStateSection)?;
+    let section = lines.take_while(|line| !is_heading(line));
+    let mut table = section
+        .skip_while(|line| !line.trim_start().starts_with('|'))
+        .take_while(|line| line.trim_start().starts_with('|'))
+        .peekable();
+    if table.peek().is_none() {
+        return Err(Problem::NoStateTable);
+    }
+    // The first row is the header (`| Field | Value |`).
+    Ok(table
+        .skip(1)
+        .filter(|line| !is_separator(line))
+        .filter_map(parse_row)
+        .collect())
+}
+
+/// `## Estado actual`, `## Current state` or `## Status`, as `handoff.py` matches them.
+fn is_state_heading(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("##") else {
+        return false;
+    };
+    if !rest.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let rest = rest.trim_start().to_lowercase();
+    STATE_HEADINGS.iter().any(|name| {
+        rest.strip_prefix(name)
+            .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    })
+}
+
+fn is_heading(line: &str) -> bool {
+    let hashes = line.chars().take_while(|&c| c == '#').count();
+    (1..=6).contains(&hashes) && line[hashes..].starts_with(char::is_whitespace)
+}
+
+fn is_separator(line: &str) -> bool {
+    let line = line.trim();
+    line.contains('-')
+        && line
+            .chars()
+            .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+}
+
+/// The index of the first `|` of `text` that is not escaped.
+fn first_separator(text: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (index, c) in text.char_indices() {
+        match c {
+            '\\' => escaped = !escaped,
+            '|' if !escaped => return Some(index),
+            _ => escaped = false,
+        }
+    }
+    None
+}
+
+fn parse_row(line: &str) -> Option<StateRow> {
+    let line = line.trim().strip_prefix('|')?;
+    let split = first_separator(line)?;
+    let label_cell = line[..split].trim();
+    let mut value = line[split + 1..].trim();
+    if value.ends_with('|') && !value.ends_with("\\|") {
+        value = value[..value.len() - 1].trim_end();
+    }
+    let value = plain(&value.replace("\\|", "|"));
+    let label_cell = label_cell.replace("\\|", "|");
+    Some(match branch_label(&label_cell) {
+        Some((label, branch)) => StateRow::Branch(BranchRow {
+            label: plain(label),
+            branch: branch.to_owned(),
+            value,
+        }),
+        None => StateRow::Plain(Row {
+            label: plain(&label_cell),
+            value,
+        }),
+    })
+}
+
+/// The label and branch of ``**<label> · `<branch>`**``.
+fn branch_label(cell: &str) -> Option<(&str, &str)> {
+    const SEPARATOR: &str = " \u{b7} `";
+    let inner = cell.strip_prefix("**")?.strip_suffix("**")?;
+    let at = inner.find(SEPARATOR)?;
+    let branch = inner[at + SEPARATOR.len()..].strip_suffix('`')?;
+    (at > 0 && !branch.is_empty() && !branch.contains('`')).then(|| (&inner[..at], branch))
+}
+
+/// Plain text of a markdown cell: `[text](url)` shown as `text`, `**` and backticks removed.
+fn plain(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < chars.len() {
+        if chars[index] == '['
+            && let Some(close) = chars[index..]
+                .iter()
+                .position(|&c| c == ']')
+                .map(|at| at + index)
+            && chars.get(close + 1) == Some(&'(')
+            && let Some(end) = chars[close..]
+                .iter()
+                .position(|&c| c == ')')
+                .map(|at| at + close)
+        {
+            out.extend(&chars[index + 1..close]);
+            index = end + 1;
+            continue;
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out.replace("**", "").replace('`', "").trim().to_owned()
+}
+
+/// The open entries of a questions file (`## Q-<n>` and `- Field: value` lines, as `questions.py` writes it).
+fn open_questions(text: &str) -> Vec<Question> {
+    let mut entries: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("## ") {
+            let id = rest.trim_end();
+            let number = id.strip_prefix("Q-").unwrap_or("");
+            if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) {
+                entries.push((id.to_owned(), Vec::new()));
+            } else {
+                // Another heading ends the entry; its lines are not fields.
+                entries.push((String::new(), Vec::new()));
+            }
+        } else if let Some((_, fields)) = entries.last_mut()
+            && let Some(field) = line.strip_prefix("- ")
+            && let Some((key, value)) = field.split_once(':')
+            && !key.is_empty()
+            && key.chars().all(|c| c.is_ascii_alphabetic())
+        {
+            let value = value.strip_prefix(' ').unwrap_or(value).trim_end();
+            fields.push((key.to_owned(), value.to_owned()));
+        }
+    }
+    let get = |fields: &[(String, String)], key: &str| {
+        fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| plain(value))
+    };
+    entries
+        .into_iter()
+        .filter(|(id, _)| !id.is_empty())
+        .filter(|(_, fields)| get(fields, "Status").is_some_and(|status| status == "open"))
+        .map(|(id, fields)| Question {
+            id,
+            question: get(&fields, "Question").unwrap_or_default(),
+            recommendation: get(&fields, "Recommendation"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_removes_markup_and_keeps_link_text() {
+        assert_eq!(plain("**a** `b` [c](d) e"), "a b c e");
+        assert_eq!(plain("[a] (b) [c]"), "[a] (b) [c]");
+        assert_eq!(plain("  [open"), "[open");
+    }
+
+    #[test]
+    fn first_separator_skips_escaped_pipes() {
+        assert_eq!(first_separator("a \\| b | c"), Some(7));
+        assert_eq!(first_separator("a \\\\| b"), Some(4));
+        assert_eq!(first_separator("a b"), None);
+    }
+
+    #[test]
+    fn separator_rows_are_told_from_data_rows() {
+        assert!(is_separator("|---|:--:|"));
+        assert!(is_separator("| --- | --- |"));
+        assert!(!is_separator("| **a** | - |"));
+    }
+}
