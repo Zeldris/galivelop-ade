@@ -11,6 +11,9 @@ use std::sync::mpsc::Receiver;
 
 pub use agent_client_protocol_schema::v1 as acp;
 
+/// The client of an agent that speaks ACP natively.
+pub mod client;
+
 /// JSON-RPC 2.0 over a child's stdin and stdout, one message per line.
 pub mod jsonrpc;
 
@@ -60,10 +63,14 @@ pub enum AgentEvent {
     Ended(ProcessEnd),
 }
 
-/// What a turn spent, as far as the agent says.
+/// The spend known at the end of a turn, as far as the agent says.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Spend {
+    /// The session's running total as the agent last reported it, in whatever unit it gives: not this turn's alone,
+    /// so callers take differences between turns and never add these up.
     pub cost: Option<acp::Cost>,
+    /// Passed through as the agent sends it, from an ACP field that is still unstable; read as this turn's, as the
+    /// field's documentation says.
     pub usage: Option<acp::Usage>,
 }
 
@@ -76,6 +83,10 @@ pub enum AgentError {
     NotStarted,
     /// There is a session already.
     AlreadyStarted,
+    /// The folder of a session must be an absolute path.
+    RelativeFolder(PathBuf),
+    /// The folder of a session does not exist, or is not a folder.
+    MissingFolder(PathBuf),
     /// A turn is still in progress.
     TurnInProgress,
     /// The agent did not keep to its protocol; the message says how.
@@ -109,6 +120,14 @@ impl fmt::Display for AgentError {
             }
             Self::NotStarted => f.write_str("the agent has no session yet: start one first"),
             Self::AlreadyStarted => f.write_str("the agent already has a session"),
+            Self::RelativeFolder(folder) => write!(
+                f,
+                "the folder of a session must be absolute: `{}` is not absolute",
+                folder.display()
+            ),
+            Self::MissingFolder(folder) => {
+                write!(f, "`{}` is not a folder", folder.display())
+            }
             Self::TurnInProgress => f.write_str("a turn is still in progress"),
             Self::Protocol(message) => f.write_str(message),
             Self::Rejected(error) => write!(f, "the agent answered with an error: {error}"),

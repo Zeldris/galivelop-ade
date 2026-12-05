@@ -1,0 +1,333 @@
+//! The client of an agent that speaks ACP v1 natively, JSON-RPC over its stdin and stdout (Q-143). It offers no
+//! client capabilities: the only request of the agent it serves is `session/request_permission`.
+
+use std::path::Path;
+use std::process::Command;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use agent_client_protocol_schema::ProtocolVersion;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use super::acp::{
+    self, AGENT_METHOD_NAMES, CLIENT_METHOD_NAMES, CancelNotification, InitializeRequest,
+    InitializeResponse, NewSessionRequest, NewSessionResponse, Notification, PromptRequest,
+    PromptResponse, Request, RequestPermissionRequest, RequestPermissionResponse, SessionId,
+    SessionNotification, SessionUpdate,
+};
+use super::jsonrpc::{RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
+use super::permission::{PermissionDesk, PermissionPolicy};
+use super::process::ProcessEnd;
+use super::{Agent, AgentError, AgentEvent, Spend};
+
+/// How long the agent has to answer each request that opens a session.
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// A native ACP agent and its one session.
+pub struct AcpAgent {
+    command: Box<dyn FnMut() -> Command + Send>,
+    session: Option<Session>,
+}
+
+struct Session {
+    connection: RpcConnection,
+    id: SessionId,
+    shared: Arc<Shared>,
+    desk: PermissionDesk,
+}
+
+impl AcpAgent {
+    /// An agent run with the command `command` builds; its working folder is set to the session's.
+    pub fn new(command: impl FnMut() -> Command + Send + 'static) -> Self {
+        Self {
+            command: Box::new(command),
+            session: None,
+        }
+    }
+
+    fn session(&self) -> Result<&Session, AgentError> {
+        self.session.as_ref().ok_or(AgentError::NotStarted)
+    }
+}
+
+impl Agent for AcpAgent {
+    /// Runs the agent and waits for the answers to `initialize` and `session/new`.
+    fn start_session(
+        &mut self,
+        cwd: &Path,
+        policy: Arc<dyn PermissionPolicy>,
+    ) -> Result<Receiver<AgentEvent>, AgentError> {
+        if self.session.is_some() {
+            return Err(AgentError::AlreadyStarted);
+        }
+        if !cwd.is_absolute() {
+            return Err(AgentError::RelativeFolder(cwd.to_owned()));
+        }
+        // Checked here: spawning in it would fail as if the program were the one missing.
+        if !cwd.is_dir() {
+            return Err(AgentError::MissingFolder(cwd.to_owned()));
+        }
+        let mut command = (self.command)();
+        command.current_dir(cwd);
+        let program = command.get_program().to_owned();
+        let (events, receiver) = mpsc::channel();
+        let shared = Arc::new(Shared(Mutex::new(State::new(events))));
+        let desk = PermissionDesk::new(policy);
+        let handler = Handler {
+            shared: shared.clone(),
+            desk: desk.clone(),
+        };
+        let connection = RpcConnection::spawn(command, handler)
+            .map_err(|source| AgentError::launch(program, source))?;
+        match handshake(connection.peer(), cwd) {
+            Ok(id) => {
+                self.session = Some(Session {
+                    connection,
+                    id,
+                    shared,
+                    desk,
+                });
+                Ok(receiver)
+            }
+            Err(error) => {
+                shared.lock().closing = true;
+                connection.close();
+                Err(error)
+            }
+        }
+    }
+
+    fn session_id(&self) -> Option<SessionId> {
+        self.session.as_ref().map(|session| session.id.clone())
+    }
+
+    fn prompt(&mut self, text: &str) -> Result<(), AgentError> {
+        let session = self.session()?;
+        {
+            let mut state = session.shared.lock();
+            if let Some(end) = &state.ended {
+                return Err(AgentError::Ended(end.clone()));
+            }
+            if state.in_turn {
+                return Err(AgentError::TurnInProgress);
+            }
+            state.in_turn = true;
+        }
+        session.desk.begin_turn();
+        let request = PromptRequest::new(session.id.clone(), vec![text.to_owned().into()]);
+        let shared = session.shared.clone();
+        session.connection.peer().send_request(
+            AGENT_METHOD_NAMES.session_prompt,
+            &request,
+            move |response| shared.prompt_answered(response),
+        );
+        Ok(())
+    }
+
+    /// Does nothing when no turn is in progress.
+    fn cancel(&mut self) -> Result<(), AgentError> {
+        let session = self.session()?;
+        {
+            let state = session.shared.lock();
+            if let Some(end) = &state.ended {
+                return Err(AgentError::Ended(end.clone()));
+            }
+            if !state.in_turn {
+                return Ok(());
+            }
+        }
+        // The notification goes first, so the agent knows why its requests come back cancelled.
+        let sent = session.connection.peer().notify(
+            AGENT_METHOD_NAMES.session_cancel,
+            &CancelNotification::new(session.id.clone()),
+        );
+        session.desk.cancel_turn();
+        Ok(sent?)
+    }
+
+    /// Does nothing without a session, or when its process has ended already.
+    fn close(&mut self) -> Result<(), AgentError> {
+        if let Some(session) = &self.session {
+            session.shared.lock().closing = true;
+            session.connection.close();
+        }
+        Ok(())
+    }
+}
+
+/// Opens the session: the protocol version is agreed, then the session is created in `cwd` with no MCP servers.
+fn handshake(peer: &RpcPeer, cwd: &Path) -> Result<SessionId, AgentError> {
+    let initialized: InitializeResponse = ask(
+        peer,
+        AGENT_METHOD_NAMES.initialize,
+        &InitializeRequest::new(ProtocolVersion::V1),
+    )?;
+    if initialized.protocol_version != ProtocolVersion::V1 {
+        return Err(AgentError::Protocol(format!(
+            "the agent answered `initialize` with ACP protocol version {}; this client speaks version {}",
+            initialized.protocol_version,
+            ProtocolVersion::V1
+        )));
+    }
+    let session: NewSessionResponse = ask(
+        peer,
+        AGENT_METHOD_NAMES.session_new,
+        &NewSessionRequest::new(cwd),
+    )?;
+    Ok(session.session_id)
+}
+
+/// Sends a request of the handshake and waits for its answer.
+fn ask<T: DeserializeOwned>(
+    peer: &RpcPeer,
+    method: &str,
+    params: &impl Serialize,
+) -> Result<T, AgentError> {
+    let result = peer.call(method, params, HANDSHAKE_TIMEOUT)?;
+    decode(method, result)
+}
+
+fn decode<T: DeserializeOwned>(method: &str, result: Value) -> Result<T, AgentError> {
+    serde_json::from_value(result).map_err(|error| {
+        AgentError::Protocol(format!(
+            "the agent's answer to `{method}` is not valid: {error}"
+        ))
+    })
+}
+
+/// What the caller's thread and the connection's threads share.
+struct Shared(Mutex<State>);
+
+struct State {
+    /// `None` once the end of the process has been sent.
+    events: Option<Sender<AgentEvent>>,
+    in_turn: bool,
+    /// The session's running cost, as the agent last reported it.
+    cost: Option<acp::Cost>,
+    /// The session is being closed by us.
+    closing: bool,
+    ended: Option<ProcessEnd>,
+}
+
+impl State {
+    fn new(events: Sender<AgentEvent>) -> Self {
+        Self {
+            events: Some(events),
+            in_turn: false,
+            cost: None,
+            closing: false,
+            ended: None,
+        }
+    }
+
+    fn send(&self, event: AgentEvent) {
+        if let Some(events) = &self.events {
+            // A caller that dropped the receiver wants no more events.
+            let _ = events.send(event);
+        }
+    }
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn send(&self, event: AgentEvent) {
+        self.lock().send(event);
+    }
+
+    fn prompt_answered(&self, response: Result<Value, RpcError>) {
+        let outcome = match response {
+            // The end of the connection reports it, after this.
+            Err(RpcError::Ended(_)) => return,
+            Err(error) => Err(error.into()),
+            Ok(result) => decode::<PromptResponse>(AGENT_METHOD_NAMES.session_prompt, result),
+        };
+        let mut state = self.lock();
+        state.in_turn = false;
+        let cost = state.cost.clone();
+        state.send(match outcome {
+            Ok(response) => AgentEvent::TurnEnded {
+                stop_reason: response.stop_reason,
+                spend: Spend {
+                    cost,
+                    usage: response.usage,
+                },
+            },
+            Err(error) => AgentEvent::Error(error),
+        });
+    }
+}
+
+/// What the agent starts.
+struct Handler {
+    shared: Arc<Shared>,
+    desk: PermissionDesk,
+}
+
+impl RpcHandler for Handler {
+    fn request(&mut self, peer: &RpcPeer, request: Request<Value>) {
+        let id = request.id;
+        // A reply that cannot be written means the connection is ending, which is reported by itself.
+        if &*request.method != CLIENT_METHOD_NAMES.session_request_permission {
+            let _ = peer.respond(id, Err(acp::Error::method_not_found()));
+            return;
+        }
+        let params = request.params.unwrap_or_default();
+        let permission: RequestPermissionRequest = match serde_json::from_value(params) {
+            Ok(permission) => permission,
+            Err(error) => {
+                let error = acp::Error::invalid_params().data(Value::from(error.to_string()));
+                let _ = peer.respond(id, Err(error));
+                return;
+            }
+        };
+        self.shared
+            .send(AgentEvent::Permission(Box::new(permission.clone())));
+        let peer = peer.clone();
+        self.desk.ask(&permission, move |outcome| {
+            let response = serde_json::to_value(RequestPermissionResponse::new(outcome))
+                .map_err(|_| acp::Error::internal_error());
+            let _ = peer.respond(id, response);
+        });
+    }
+
+    fn notification(&mut self, _peer: &RpcPeer, notification: Notification<Value>) {
+        if &*notification.method != CLIENT_METHOD_NAMES.session_update {
+            return;
+        }
+        let params = notification.params.unwrap_or_default();
+        // An update this schema cannot read, such as a kind added to the protocol later, is skipped.
+        let Ok(SessionNotification { update, .. }) = serde_json::from_value(params) else {
+            return;
+        };
+        let mut state = self.shared.lock();
+        if let SessionUpdate::UsageUpdate(usage) = &update
+            && let Some(cost) = &usage.cost
+        {
+            state.cost = Some(cost.clone());
+        }
+        state.send(AgentEvent::Update(Box::new(update)));
+    }
+
+    fn ended(self: Box<Self>, end: RpcEnd) {
+        // Nothing can be written any more: this only releases the requests still waiting.
+        self.desk.cancel_turn();
+        let mut state = self.shared.lock();
+        state.ended = Some(end.process.clone());
+        if let Some(malformed) = &end.malformed {
+            state.send(AgentEvent::Error(AgentError::Protocol(
+                malformed.to_string(),
+            )));
+        } else if state.in_turn && !state.closing {
+            state.send(AgentEvent::Error(AgentError::Ended(end.process.clone())));
+        }
+        state.in_turn = false;
+        state.send(AgentEvent::Ended(end.process));
+        state.events = None;
+    }
+}
