@@ -112,3 +112,6 @@ once it exists.
 ## Project rules
 
 <!-- The project fills this in: what is never published, domain rules, accessibility, performance, security. -->
+
+- A test reads only what it creates: a path in a recording is moved into the test's folder, never read on the host.
+  (judgement)

@@ -1252,3 +1252,305 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Sí: sumar a T38 los menores de T37 (cifras no ASCII en questions.rs, la constante ok del botón, el foco tras responder con teclado)
 - Answer: ok
 - Answered: 2026-12-05
+
+## Q-140
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Which ACP library does gvade-core use: (a) the full agent-client-protocol 5.6.1 (connection, roles, subprocess; async on futures, fast churn: 5 majors in 5 months), (b) only agent-client-protocol-schema 1.22.0 for the wire types plus our own small line-delimited JSON-RPC transport over stdio on threads, like the rest of the core, or (c) our own types?
+- Recommendation: b: the schema crate keeps the wire format exact without tying the core to an async runtime or to the connection API's churn; the transport is small (one JSON message per line, ids, requests both ways) and fits the core's threads; pinned with = and wrapped behind our own Agent trait
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-141
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: What does T6 deliver: (a) core only, with no UI: the ACP client, the session model in ACP terms and the Claude Code adapter, tested on recorded transcripts and fake agents, plus an ignored test the person runs against the real claude; the session pane comes with T7, or (b) also a minimal session pane (prompt box, streamed text, tool calls)?
+- Recommendation: a: T6 is already large (protocol, adapter, transcripts); a pane without worktrees and approvals would be thrown away by T7 and T8; the ignored real-claude test goes under Pending outside the tests
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-142
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: How are Claude Code's permission prompts handled in T6, before T8 brings the rules and the approval UI: (a) the adapter runs claude with --permission-prompt-tool stdio from day one and turns each can_use_tool into an ACP session/request_permission, answered in T6 by a policy the caller passes in (tests: allow, deny, cancel), or (b) T6 runs claude in a mode that never asks (plan or read-only) and stdio prompts wait for T8?
+- Recommendation: a: it is the only way Claude Code stops before an action, which guard parity (ADR 0004) needs; a T6 policy object is the seam T8 fills with the rules and the UI; cancel answers pending prompts as cancelled, as ACP asks
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-143
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Does T6 also build the generic ACP client for agents that speak ACP natively (JSON-RPC over stdio, protocol version 1), tested against a fake ACP agent built in the tests, with a real native ACP agent first used in 0.2 (gvc)?
+- Recommendation: Yes: the Claude adapter and the native client meet at the same Agent trait; testing both against it in T6 keeps the trait honest, and a fake ACP agent costs little
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-144
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: How does the adapter map Claude Code's tools to ACP tool kinds: as agentclientprotocol/claude-agent-acp does (Read to read; Edit, MultiEdit, Write and NotebookEdit to edit with diff content: absolute path, old text or none for a new file, new text; Bash to execute; Grep and Glob to search; WebFetch and WebSearch to fetch; TodoWrite to a plan update; anything else to other with its raw input)?
+- Recommendation: Yes: same mapping as the reference adapter, so Claude sessions look like those of native ACP agents; the table goes in the record and each row gets a fixture case
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-145
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Which claude does the ADE run, and how are the fixtures made: (a) the claude found on PATH (a path in the settings later), environment inherited, no API key handling until T13, never reading ~/.claude (ADR 0003); minimum version 2.1.337, read from system/init (claude_code_version), and an older one refused with that reason; fixtures recorded once from claude 2.1.337 by a script under tools/ that I run here with your login (a few short prompts in a throwaway repo, a small amount of your usage), with the version and the command written next to them?
+- Recommendation: a: the person's own login of the unmodified binary is what the terms allow; refusing old versions keeps the unverified control protocol to the version we recorded; I record the fixtures only once you say ok
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-146
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Where does the trust gate for untrusted repos go (headless claude runs the repo's hooks, .mcp.json servers, skills and CLAUDE.md with no trust dialog, risk R3): (a) into T8 (approvals and guard parity), before any session is offered on a repo the person did not mark as trusted, or (b) a new task of its own in 0.1 before T7?
+- Recommendation: a: the gate decides what an agent may run, as approvals do, and no session reaches the person before T7 and T8; T8's row gets it written in
+- Answer: ok
+- Answered: 2026-12-05
+
+## Q-147
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: The recordings show claude 2.1.337 offers no TodoWrite tool by default, so with the adapter's launch flags no plan update ever arrives: (a) the adapter keeps the default launch and maps TodoWrite only when present, or (b) it adds --tools (naming the full tool list) and CLAUDE_CODE_ENABLE_TASKS=false so plans work today?
+- Recommendation: a: keep done-when 7 as it is and turn TodoWrite into a plan only when claude offers it; in 2.1.337 it is not offered by default, and forcing it needs --tools, which replaces the session's whole tool list, plus CLAUDE_CODE_ENABLE_TASKS=false; mapping claude's newer task tools to a plan goes to 'Not here' for a later task
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-148
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Claude adapter: a tool_call_update sends the call's diffs again before the result text. Keep it (a) or send only the result text (b)?
+- Recommendation: keep it: in ACP an update's content replaces the earlier one, so leaving the diffs out would erase them when the call completes (author and reviewer agree)
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-149
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Claude adapter: a Write shows no diff when the target is not a regular file, is not UTF-8, cannot be read or belongs to claude (~/.claude, ~/.claude.json, CLAUDE_CONFIG_DIR; ADR 0003). Keep it (a) or show the new text as a new file (b)?
+- Recommendation: a: keep it, with files over 1 MiB under the same rule; a diff without old text would wrongly say the file is new (author and reviewer agree)
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-150
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Claude adapter: a Write's old text is read from disk when the assistant line arrives, so an auto-allowed Write may race it. Log it as pending (a) or correct it in C2 from tool_use_result.originalFile, under the same size and claude-owned rules (b)?
+- Recommendation: a: log it as pending; it only races for auto-allowed Writes, since can_use_tool arrives after the line where the old text is read
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-151
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Claude adapter: claude's usage is mapped to ACP with the cache tokens inside the total and thought_tokens from thinking_tokens. Keep it (a) or leave the cache out of the total (b)?
+- Recommendation: a: keep it
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-152
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Claude adapter: a policy answering cancelled without cancel() sends deny with interrupt, and the error_during_execution that follows is an error event. Treat it as a cancelled turn too (a) or keep the literal 'after a cancel' (b)?
+- Recommendation: a: treat it as a cancelled turn too
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-153
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Claude adapter: a success result with is_error true (API errors) ends as end_turn, as done-when 12 says. Make it an error event (a) or keep it (b)?
+- Recommendation: a: make it an error event
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-154
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Claude adapter: unknown control_request subtypes are skipped, so claude may wait for an answer. Answer them with a control_response error in a later task (a) or keep skipping them (b)?
+- Recommendation: a: answer with a control_response error, in a later task
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-155
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: The glossary defines Turn as one model reply and what the harness does with it (roadmap T19 traces per turn in that sense), but T6's code, following ACP, calls a turn everything from a prompt to its stop reason, with many replies and tool calls. a: change the glossary to ACP's meaning and name the single reply a model call; b: keep the glossary and name the code's turn differently; c: keep both meanings, each qualified (prompt turn, model turn)
+- Recommendation: a: redefine Turn as ACP's prompt turn (one prompt and everything the agent does until its stop reason), name the single model reply a model call, and reword T19 to match
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-156
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: T6 done-when 15 asks for a test on a recording for every mapped row, but two stay tested only on hand-made lines: MultiEdit (claude 2.1.337 did not offer it, even named in --tools) and the text of thinking deltas (every thinking block recorded with haiku was empty). a: accept hand-made lines for those two and note the exception in the record; b: keep T6 open until they are recorded with another model or claude version, spending the person's claude account
+- Recommendation: a: accept the hand-made lines for those two and note the exception in done-when 15
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-157
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: T6 C4 (Q-152): the adapter now ends a turn as cancelled when the policy answers cancelled, assuming claude then sends a result with error_during_execution. No recording shows what claude sends after a deny with interrupt and no interrupt request; only hand-made lines. a: record it with tools/record-claude.py (spends the person's claude account, one short haiku run) and replay it; b: accept the hand-made lines and note it as a third exception in done-when 15
+- Recommendation: a: record that case (one short haiku run) and replay it, before closing T6
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-158
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P1: T6 used 6 compactions (budget 2) and its main session averaged 82k per call. a: project note in .claude/gw/gw-orchestrate-dealer.md: ask for a /clear after each merged and pushed chunk once the context passes 80k (about 6M saved per task; you type /clear more often); b: leave it to the automatic compaction
+- Recommendation: a: add the note
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-159
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P2: the main session read T6.md 46 times and the log 37 times. a: extend the 'Long docs' line of AGENTS.md to task records, the log and the pending file (read by section, not again until they change); b: leave it
+- Recommendation: a: extend the rule
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-160
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P3: three T6 chunks ran to 33-43 calls (about 2.5-3M each), over the ~30 cap. a: project note: plan chunks of one done-when group each (one more start and review per extra chunk); b: leave it
+- Recommendation: a: add the note
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-161
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P4: a T6 replay test passes only because /work/repo/new.txt does not exist on the host. a: add to REVIEW.md 'Project rules': a test reads only what it creates, and a path in a recording is moved into the test's folder; b: leave it
+- Recommendation: a: add the rule
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-162
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P5: a: point the T7 and T8 roadmap rows at the T6 pending observations they must settle (the two adapters differ behind Agent; a TodoWrite asks permission for a call never announced); b: leave the rows
+- Recommendation: a: add the pointers
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-163
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Retro P6 (sweep): the Claude adapter has the most open T6 minors. a: add T39 to 0.2 with its three minors (write-denied replay reads a real host path; symlink guard of text_before untested; Q-154 unknown control_request unanswered) and the observed behaviour (new result subtype leaves the turn open; close loses the error of a claude dying then; requests stay pending after a policy cancel; blank line ends the session; assistant text without deltas lost); b: T39 with the three minors only; c: no sweep
+- Recommendation: a: T39 with the minors and the behaviour observations
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-164
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: The agent branch origin/agent/T6-policy-recording is still on the remote; its commit cb32857 is contained in t6-acp-core. a: delete the remote branch; b: keep it
+- Recommendation: a: delete it
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-165
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: The Linux check of PR #10 does not start (GitHub billing); Windows is green and the full check passed locally on 427152f. a: fix billing and rerun; b: accept the local check as checked only locally
+- Recommendation: a: fix billing and rerun (moot if the repository goes public, where Actions minutes are free)
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-166
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Anonymising this repository alone does not hide the owner: 15 other public repositories of the account carry the real name or email in their commits and the GitHub profile shows the real name. a: anonymise and publish this one now, the rest later; b: include all public repositories; c: drop the anonymisation and publish as is
+- Recommendation: a: finish this repository now and treat the others as a separate task
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-167
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: How to publish with an anonymised history. a: new public repository with the rewritten history, the current one renamed and kept private (PRs #1-#10 stay private, PR #10 is reopened); b: force-push over this repository (the old commits stay reachable through the refs of PRs #1-#10); c: as b after GitHub Support purges those refs; d: new repository with a single commit and no history
+- Recommendation: a: new public repository, the current one renamed and kept private
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-168
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: There is no LICENSE file. a: MIT; b: Apache-2.0; c: none (all rights reserved)
+- Recommendation: a: MIT, Copyright (c) 2026 Zeldris
+- Answer: a with the copyright line of the person's other repositories instead of the recommended one
+- Answered: 2026-12-05
+
+## Q-169
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: The docs describe private repositories (galivelop-developer, galivelop-evaluator and two more). a: remove the notes on those two others from the whole history; b: publish as is; c: remove every research note on private repositories from the history
+- Recommendation: a: drop the notes on those two others from the whole history, keep the rest
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-170
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: Publishing cannot be undone in practice: code, whole history, log, questions, research, brand and token metrics become visible, and clones, forks and caches cannot be recalled. a: understood, publish once the previous answers are applied; b: prepare everything and do not publish yet
+- Recommendation: a, once the GitHub email settings are on
+- Answer: a. Both of the person's addresses (the one in `LICENSE` and the GitHub account's) may be public: the GitHub email settings are not needed
+- Answered: 2026-12-05
+
+## Q-171
+- Refs: T6
+- Status: answered
+- Asked: 2026-12-05
+- Question: The public front page is main, 101 commits behind version/0.1.0 and without a LICENSE. a: add the LICENSE to main now; b: leave main as it is until 0.1.0 reaches it
+- Recommendation: a: a one-file pull request with LICENSE to main right after publishing, as an exception to the branch flow, merged with green CI
+- Answer: a
+- Answered: 2026-12-05
+
+## Q-172
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Retro of the publication (docs/records/retro-2026-12-05-publish.md on license-main), needed before the LICENSE goes to main. a: P1 (test TMPDIR out of /tmp) applied in the next work branch, P2 sent to the workflow, P3 no rule; b: only P2; c: reject all
+- Recommendation: a
+
+## Q-173
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: PR #1 (T6, t6-acp-core into version/0.1.0). a: merge it once its CI is green; b: wait
+- Recommendation: a

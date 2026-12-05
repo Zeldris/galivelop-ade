@@ -627,7 +627,9 @@
   },
   "privateCheck": {
     "emails": true,
-    "allowEmails": [],
+    "allowEmails": [
+      "alvarogarciagrana@gmail.com"
+    ],
     "maxHits": 10,
     "localEnv": "GW_LOCAL_JSON",
     "requireNames": "protected",
@@ -646,7 +648,8 @@
       }
     ],
     "allowPatterns": [
-      "^/(?:home|Users)/(?:user|username|you|your-?name|me|x|name|example|runner|Shared|\\.\\.\\.)$"
+      "^/(?:home|Users)/(?:user|username|you|your-?name|me|x|name|example|runner|Shared|\\.\\.\\.)$",
+      "^/(?:home|Users)/alice$"
     ],
     "keyFormats": [],
     "secretNames": [],

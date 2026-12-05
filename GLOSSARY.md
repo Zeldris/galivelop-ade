@@ -79,8 +79,13 @@ The file in which a repo declares, in the `gvade` namespace, what the ADE can sh
 _Avoid_: project config, plugin file
 
 **Turn**:
-One model reply and what the harness does with it.
+One prompt and everything the agent does until it gives its stop reason, with its model calls and tool calls (ACP's
+prompt turn).
 _Avoid_: round, step
+
+**Model call**:
+One model reply and what the harness does with it.
+_Avoid_: turn, step
 
 **GPU lock**:
 The machine-wide reservation of the GPU that local model work takes in turns; the ADE shows who holds it and who

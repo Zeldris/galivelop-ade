@@ -14,3 +14,10 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
   and `push.sh` reported failure (T37 retro, Q-136).
 - **The log commit before merging a reviewed chunk carries `Findings: <n>`**, or the "review overdue" warning repeats
   on a reviewed block (T37 retro, Q-137).
+
+## Chunks and context
+
+- **One done-when group per chunk**, so that a worker ends near the ~30-call cap; three T6 chunks ran to 33-43 calls
+  (T6 retro, Q-160).
+- **After a chunk is merged and pushed, with the context past 80k, ask for a `/clear`** (log first) instead of letting
+  the session compact (T6 retro, Q-158).

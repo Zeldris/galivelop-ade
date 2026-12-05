@@ -8,16 +8,16 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t37-answer-questions`, cut from `version/0.1.0` (`a9621b2`) with T5's closing log commit merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T37 (answering a workflow question from the ADE): design closed (Q-131…Q-135 answered), record `docs/tasks/T37.md` chunk A (core write, done-when 1-5) reviewed and merged from `agent/T37-core-write`; done-when 6 (local date through `jiff`) and the two review minors reviewed and merged from `agent/T37-date`; chunk B (band controls, done-when 7-11) reviewed (one minor, logged pending) and merged from `agent/T37-band`; the closing review of the wave found nothing missing; left: the phases before the pull request. T5 done (PR #8). Compaction budget: 1 |
-| **Last stable point** | `version/0.1.0` at `a9621b2` (PR #8); CI on `946a94f` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `t6-acp-core`, cut from `version/0.1.0` (`7f1412e`) with T37's closing commit (`41e8855`) merged in; goes back to `version/0.1.0` by pull request |
+| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter) done, record `docs/tasks/T6.md`: chunks A1-C5 reviewed and merged on `t6-acp-core`; Q-151…Q-157 answered, all **a**. Minor findings and observations in pending. Not yet in `version/0.1.0`. Compaction budget: 2 |
+| **Last stable point** | `version/0.1.0` at `7f1412e` (PR #9); CI on `3c1b6e0` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T37: PR #9 into `version/0.1.0` open (retro applied, review mark `103315e`); merge it only with its CI green, Windows included, and the person's confirmation; then mark T37 done in the roadmap and its record. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md` and `T37.md` |
+| **Next step** | Repository **public** since 2026-12-05 (Q-170 a), Actions on; the earlier one is `galivelop-ade-private`, and PR numbers up to #10 are its. PR #1 (T6, into `version/0.1.0`) open: merge only with the person's yes (Q-173) and green CI. `license-main` pushed (`LICENSE`, one line of `.claude/gw.json`, a retro with status pending): with the answer to Q-172, write the retro's status, `reviewed.sh`, PR to `main`, merge with green CI (Q-171 a). Then T7, clean session, new branch from `version/0.1.0`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
 
-The workflow install. `main` does not exist on the remote yet. The person wants `main` as the default branch, created from the install commit `15ed205`; the `review-before-main` guard blocks the agent from creating it through the API, so the person runs it (`gh api -X POST repos/Zeldris/galivelop-ade/git/refs -f ref=refs/heads/main -f sha=15ed205…` then `gh repo edit --default-branch main`). Branch flow (the person, 2026-12-04): work branch → PR → `version/<x.y.z>` → PR → `main`; `pushToProtected` is now `pr`, written in `AGENTS.md` project rules.
+The workflow install. `main` exists on the remote (`8203216`) and is the default branch. Branch flow (the person, 2026-12-04): work branch → PR → `version/<x.y.z>` → PR → `main`; `pushToProtected` is now `pr`, written in `AGENTS.md` project rules.
 
 ## F0 scope (as stated by the person, 2026-12-04)
 
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-05 — T4 done: workspaces merged into `version/0.1.0` (PR #7), first Windows run of the tests green.
-2. 2026-12-04 — T3 built: tokens file, generator, generated Rust, brand and contrast tests; Q-65…Q-68 answered as recommended.
-3. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
-4. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
-5. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
+1. 2026-12-05 — T6 done: ACP client core and the Claude Code adapter, with recorded sessions of claude replayed in tests (on `t6-acp-core`, pull request pending).
+2. 2026-12-05 — T4 done: workspaces merged into `version/0.1.0` (PR #7), first Windows run of the tests green.
+3. 2026-12-04 — T3 built: tokens file, generator, generated Rust, brand and contrast tests; Q-65…Q-68 answered as recommended.
+4. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
+5. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
 
 ## Pending
 
