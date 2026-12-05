@@ -172,8 +172,9 @@ The TS SDK ships minified in the npm package; not read.
 
 - Exact TS-SDK wire types (`SDKUserMessage`, `SDKResultMessage`, `SDKPermissionDenial`) from the TS reference; `permission_denials`
   entry shape; `permission_denied` system message fields. Only the Python SDK source and prose docs were read.
-- Whether the CLI `can_use_tool` request requires the `initialize` control request first, and `initialize` response fields
-  (commands, models, account). Python sends `initialize` always; not checked against CLI behaviour.
+- The `initialize` response fields (commands, models, account). Answered for the other half (T6, 2026-12-05, `claude`
+  2.1.337): `can_use_tool` needs no `initialize` control request first
+  ([recordings](../../crates/gvade-core/tests/fixtures/claude/README.md)); none was sent, so no response was seen.
 - Whether `control_response` for `can_use_tool` accepts `updatedPermissions` in all CLI versions (needs a recorded transcript).
 - `env_var` ACP auth method definition (named, not defined on the authentication page); `session/set_mode`, `logout` details.
 - Non-exhaustiveness of schema enums (matters for forward-compatible matching); docs.rs API pages not read.

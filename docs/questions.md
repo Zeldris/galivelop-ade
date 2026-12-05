@@ -1379,3 +1379,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-05
 - Question: Claude adapter: unknown control_request subtypes are skipped, so claude may wait for an answer. Answer them with a control_response error in a later task (a) or keep skipping them (b)?
 - Recommendation: a: answer with a control_response error, in a later task
+
+## Q-155
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: The glossary defines Turn as one model reply and what the harness does with it (roadmap T19 traces per turn in that sense), but T6's code, following ACP, calls a turn everything from a prompt to its stop reason, with many replies and tool calls. a: change the glossary to ACP's meaning and name the single reply a model call; b: keep the glossary and name the code's turn differently; c: keep both meanings, each qualified (prompt turn, model turn)
+- Recommendation: a: redefine Turn as ACP's prompt turn (one prompt and everything the agent does until its stop reason), name the single model reply a model call, and reword T19 to match
