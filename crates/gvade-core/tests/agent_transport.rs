@@ -19,29 +19,30 @@ use serde_json::{Value, json};
 const WAIT: Duration = Duration::from_secs(20);
 
 fn main() {
-    harness::main(
-        fake_child,
-        tests![
-            lines_travel_both_ways_and_the_end_carries_the_exit_status,
-            a_line_with_a_newline_inside_is_refused,
-            the_stderr_tail_keeps_the_last_lines_within_4_kib,
-            closing_closes_stdin_and_lets_the_child_exit_by_itself,
-            closing_kills_a_child_that_ignores_the_end_of_its_input,
-            closing_ends_a_child_while_a_write_to_it_is_blocked,
-            the_end_arrives_when_a_grandchild_keeps_the_pipes_open,
-            a_program_that_does_not_exist_is_not_spawned,
-            a_call_gets_the_response_with_its_id,
-            responses_in_another_order_reach_their_own_requests,
-            an_error_response_is_the_agent_error,
-            notifications_arrive_before_the_response_that_follows_them,
-            a_request_of_the_child_is_answered,
-            a_line_that_is_not_json_ends_the_session_naming_its_number,
-            json_that_is_not_json_rpc_ends_the_session_naming_its_number,
-            a_child_that_dies_fails_the_pending_call_with_its_status_and_stderr,
-            a_request_after_the_end_fails_at_once,
-            a_call_without_an_answer_times_out,
-        ],
-    );
+    let tests: &[(&str, fn())] = tests![
+        lines_travel_both_ways_and_the_end_carries_the_exit_status,
+        a_line_with_a_newline_inside_is_refused,
+        the_stderr_tail_keeps_the_last_lines_within_4_kib,
+        closing_closes_stdin_and_lets_the_child_exit_by_itself,
+        closing_kills_a_child_that_ignores_the_end_of_its_input,
+        closing_ends_a_child_while_a_write_to_it_is_blocked,
+        the_end_arrives_when_a_grandchild_keeps_the_pipes_open,
+        a_program_that_does_not_exist_is_not_spawned,
+        a_call_gets_the_response_with_its_id,
+        responses_in_another_order_reach_their_own_requests,
+        an_error_response_is_the_agent_error,
+        notifications_arrive_before_the_response_that_follows_them,
+        a_request_of_the_child_is_answered,
+        a_line_that_is_not_json_ends_the_session_naming_its_number,
+        json_that_is_not_json_rpc_ends_the_session_naming_its_number,
+        a_child_that_dies_fails_the_pending_call_with_its_status_and_stderr,
+        a_request_after_the_end_fails_at_once,
+        a_call_without_an_answer_times_out,
+    ];
+    let mut tests = tests.to_vec();
+    #[cfg(unix)]
+    tests.extend_from_slice(tests![closing_kills_the_grandchildren_with_the_child]);
+    harness::main(fake_child, &tests);
 }
 
 // The fake child.
@@ -72,6 +73,7 @@ fn fake_child(mode: &str) {
         "hang" => thread::sleep(Duration::from_secs(60)),
         "orphan" => orphan(),
         "linger" => thread::sleep(Duration::from_secs(8)),
+        "family" => family(),
         "rpc" => rpc_child(),
         "not-json" => {
             send(json!({"jsonrpc": "2.0", "method": "hello"}));
@@ -101,6 +103,17 @@ fn fake_child(mode: &str) {
 fn orphan() {
     harness::fake_child("linger").spawn().expect("a grandchild");
     println!("parent done");
+}
+
+/// Starts a child of its own, says its process id and ignores the end of its input.
+#[expect(
+    clippy::zombie_processes,
+    reason = "the grandchild must be running when its parent is killed"
+)]
+fn family() {
+    let grandchild = harness::fake_child("hang").spawn().expect("a grandchild");
+    println!("{}", grandchild.id());
+    thread::sleep(Duration::from_secs(60));
 }
 
 fn rpc_child() {
@@ -318,6 +331,40 @@ fn the_end_arrives_when_a_grandchild_keeps_the_pipes_open() {
     let end = end_of(&seen);
     assert_eq!(end.status.expect("a status").code(), Some(0));
     assert!(started.elapsed() < Duration::from_secs(7));
+}
+
+/// Whether the process `pid` is still running: neither gone nor only waiting to be reaped.
+#[cfg(unix)]
+fn running(pid: u32) -> bool {
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("ps");
+    let state = String::from_utf8_lossy(&output.stdout);
+    !state.trim().is_empty() && !state.trim().starts_with('Z')
+}
+
+#[cfg(unix)]
+fn closing_kills_the_grandchildren_with_the_child() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let (child, seen) = lines(harness::fake_child("family"));
+    let Seen::Line(1, line) = next(&seen) else {
+        panic!("the id of the grandchild");
+    };
+    let grandchild: u32 = line.parse().expect("a process id");
+    assert!(running(grandchild), "the grandchild never ran");
+    let end = child.close();
+    assert!(end.killed);
+    assert_eq!(end.status.expect("a status").signal(), Some(9), "{end}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while running(grandchild) {
+        assert!(
+            Instant::now() < deadline,
+            "the grandchild {grandchild} outlived the kill of its parent"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn a_program_that_does_not_exist_is_not_spawned() {

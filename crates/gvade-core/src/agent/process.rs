@@ -10,7 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// How long a closed process has to exit by itself before it is killed.
+/// How long a closed process has to exit by itself before it is killed, with every process of its group.
 pub const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 /// How much of the end of stderr is kept.
@@ -92,7 +92,7 @@ impl ProcessInput {
         stdin.flush()
     }
 
-    /// Asks for the process to end, without waiting: stdin is closed, and it is killed after [`CLOSE_GRACE`].
+    /// Asks for the process to end, without waiting: stdin is closed, and its group is killed after [`CLOSE_GRACE`].
     pub fn request_close(&self) {
         self.0.close_requested.store(true, Ordering::SeqCst);
     }
@@ -141,8 +141,11 @@ pub struct ChildProcess {
 }
 
 impl ChildProcess {
-    /// Runs `command` with its three standard streams piped, and hands its lines to `handler`.
+    /// Runs `command` with its three standard streams piped, and hands its lines to `handler`. On Unix it leads a
+    /// process group of its own, so the signals of a terminal do not reach it.
     pub fn spawn(mut command: Command, handler: impl LineHandler) -> io::Result<Self> {
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -182,8 +185,8 @@ impl ChildProcess {
         self.input.clone()
     }
 
-    /// Closes stdin, kills the process if it is still running after [`CLOSE_GRACE`], and returns once the handler
-    /// has had its end. It must not be called from the handler.
+    /// Closes stdin, kills the process and its group if it is still running after [`CLOSE_GRACE`], and returns once
+    /// the handler has had its end. It must not be called from the handler.
     pub fn close(&self) -> ProcessEnd {
         self.input.request_close();
         let mut end = lock(&self.done.end);
@@ -273,6 +276,34 @@ fn read_tail(mut stderr: impl Read, tail: &Mutex<Tail>, _open: Sender<()>) {
     }
 }
 
+/// Kills the processes that `leader` started along with it: a shim's real program, the commands of an agent. It only
+/// tries: the direct kill of `leader` follows.
+fn kill_group(leader: u32) {
+    #[cfg(unix)]
+    let mut command = {
+        // The shell's own `kill`: the `kill` programs differ in how they read a negative id.
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", r#"kill -s KILL -- "-$1""#, "sh"]);
+        command
+    };
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        let mut command = Command::new("taskkill");
+        command.args(["/T", "/F", "/PID"]);
+        // CREATE_NO_WINDOW: a windowed app must not flash a console.
+        // brand: allowed, a Windows process creation flag, not a colour
+        command.creation_flags(0x0800_0000);
+        command
+    };
+    command
+        .arg(leader.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _ = command.status();
+}
+
 struct Supervisor {
     child: Child,
     input: ProcessInput,
@@ -296,6 +327,8 @@ impl Supervisor {
                 self.input.try_close_stdin();
                 let deadline = *deadline.get_or_insert_with(|| Instant::now() + CLOSE_GRACE);
                 if !killed && Instant::now() >= deadline {
+                    // The group first, while the child is not reaped: its id cannot be another's yet.
+                    kill_group(self.child.id());
                     killed = self.child.kill().is_ok();
                 }
             }
