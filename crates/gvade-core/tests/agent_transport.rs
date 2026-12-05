@@ -1,0 +1,495 @@
+//! The child process and JSON-RPC layers against a fake child: this binary run again.
+
+mod harness;
+
+use std::io::{self, BufRead};
+use std::process::{self, Command};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use gvade_core::agent::acp::{Error as AcpError, Notification, Request};
+use gvade_core::agent::jsonrpc::{RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
+use gvade_core::agent::process::{
+    CLOSE_GRACE, ChildProcess, LineHandler, ProcessEnd, ProcessInput, STDERR_TAIL_BYTES,
+};
+use gvade_core::agent::{AgentError, AgentEvent};
+use serde_json::{Value, json};
+
+const WAIT: Duration = Duration::from_secs(20);
+
+fn main() {
+    harness::main(
+        fake_child,
+        tests![
+            lines_travel_both_ways_and_the_end_carries_the_exit_status,
+            a_line_with_a_newline_inside_is_refused,
+            the_stderr_tail_keeps_the_last_lines_within_4_kib,
+            closing_closes_stdin_and_lets_the_child_exit_by_itself,
+            closing_kills_a_child_that_ignores_the_end_of_its_input,
+            closing_ends_a_child_while_a_write_to_it_is_blocked,
+            the_end_arrives_when_a_grandchild_keeps_the_pipes_open,
+            a_program_that_does_not_exist_is_not_spawned,
+            a_call_gets_the_response_with_its_id,
+            responses_in_another_order_reach_their_own_requests,
+            an_error_response_is_the_agent_error,
+            notifications_arrive_before_the_response_that_follows_them,
+            a_request_of_the_child_is_answered,
+            a_line_that_is_not_json_ends_the_session_naming_its_number,
+            json_that_is_not_json_rpc_ends_the_session_naming_its_number,
+            a_child_that_dies_fails_the_pending_call_with_its_status_and_stderr,
+            a_request_after_the_end_fails_at_once,
+            a_call_without_an_answer_times_out,
+        ],
+    );
+}
+
+// The fake child.
+
+fn send(value: Value) {
+    println!("{value}");
+}
+
+fn read_lines() -> impl Iterator<Item = String> {
+    io::stdin().lock().lines().map(|line| line.expect("a line"))
+}
+
+fn fake_child(mode: &str) {
+    match mode {
+        "echo" => {
+            for line in read_lines() {
+                println!("{line}");
+            }
+            eprintln!("input closed");
+            process::exit(7);
+        }
+        "noisy" => {
+            for number in 0..2000 {
+                eprintln!("log line {number:05}");
+            }
+            eprintln!("the last words");
+        }
+        "hang" => thread::sleep(Duration::from_secs(60)),
+        "orphan" => orphan(),
+        "linger" => thread::sleep(Duration::from_secs(8)),
+        "rpc" => rpc_child(),
+        "not-json" => {
+            send(json!({"jsonrpc": "2.0", "method": "hello"}));
+            eprintln!("{{ stderr is only a log");
+            send(json!({"jsonrpc": "2.0", "method": "hello"}));
+            println!("Welcome to the agent!");
+            send(json!({"jsonrpc": "2.0", "method": "too late"}));
+            read_lines().for_each(drop);
+        }
+        "not-rpc" => {
+            println!("{{\"hello\": 1}}");
+            read_lines().for_each(drop);
+        }
+        "die" => {
+            read_lines().next();
+            eprintln!("fatal: out of cheese");
+            process::exit(3);
+        }
+        other => panic!("unknown fake child `{other}`"),
+    }
+}
+
+#[expect(
+    clippy::zombie_processes,
+    reason = "the grandchild must outlive its parent"
+)]
+fn orphan() {
+    harness::fake_child("linger").spawn().expect("a grandchild");
+    println!("parent done");
+}
+
+fn rpc_child() {
+    let mut lines = read_lines();
+    let mut held = Vec::new();
+    while let Some(line) = lines.next() {
+        let message: Value = serde_json::from_str(&line).expect("JSON from the client");
+        assert_eq!(message["jsonrpc"], "2.0");
+        let id = message["id"].clone();
+        match message["method"].as_str().expect("a method") {
+            "echo" => send(json!({"jsonrpc": "2.0", "id": id, "result": message["params"]})),
+            "fail" => send(json!({
+                "jsonrpc": "2.0", "id": id,
+                "error": {"code": -32000, "message": "no such luck"}
+            })),
+            "hold" => {
+                held.push((id, message["params"].clone()));
+                if held.len() == 2 {
+                    for (id, params) in held.drain(..).rev() {
+                        send(json!({"jsonrpc": "2.0", "id": id, "result": params}));
+                    }
+                }
+            }
+            "stream" => {
+                for part in 0..3 {
+                    send(json!({"jsonrpc": "2.0", "method": "part", "params": {"n": part}}));
+                }
+                send(json!({"jsonrpc": "2.0", "id": id, "result": "done"}));
+            }
+            "ask" => {
+                send(json!({"jsonrpc": "2.0", "id": "q-1", "method": message["params"]["method"]}));
+                let reply: Value = serde_json::from_str(&lines.next().expect("a reply"))
+                    .expect("JSON from the client");
+                send(json!({"jsonrpc": "2.0", "id": id, "result": reply}));
+            }
+            "silence" => {}
+            "tell" => {
+                send(json!({"jsonrpc": "2.0", "method": "told", "params": message["params"]}))
+            }
+            other => panic!("unknown method `{other}`"),
+        }
+    }
+}
+
+// Helpers.
+
+#[derive(Debug)]
+enum Seen {
+    Line(usize, String),
+    Ended(ProcessEnd),
+}
+
+struct Lines(Sender<Seen>);
+
+impl LineHandler for Lines {
+    fn line(&mut self, number: usize, line: &[u8], _input: &ProcessInput) {
+        let line = String::from_utf8_lossy(line).into_owned();
+        let _ = self.0.send(Seen::Line(number, line));
+    }
+
+    fn ended(self: Box<Self>, end: ProcessEnd) {
+        let _ = self.0.send(Seen::Ended(end));
+    }
+}
+
+fn lines(command: Command) -> (ChildProcess, Receiver<Seen>) {
+    let (sender, receiver) = mpsc::channel();
+    let child = ChildProcess::spawn(command, Lines(sender)).expect("a child");
+    (child, receiver)
+}
+
+fn next(seen: &Receiver<Seen>) -> Seen {
+    seen.recv_timeout(WAIT).expect("something from the child")
+}
+
+fn end_of(seen: &Receiver<Seen>) -> ProcessEnd {
+    loop {
+        if let Seen::Ended(end) = next(seen) {
+            return end;
+        }
+    }
+}
+
+#[derive(Debug)]
+enum Heard {
+    Notification(String, Option<Value>),
+    Response(Result<Value, String>),
+    Ended(RpcEnd),
+}
+
+/// Records notifications and the end; answers `client/greet` and refuses every other request.
+struct Recorder(Sender<Heard>);
+
+impl RpcHandler for Recorder {
+    fn request(&mut self, peer: &RpcPeer, request: Request<Value>) {
+        let outcome = match &*request.method {
+            "client/greet" => Ok(json!("hello")),
+            _ => Err(AcpError::method_not_found()),
+        };
+        peer.respond(request.id, outcome).expect("a written reply");
+    }
+
+    fn notification(&mut self, _peer: &RpcPeer, notification: Notification<Value>) {
+        let _ = self.0.send(Heard::Notification(
+            notification.method.to_string(),
+            notification.params,
+        ));
+    }
+
+    fn ended(self: Box<Self>, end: RpcEnd) {
+        let _ = self.0.send(Heard::Ended(end));
+    }
+}
+
+fn rpc(mode: &str) -> (RpcConnection, Sender<Heard>, Receiver<Heard>) {
+    let (sender, receiver) = mpsc::channel();
+    let connection =
+        RpcConnection::spawn(harness::fake_child(mode), Recorder(sender.clone())).expect("a child");
+    (connection, sender, receiver)
+}
+
+fn heard(receiver: &Receiver<Heard>) -> Heard {
+    receiver
+        .recv_timeout(WAIT)
+        .expect("something from the child")
+}
+
+fn rpc_end(receiver: &Receiver<Heard>) -> RpcEnd {
+    loop {
+        if let Heard::Ended(end) = heard(receiver) {
+            return end;
+        }
+    }
+}
+
+fn forward(sender: Sender<Heard>) -> impl FnOnce(Result<Value, RpcError>) + Send + 'static {
+    move |response| {
+        let _ = sender.send(Heard::Response(response.map_err(|error| error.to_string())));
+    }
+}
+
+// The child process layer.
+
+fn lines_travel_both_ways_and_the_end_carries_the_exit_status() {
+    let (child, seen) = lines(harness::fake_child("echo"));
+    let input = child.input();
+    input.write_line(r#"{"a":"ñ 日本"}"#).expect("written");
+    input.write_line("not json at all").expect("written");
+    assert!(matches!(next(&seen), Seen::Line(1, line) if line == r#"{"a":"ñ 日本"}"#));
+    assert!(matches!(next(&seen), Seen::Line(2, line) if line == "not json at all"));
+    let end = child.close();
+    assert_eq!(end.status.expect("a status").code(), Some(7));
+    assert!(!end.killed);
+    assert_eq!(end.stderr_tail.trim_end(), "input closed");
+    assert_eq!(end_of(&seen).stderr_tail, end.stderr_tail);
+}
+
+fn a_line_with_a_newline_inside_is_refused() {
+    let (child, _seen) = lines(harness::fake_child("echo"));
+    let error = child.input().write_line("one\ntwo").expect_err("refused");
+    assert!(error.to_string().contains("newline"), "{error}");
+    child.close();
+}
+
+fn the_stderr_tail_keeps_the_last_lines_within_4_kib() {
+    let (_child, seen) = lines(harness::fake_child("noisy"));
+    let tail = end_of(&seen).stderr_tail;
+    assert!(tail.len() <= STDERR_TAIL_BYTES, "{} bytes", tail.len());
+    assert!(tail.len() > STDERR_TAIL_BYTES - 100, "{} bytes", tail.len());
+    assert!(tail.trim_end().ends_with("the last words"));
+    assert!(
+        tail.starts_with("log line "),
+        "a whole first line: {tail:.30}"
+    );
+}
+
+fn closing_closes_stdin_and_lets_the_child_exit_by_itself() {
+    let (child, _seen) = lines(harness::fake_child("echo"));
+    let started = Instant::now();
+    let end = child.close();
+    assert!(!end.killed);
+    assert!(started.elapsed() < CLOSE_GRACE);
+    let error = child.input().write_line("more").expect_err("closed");
+    assert!(error.to_string().contains("closed"), "{error}");
+}
+
+fn closing_kills_a_child_that_ignores_the_end_of_its_input() {
+    assert_eq!(CLOSE_GRACE, Duration::from_secs(5));
+    let (child, _seen) = lines(harness::fake_child("hang"));
+    let started = Instant::now();
+    let end = child.close();
+    assert!(end.killed);
+    assert!(started.elapsed() >= CLOSE_GRACE);
+    assert!(started.elapsed() < WAIT);
+}
+
+fn closing_ends_a_child_while_a_write_to_it_is_blocked() {
+    let (child, _seen) = lines(harness::fake_child("hang"));
+    let input = child.input();
+    let writer = thread::spawn(move || input.write_line(&"x".repeat(16 << 20)));
+    thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    assert!(child.close().killed);
+    assert!(started.elapsed() < WAIT);
+    writer
+        .join()
+        .expect("the writer")
+        .expect_err("the write was cut");
+}
+
+fn the_end_arrives_when_a_grandchild_keeps_the_pipes_open() {
+    let started = Instant::now();
+    let (_child, seen) = lines(harness::fake_child("orphan"));
+    assert!(matches!(next(&seen), Seen::Line(1, line) if line == "parent done"));
+    let end = end_of(&seen);
+    assert_eq!(end.status.expect("a status").code(), Some(0));
+    assert!(started.elapsed() < Duration::from_secs(7));
+}
+
+fn a_program_that_does_not_exist_is_not_spawned() {
+    let program = "gvade-no-such-program";
+    let (sender, _seen) = mpsc::channel();
+    let source = ChildProcess::spawn(Command::new(program), Lines(sender))
+        .map(drop)
+        .expect_err("no such program");
+    let message = AgentError::launch(program, source).to_string();
+    assert!(
+        message.contains("`gvade-no-such-program` was not found"),
+        "{message}"
+    );
+}
+
+// The JSON-RPC layer.
+
+fn a_call_gets_the_response_with_its_id() {
+    let (connection, _, _receiver) = rpc("rpc");
+    for number in [1, 2] {
+        let result = connection
+            .peer()
+            .call("echo", &json!({"number": number}), WAIT)
+            .expect("a result");
+        assert_eq!(result, json!({"number": number}));
+    }
+    assert!(!connection.close().killed);
+}
+
+fn responses_in_another_order_reach_their_own_requests() {
+    let (connection, sender, receiver) = rpc("rpc");
+    for name in ["first", "second"] {
+        let sender = sender.clone();
+        connection
+            .peer()
+            .send_request("hold", &json!(name), move |response| {
+                let response = response
+                    .map(|value| json!([name, value]))
+                    .map_err(|error| error.to_string());
+                let _ = sender.send(Heard::Response(response));
+            });
+    }
+    for expected in ["second", "first"] {
+        let Heard::Response(Ok(value)) = heard(&receiver) else {
+            panic!("a response");
+        };
+        assert_eq!(value, json!([expected, expected]));
+    }
+}
+
+fn an_error_response_is_the_agent_error() {
+    let (connection, _, _receiver) = rpc("rpc");
+    let error = connection
+        .peer()
+        .call("fail", &Value::Null, WAIT)
+        .expect_err("an error");
+    assert!(
+        matches!(&error, RpcError::Agent(agent) if agent.message == "no such luck"),
+        "{error}"
+    );
+}
+
+fn notifications_arrive_before_the_response_that_follows_them() {
+    let (connection, sender, receiver) = rpc("rpc");
+    connection
+        .peer()
+        .send_request("stream", &Value::Null, forward(sender));
+    for part in 0..3 {
+        let Heard::Notification(method, params) = heard(&receiver) else {
+            panic!("a notification");
+        };
+        assert_eq!(
+            (method.as_str(), params),
+            ("part", Some(json!({"n": part})))
+        );
+    }
+    assert!(matches!(heard(&receiver), Heard::Response(Ok(value)) if value == "done"));
+    connection
+        .peer()
+        .notify("tell", &json!({"x": 1}))
+        .expect("written");
+    assert!(matches!(
+        heard(&receiver),
+        Heard::Notification(method, Some(params)) if method == "told" && params == json!({"x": 1})
+    ));
+}
+
+fn a_request_of_the_child_is_answered() {
+    let (connection, _, _receiver) = rpc("rpc");
+    let reply = connection
+        .peer()
+        .call("ask", &json!({"method": "client/greet"}), WAIT)
+        .expect("a result");
+    assert_eq!(
+        reply,
+        json!({"jsonrpc": "2.0", "id": "q-1", "result": "hello"})
+    );
+    let reply = connection
+        .peer()
+        .call("ask", &json!({"method": "fs/read_text_file"}), WAIT)
+        .expect("a result");
+    assert_eq!(reply["error"]["code"], -32601);
+    assert_eq!(reply["id"], "q-1");
+}
+
+fn a_line_that_is_not_json_ends_the_session_naming_its_number() {
+    let (_connection, _, receiver) = rpc("not-json");
+    for _ in 0..2 {
+        assert!(matches!(heard(&receiver), Heard::Notification(method, _) if method == "hello"));
+    }
+    let Heard::Ended(end) = heard(&receiver) else {
+        panic!("nothing is read after the malformed line");
+    };
+    let malformed = end.malformed.clone().expect("a malformed line");
+    assert_eq!(malformed.line, 3);
+    assert!(malformed.reason.contains("invalid JSON"), "{malformed}");
+    assert!(end.process.stderr_tail.contains("stderr is only a log"));
+    let message = AgentError::from(RpcError::Ended(Box::new(end))).to_string();
+    assert!(message.contains("line 3"), "{message}");
+    assert!(message.contains("not JSON-RPC"), "{message}");
+}
+
+fn json_that_is_not_json_rpc_ends_the_session_naming_its_number() {
+    let (connection, _, receiver) = rpc("not-rpc");
+    let end = rpc_end(&receiver);
+    let malformed = end.malformed.expect("a malformed line");
+    assert_eq!(malformed.line, 1);
+    assert!(malformed.reason.contains("jsonrpc"), "{malformed}");
+    let error = connection
+        .peer()
+        .call("echo", &Value::Null, WAIT)
+        .expect_err("ended");
+    assert!(error.to_string().contains("line 1"), "{error}");
+}
+
+fn a_child_that_dies_fails_the_pending_call_with_its_status_and_stderr() {
+    let (connection, _, receiver) = rpc("die");
+    let error = connection
+        .peer()
+        .call("echo", &Value::Null, WAIT)
+        .expect_err("the child died");
+    let RpcError::Ended(end) = &error else {
+        panic!("{error}");
+    };
+    assert!(end.malformed.is_none());
+    assert_eq!(end.process.status.expect("a status").code(), Some(3));
+    assert!(error.to_string().contains("out of cheese"), "{error}");
+    let event = AgentEvent::Ended(rpc_end(&receiver).process);
+    assert!(matches!(event, AgentEvent::Ended(end) if end.stderr_tail.contains("cheese")));
+}
+
+fn a_request_after_the_end_fails_at_once() {
+    let (connection, sender, receiver) = rpc("rpc");
+    connection.close();
+    rpc_end(&receiver);
+    connection
+        .peer()
+        .send_request("echo", &Value::Null, forward(sender));
+    let Ok(Heard::Response(Err(message))) = receiver.try_recv() else {
+        panic!("answered before returning");
+    };
+    assert!(message.contains("the agent process ended"), "{message}");
+}
+
+fn a_call_without_an_answer_times_out() {
+    let (connection, _, _receiver) = rpc("rpc");
+    let error = connection
+        .peer()
+        .call("silence", &Value::Null, Duration::from_millis(200))
+        .expect_err("no answer");
+    assert!(
+        matches!(&error, RpcError::TimedOut { method } if method == "silence"),
+        "{error}"
+    );
+}
