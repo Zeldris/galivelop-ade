@@ -9,7 +9,7 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t6-acp-core`, cut from `version/0.1.0` (`7f1412e`) with T37's closing commit (`41e8855`) merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter), record `docs/tasks/T6.md`: chunk A split into A1 (done-when 1-4, in progress, branch `agent/T6-acp-model`) and A2 (5-6, pending); chunk B recorded on `agent/T6-recordings` (`d6a7e87`, local worktree, under review, not merged); C pending. Q-147 (TodoWrite) open. Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell). T6 (ACP client core and the Claude Code adapter), record `docs/tasks/T6.md`: A1 (done-when 1-4) reviewed and merged (two minor findings in pending); A2 (5-6) dealt; B recorded on local `agent/T6-recordings`, its review fixes in progress; C pending. Q-147 (TodoWrite) open. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `7f1412e` (PR #9); CI on `3c1b6e0` green on Linux and Windows. `main` untouched. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
 | **Next step** | Fix B's review findings and merge it; in the record, adjust done-when 12 (an interrupted `result` has no `result` text, only `errors[]`) and list the scanner samples of `claude_fixtures.rs` (`REVIEW.md`). Merge A1, deal A2, then C (needs Q-147). Delete the raw recordings in the session scratchpad after B merges. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md` and `T37.md` |
