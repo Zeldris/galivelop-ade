@@ -4,11 +4,12 @@ mod common;
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{git, init, scratch};
-use gvade_core::questions::{AnswerError, answer_question};
+use gvade_core::questions::{AnswerError, Date, answer_question};
 use gvade_core::workflow::SOURCE_LIMIT;
 use tempfile::TempDir;
 
@@ -30,7 +31,7 @@ fn workspace(text: &str) -> TempDir {
 }
 
 fn answer(root: &Path, number: u64, text: &str) -> Result<(), AnswerError> {
-    answer_question(root, number, text, DATE)
+    answer_question(root, number, text, DATE.parse().expect("a date"))
 }
 
 /// The file as the script writes it on this platform.
@@ -264,13 +265,26 @@ fn a_file_that_is_not_utf_8_is_refused() {
 }
 
 #[test]
-fn a_file_over_the_limit_is_refused_and_one_at_the_limit_is_written() {
+fn a_file_over_the_limit_is_refused() {
     let mut text = OPEN.to_owned();
-    text.push_str(&"x".repeat(SOURCE_LIMIT - text.len()));
-    let dir = workspace(&text);
-    answer(dir.path(), 1, "ok").expect("at the limit");
-    text.push('x');
+    text.push_str(&"x".repeat(SOURCE_LIMIT + 1 - text.len()));
     let error = refused(text.as_bytes(), 1);
+    assert!(matches!(error, AnswerError::TooLarge { .. }), "{error:?}");
+}
+
+/// The limit holds for the file as written, line endings of the platform included, so the card can read it again.
+#[test]
+fn an_answer_that_takes_the_file_over_the_limit_is_refused_and_one_that_reaches_it_is_written() {
+    let padded = |length: usize| format!("{OPEN}{}", "x".repeat(length));
+    let dir = workspace(&padded(1));
+    answer(dir.path(), 1, "ok").expect("written");
+    let longest = SOURCE_LIMIT - (read(dir.path(), FILE).len() - 1);
+
+    let dir = workspace(&padded(longest));
+    answer(dir.path(), 1, "ok").expect("up to the limit");
+    assert_eq!(read(dir.path(), FILE).len(), SOURCE_LIMIT);
+
+    let error = refused(padded(longest + 1).as_bytes(), 1);
     assert!(matches!(error, AnswerError::TooLarge { .. }), "{error:?}");
 }
 
@@ -294,6 +308,67 @@ fn an_unknown_or_absent_status_is_refused_even_when_another_question_is_answered
             "{line:?}: {error:?}"
         );
     }
+}
+
+// ---- Done-when 6: the date
+
+#[test]
+fn a_date_that_is_not_a_day_written_yyyy_mm_dd_is_refused() {
+    for text in [
+        "2026-01-02\n## Q-9\n- Status: open",
+        "2026-01-02\n",
+        " 2026-01-02",
+        "2026-1-2",
+        "2026/01/02",
+        "+002026-01-02",
+        "20260102",
+        "2026-13-01",
+        "2026-02-29",
+        "\u{662}\u{660}\u{662}\u{666}-01-02",
+        "",
+    ] {
+        let error = text.parse::<Date>().expect_err("a refusal");
+        assert!(
+            matches!(&error, AnswerError::BadDate { date } if date == text),
+            "{text:?}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn a_date_is_written_as_it_was_read() {
+    for text in ["2026-01-02", "2028-02-29", "0999-12-31"] {
+        assert_eq!(text.parse::<Date>().expect("a date").to_string(), text);
+    }
+}
+
+/// Fourteen hours ahead of UTC and twelve behind are never on the same day, so a UTC date fails this. The test runs
+/// itself again, as the time zone of a running test cannot be changed.
+#[test]
+fn today_is_the_day_of_the_local_time_zone() {
+    const CHILD: &str = "GVADE_PRINT_TODAY";
+    if std::env::var_os(CHILD).is_some() {
+        println!("today={}", Date::today());
+        return;
+    }
+    let today = |zone: &str| {
+        let output = Command::new(std::env::current_exe().expect("this test"))
+            .args(["--exact", "today_is_the_day_of_the_local_time_zone"])
+            .arg("--nocapture")
+            .env(CHILD, "1")
+            .env("TZ", zone)
+            .output()
+            .expect("the test again");
+        let said = String::from_utf8_lossy(&output.stdout).into_owned();
+        let at = said.find("today=").unwrap_or_else(|| panic!("{said}")) + "today=".len();
+        said[at..at + 10].parse::<Date>().expect("a date")
+    };
+    let ahead = today("Pacific/Kiritimati");
+    let behind = today("Etc/GMT+12");
+    assert!(
+        ahead.to_string() > behind.to_string(),
+        "{ahead} and {behind}"
+    );
 }
 
 // ---- Done-when 4: atomic and locked
@@ -411,7 +486,7 @@ fn a_lock_file_that_cannot_be_made_does_not_stop_the_write() {
 #[test]
 fn a_lock_taken_by_python_holds_the_write_back() {
     use std::io::{BufRead, BufReader};
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     let parent = scratch();
     let root = locked_repo(parent.path(), 0);

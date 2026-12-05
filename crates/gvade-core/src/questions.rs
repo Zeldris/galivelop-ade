@@ -6,6 +6,7 @@ use std::fmt;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::Path;
+use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,6 +17,8 @@ use crate::workflow::{self, Notice, Problem, Source};
 /// Why a question was not answered. The questions file is left as it was in every case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnswerError {
+    /// The text given as a [`Date`] is not a day written `YYYY-MM-DD`.
+    BadDate { date: String },
     /// Nothing is left of the answer once it is one trimmed line.
     EmptyAnswer,
     /// `gw.json` cannot be used, so which file to write is not known.
@@ -28,7 +31,7 @@ pub enum AnswerError {
     Unreadable { path: String, why: String },
     /// The questions file is not UTF-8.
     NotUtf8 { path: String },
-    /// The questions file is over [`workflow::SOURCE_LIMIT`].
+    /// The questions file is over [`workflow::SOURCE_LIMIT`], or would be once answered.
     TooLarge { path: String },
     /// Two entries have this id.
     RepeatedId { id: String },
@@ -50,6 +53,7 @@ impl fmt::Display for AnswerError {
             write!(f, "questions (`{path}`) {problem}")
         };
         match self {
+            Self::BadDate { date } => write!(f, "{date:?} is not a date written YYYY-MM-DD"),
             Self::EmptyAnswer => f.write_str("the answer is empty"),
             Self::Config(notice) => notice.fmt(f),
             Self::OutsideRoot { path } => file(f, path, Problem::OutsideRoot),
@@ -74,6 +78,44 @@ impl fmt::Display for AnswerError {
 
 impl Error for AnswerError {}
 
+/// A calendar day, the only thing written as the date of an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Date(jiff::civil::Date);
+
+impl Date {
+    /// The day it is in the system's time zone, as Python's `date.today()` gives it.
+    pub fn today() -> Self {
+        Self(jiff::Zoned::now().date())
+    }
+}
+
+impl FromStr for Date {
+    type Err = AnswerError;
+
+    /// Takes `YYYY-MM-DD` and nothing else.
+    fn from_str(text: &str) -> Result<Self, AnswerError> {
+        let shaped = text.len() == 10
+            && text.bytes().enumerate().all(|(at, byte)| match at {
+                4 | 7 => byte == b'-',
+                _ => byte.is_ascii_digit(),
+            });
+        shaped
+            .then(|| text.parse().ok())
+            .flatten()
+            .map(Self)
+            .ok_or_else(|| AnswerError::BadDate {
+                date: text.to_owned(),
+            })
+    }
+}
+
+/// `YYYY-MM-DD`.
+impl fmt::Display for Date {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 const STATES: [&str; 3] = ["open", "answered", "accepted-risk"];
 
 /// The header `questions.py` gives a file that has none.
@@ -84,14 +126,14 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 const LOCK_NAME: &str = "gw/questions.lock";
 const LOCK_RETRY: Duration = Duration::from_millis(100);
 
-/// Answers the open question `number` of the workspace at `root` with `answer`, dated `date` (`YYYY-MM-DD`), and
+/// Answers the open question `number` of the workspace at `root` with `answer`, dated `date`, and
 /// rewrites the questions file byte for byte as `questions.py answer` does on this platform. It waits for the
 /// script's lock, so it can block for `handoff.lockWait` seconds.
 pub fn answer_question(
     root: &Path,
     number: u64,
     answer: &str,
-    date: &str,
+    date: Date,
 ) -> Result<(), AnswerError> {
     let answer = clean_answer(answer).ok_or(AnswerError::EmptyAnswer)?;
     let mut notices = Vec::new();
@@ -103,10 +145,14 @@ pub fn answer_question(
     let _lock = lock(root, paths.lock_wait)?;
     let path = paths.questions;
     let (real, text) = workflow::read_file(root, &path, Source::Questions).map_err(unread)?;
-    let mut rewritten = rewrite(&text, &number.to_string(), &answer, date)?;
+    let mut rewritten = rewrite(&text, &number.to_string(), &answer, &date.to_string())?;
     // The script writes in text mode: the line ending of its platform.
     if cfg!(windows) {
         rewritten = rewritten.replace('\n', "\r\n");
+    }
+    // A longer file would be written once and never read again.
+    if rewritten.len() > workflow::SOURCE_LIMIT {
+        return Err(AnswerError::TooLarge { path });
     }
     replace(&real, rewritten.as_bytes()).map_err(|error| AnswerError::Write {
         path,
