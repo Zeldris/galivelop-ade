@@ -1405,3 +1405,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: accept the hand-made lines for those two and note the exception in done-when 15
 - Answer: a
 - Answered: 2026-12-05
+
+## Q-157
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: T6 C4 (Q-152): the adapter now ends a turn as cancelled when the policy answers cancelled, assuming claude then sends a result with error_during_execution. No recording shows what claude sends after a deny with interrupt and no interrupt request; only hand-made lines. a: record it with tools/record-claude.py (spends the person's claude account, one short haiku run) and replay it; b: accept the hand-made lines and note it as a third exception in done-when 15
+- Recommendation: a: record that case (one short haiku run) and replay it, before closing T6
