@@ -38,7 +38,7 @@ the basics of GitHub.
 | T4 | Workspaces: open any git repo, recent list, repos folders, file tree and a read-only file view, on every desktop resolution from a 960x600 window ([record](tasks/T4.md)) | done (2026-12-05) |
 | T5 | Workflow card: branch, task, next step, check, open questions and the number of pending items, read from the workflow's files ([record](tasks/T5.md)) | done (2026-12-05) |
 | T37 | Answering a workflow question from the ADE: the open questions of the card answered by number, written to the questions file as `questions.py answer` does (left out of T5, Q-117) ([record](tasks/T37.md)) | done (2026-12-05) |
-| T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md), [record](tasks/T6.md)) | in progress |
+| T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md), [record](tasks/T6.md)) | done (2026-12-05) |
 | T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)) | pending |
 | T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)); the trust gate for repos, since headless agents load a repo's hooks, MCP servers and instructions without asking (Q-146) | pending |
 | T9 | Diff view of a session's changes, with accept, reject and commit | pending |
