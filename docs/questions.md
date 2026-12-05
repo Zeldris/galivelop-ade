@@ -1351,3 +1351,31 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: log it as pending; it only races for auto-allowed Writes, since can_use_tool arrives after the line where the old text is read
 - Answer: a
 - Answered: 2026-12-05
+
+## Q-151
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Claude adapter: claude's usage is mapped to ACP with the cache tokens inside the total and thought_tokens from thinking_tokens. Keep it (a) or leave the cache out of the total (b)?
+- Recommendation: a: keep it
+
+## Q-152
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Claude adapter: a policy answering cancelled without cancel() sends deny with interrupt, and the error_during_execution that follows is an error event. Treat it as a cancelled turn too (a) or keep the literal 'after a cancel' (b)?
+- Recommendation: a: treat it as a cancelled turn too
+
+## Q-153
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Claude adapter: a success result with is_error true (API errors) ends as end_turn, as done-when 12 says. Make it an error event (a) or keep it (b)?
+- Recommendation: a: make it an error event
+
+## Q-154
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Claude adapter: unknown control_request subtypes are skipped, so claude may wait for an answer. Answer them with a control_response error in a later task (a) or keep skipping them (b)?
+- Recommendation: a: answer with a control_response error, in a later task
