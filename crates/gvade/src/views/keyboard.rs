@@ -26,6 +26,8 @@ pub enum Shortcut {
     Refresh,
     /// Ctrl+B.
     ToggleTree,
+    /// Ctrl+I.
+    ToggleWorkflowBand,
 }
 
 /// The shortcut that `key` with `modifiers` is, if any. The letters are held with Ctrl (Cmd on macOS) and neither Alt
@@ -51,6 +53,7 @@ pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
                 ("o", Shortcut::OpenFolder),
                 ("w", Shortcut::CloseWorkspace),
                 ("b", Shortcut::ToggleTree),
+                ("i", Shortcut::ToggleWorkflowBand),
             ]
             .into_iter()
             .find_map(|(wanted, found)| letter.eq_ignore_ascii_case(wanted).then_some(found))
@@ -59,7 +62,7 @@ pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     }
 }
 
-/// Does what `wanted` asks. Closing and hiding the tree are of the workspace screen: elsewhere they do nothing.
+/// Does what `wanted` asks. Closing, hiding the tree and folding the band are of the workspace screen: elsewhere they do nothing.
 pub(crate) fn run(
     wanted: Shortcut,
     mut model: State<Model>,
@@ -86,7 +89,12 @@ pub(crate) fn run(
             let hidden = *tree_hidden.peek();
             tree_hidden.set(!hidden);
         }
-        Shortcut::CloseWorkspace | Shortcut::ToggleTree => {}
+        Shortcut::ToggleWorkflowBand
+            if in_workspace && super::workflow_band::is_shown(&model.peek()) =>
+        {
+            model.write().toggle_band();
+        }
+        Shortcut::CloseWorkspace | Shortcut::ToggleTree | Shortcut::ToggleWorkflowBand => {}
     }
 }
 

@@ -11,11 +11,12 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use gvade_core::content::{self, Content};
-use gvade_core::git::Git;
+use gvade_core::git::{Git, Head};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
 use gvade_core::tree::{self, Kind, Move, Tree, TreeState};
 use gvade_core::welcome::Welcome;
+use gvade_core::workflow::{WorkflowCard, read_card};
 use gvade_core::workspace::Workspace;
 
 use crate::strings;
@@ -67,6 +68,10 @@ pub struct OpenWorkspace {
     pub file: Option<OpenFile>,
     /// Changes each time `file` comes to hold something else, so that a view knows to start over.
     pub file_revision: u64,
+    /// Where the work stands, read with each scan; `None` unless the workspace uses the workflow.
+    pub card: Option<WorkflowCard>,
+    /// Whether the workflow band is open; it starts folded and is not saved.
+    pub band_open: bool,
     /// A scan has been asked for and not yet answered.
     pub loading: bool,
     /// The number of the last scan asked for.
@@ -146,6 +151,7 @@ struct Scanned {
     workspace: Workspace,
     tree: Result<Tree, String>,
     file: Option<OpenFile>,
+    card: Option<WorkflowCard>,
 }
 
 impl Job {
@@ -182,10 +188,18 @@ fn scan(git: &dyn Git, root: &Path, file: Option<PathBuf>) -> Result<Box<Scanned
         .map(|files| Tree::new(tree::entries(root, &files)))
         .map_err(|error| strings::git_error(&error));
     let file = file.map(|path| read(root, path));
+    let card = workspace.uses_workflow.then(|| {
+        let branch = match &workspace.head {
+            Head::Branch(name) => Some(name.as_str()),
+            Head::Detached(_) => None,
+        };
+        read_card(root, branch)
+    });
     Ok(Box::new(Scanned {
         workspace,
         tree,
         file,
+        card,
     }))
 }
 
@@ -452,6 +466,13 @@ impl Model {
         }
     }
 
+    /// Opens or folds the workflow band of the active workspace.
+    pub fn toggle_band(&mut self) {
+        if let Some(session) = self.ready() {
+            session.band_open = !session.band_open;
+        }
+    }
+
     /// Selects a visible row of the active tree without opening anything, for the keyboard to move from it.
     pub fn select_row(&mut self, path: &Path) {
         if let Some(session) = self.ready() {
@@ -522,6 +543,8 @@ impl Model {
             tree_error: None,
             file: None,
             file_revision: 0,
+            card: None,
+            band_open: false,
             loading: false,
             ticket: 0,
             again: false,
@@ -570,6 +593,7 @@ impl Model {
         let again = std::mem::take(&mut session.again);
         match found {
             Ok(scanned) => {
+                session.card = scanned.card;
                 session.status = Status::Ready(scanned.workspace);
                 match scanned.tree {
                     Ok(tree) => {

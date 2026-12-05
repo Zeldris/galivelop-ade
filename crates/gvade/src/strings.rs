@@ -280,3 +280,34 @@ pub fn binary_file(size: u64) -> String {
     let unit = if size == 1 { "byte" } else { "bytes" };
     format!("Binary file of {size} {unit}: its contents are not shown.")
 }
+
+// The workflow band (T5).
+/// The workflow band, for assistive technology.
+pub const WORKFLOW_BAND: &str = "Workflow state";
+/// The button that opens the band to every field.
+pub const BAND_OPEN: &str = "Show details";
+/// The button that folds the band to one line.
+pub const BAND_FOLD: &str = "Hide details";
+/// The band of a repository whose log has nothing to show on the line.
+pub const BAND_EMPTY: &str = "Workflow";
+/// The part of the band that holds every field, with its own scroll.
+pub const BAND_DETAILS: &str = "Workflow details";
+pub const TASK: &str = "Task";
+pub const NEXT_STEP: &str = "Next step";
+pub const CHECK: &str = "Check";
+pub const LAST_STABLE_POINT: &str = "Last stable point";
+pub const BRANCHES: &str = "Branches";
+pub const OPEN_QUESTIONS: &str = "Open questions";
+pub const NOTICES: &str = "Notices";
+pub const PENDING: &str = "Pending";
+
+/// "1 open question", "3 open questions".
+pub fn open_questions(count: usize) -> String {
+    let noun = if count == 1 { "question" } else { "questions" };
+    format!("{count} open {noun}")
+}
+
+/// "4 pending".
+pub fn pending(count: usize) -> String {
+    format!("{count} pending")
+}

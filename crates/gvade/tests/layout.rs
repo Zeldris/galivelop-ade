@@ -527,3 +527,159 @@ fn the_widest_tree_in_the_smallest_window_leaves_room_for_the_view() {
         assert!(view.width() >= tokens::OBJETIVO_TACTIL, "{view:?}");
     }
 }
+
+/// A repository that uses the workflow, with a log long enough that the open band needs its scroll.
+fn workflow_fixture() -> Fixture {
+    let dir = scratch();
+    let root = repo(dir.path(), "flow");
+    write(&root, "readme.txt", "hello\n");
+    write(&root, ".claude/gw.json", "{}\n");
+    let mut log = String::from(
+        "# Log\n\n## Current state\n\n| Item | Value |\n|---|---|\n| **Phase / task** | T5 workflow band |\n| **Next step** | Review the band |\n",
+    );
+    for row in 0..60 {
+        log.push_str(&format!(
+            "| **Row {row}** | {} |\n",
+            "long value ".repeat(12)
+        ));
+    }
+    write(&root, "docs/handoff.md", &log);
+    let mut questions = String::new();
+    for id in 1..=20 {
+        questions.push_str(&format!(
+            "## Q-{id}\n\n- Status: open\n- Question: Which one of the {id} options?\n- Recommendation: The first\n\n"
+        ));
+    }
+    write(&root, "docs/questions.md", &questions);
+    write(&root, "docs/records/pending.md", "- one\n- two\n");
+    let state_file = empty_state(dir.path());
+    let mut model = Model::load(git_cli(), Some(state_file.clone()));
+    model.open(&root).expect("opens");
+    Fixture {
+        _dir: dir,
+        root,
+        state_file,
+    }
+}
+
+fn wait_for(runner: &mut TestingRunner, what: &str, done: impl Fn(&TestingRunner) -> bool) {
+    let started = Instant::now();
+    while !done(runner) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {what}"
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    runner.sync_and_update();
+}
+
+#[test]
+fn the_workflow_band_fits_every_window_size_and_scale_folded_and_open() {
+    let fixture = workflow_fixture();
+    for size in SIZES {
+        for scale in SCALES {
+            let at = format!("{size:?} at scale {scale}");
+            let mut runner = workspace_window(&fixture, size, scale);
+            wait_for(&mut runner, "the band", |runner| {
+                bounds(runner, scale, strings::WORKFLOW_BAND).is_some()
+            });
+            for open in [false, true] {
+                if open {
+                    let button = region_of_button(&runner, scale, strings::BAND_OPEN);
+                    runner.move_cursor(button);
+                    runner.click_cursor(button);
+                    runner.sync_and_update();
+                    assert!(
+                        bounds(&runner, scale, strings::BAND_DETAILS).is_some(),
+                        "the details are shown, {at}"
+                    );
+                }
+                let at = format!("{at}, open {open}");
+                let header = region(&runner, scale, strings::HEADER);
+                let band = region(&runner, scale, strings::WORKFLOW_BAND);
+                let tree = region(&runner, scale, strings::TREE);
+                let view = region(&runner, scale, strings::FILE_VIEW);
+                assert!(
+                    band.left > -0.5
+                        && band.top > -0.5
+                        && band.right < size.0 + 0.5
+                        && band.bottom < size.1 + 0.5
+                        && band.width() > 0.
+                        && band.bottom > band.top,
+                    "the band is not inside the window, {at}: {band:?}"
+                );
+                for other in [header, tree, view] {
+                    assert!(!band.overlaps(other), "{band:?} overlaps {other:?}, {at}");
+                }
+                assert!(near(band.top, header.bottom), "{at}: {band:?}");
+                assert!(near(band.left, header.left), "{at}: {band:?}");
+                assert!(near(band.right, size.0), "{at}: {band:?}");
+                assert!(near(tree.top, band.bottom), "{at}: {tree:?}");
+                assert!(near(view.top, band.bottom), "{at}: {view:?}");
+                assert!(near(view.bottom, size.1), "{at}: {view:?}");
+                let height = band.bottom - band.top;
+                if open {
+                    assert!(height <= size.1 / 2. + 0.5, "over half the window, {at}");
+                    assert!(
+                        height > tokens::OBJETIVO_TACTIL * 2.,
+                        "open shows the fields, {at}: {band:?}"
+                    );
+                } else {
+                    assert!(height < tokens::OBJETIVO_TACTIL * 2., "{at}: {band:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The centre of the button named `name`.
+fn region_of_button(runner: &TestingRunner, scale: f32, name: &str) -> (f64, f64) {
+    let area = region(runner, scale, name);
+    (
+        f64::from((area.left + area.right) / 2. * scale),
+        f64::from((area.top + area.bottom) / 2. * scale),
+    )
+}
+
+#[test]
+fn a_workspace_that_does_not_use_the_workflow_has_no_band() {
+    let fixture = fixture();
+    let runner = workspace_window(&fixture, (1280., 800.), 1.);
+    assert!(bounds(&runner, 1., strings::WORKFLOW_BAND).is_none());
+}
+
+#[test]
+fn a_click_on_the_folded_line_opens_the_band_and_the_notice_path_stays_on_one_line() {
+    let fixture = workflow_fixture();
+    // A path with a line break and a long tail, as the settings may hold it.
+    write(
+        &fixture.root,
+        ".claude/gw.json",
+        "{\"log\": \"docs/missing\\nname\\t.md\"}\n",
+    );
+    let mut runner = workspace_window(&fixture, (960., 600.), 1.);
+    wait_for(&mut runner, "the band", |runner| {
+        bounds(runner, 1., strings::WORKFLOW_BAND).is_some()
+    });
+    let line = region(&runner, 1., strings::WORKFLOW_BAND);
+    let at = (
+        f64::from(line.left + 20.),
+        f64::from((line.top + line.bottom) / 2.),
+    );
+    runner.move_cursor(at);
+    runner.click_cursor(at);
+    runner.sync_and_update();
+    assert!(bounds(&runner, 1., strings::BAND_DETAILS).is_some());
+    assert!(
+        shows_containing(&runner, "docs/missing name .md"),
+        "the control characters are spaces"
+    );
+    assert!(!shows_containing(&runner, "\n"));
+}
+
+fn shows_containing(runner: &TestingRunner, text: &str) -> bool {
+    runner
+        .find(|_, element| Label::try_downcast(element).filter(|label| label.text.contains(text)))
+        .is_some()
+}

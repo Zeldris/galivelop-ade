@@ -12,6 +12,7 @@ use super::sidebar::Sidebar;
 use super::tree_handle::TreeHandle;
 use super::tree_pane::TreePane;
 use super::widgets::action;
+use super::workflow_band::{WorkflowBand, is_shown};
 use crate::model::{Model, Status};
 use crate::{strings, theme};
 
@@ -38,6 +39,7 @@ impl Component for Workspace {
         let unusable = model.read().active().is_some_and(|session| {
             matches!(session.status, Status::Missing | Status::Unverified(_))
         });
+        let show_band = is_shown(&model.read());
         let show_tree = unusable || !*self.tree_hidden.read();
 
         let sidebar = region(strings::SIDEBAR, OSCURO.superficie_2)
@@ -48,6 +50,11 @@ impl Component for Workspace {
             .width(Size::fill())
             .height(Size::px(ESPACIO_56))
             .child(Header);
+        let band = show_band.then(|| {
+            region(strings::WORKFLOW_BAND, OSCURO.superficie_2)
+                .width(Size::fill())
+                .child(WorkflowBand)
+        });
         let tree = show_tree.then(|| {
             region(strings::TREE, OSCURO.superficie)
                 .key(1)
@@ -80,6 +87,7 @@ impl Component for Workspace {
                 .content(Content::Flex)
                 .child(header)
                 .child(Notice)
+                .maybe_child(band)
                 .child(
                     rect()
                         .width(Size::fill())
