@@ -1,6 +1,7 @@
 # Retro 2026-12-05: publishing the repository and the licence on main (T6)
 
-**Status:** pending
+**Status:** approved (Q-172 a, 2026-12-05): P1 to be applied in the next work branch, P2 sent to the workflow
+(below), P3 decided: no new rule.
 
 ## Measured
 
