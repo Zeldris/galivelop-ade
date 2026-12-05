@@ -676,8 +676,9 @@ fn a_click_on_the_folded_line_opens_the_band_and_the_notice_path_stays_on_one_li
         "the control characters are spaces"
     );
     assert!(!shows_containing(&runner, "\n"));
+    // The reason depends on the system: Linux reports the file missing, Windows refuses the name as unreadable.
     assert!(
-        shows(&runner, "Log docs/missing name .md: does not exist"),
+        shows_containing(&runner, "Log docs/missing name .md: "),
         "the notice is plain text from strings.rs, without backticks"
     );
     assert!(!shows_containing(&runner, "`"));
