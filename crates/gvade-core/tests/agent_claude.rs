@@ -1,7 +1,8 @@
 //! The Claude Code adapter against a fake `claude`: this binary run again, replaying a script. A script is a recording
 //! (see `fixtures/claude/README.md`) or hand-made lines in the same format: `in` lines are waited for and checked,
 //! `out` lines are written as they are (`raw` instead of `line` writes text that need not be JSON), and `exit` ends the
-//! fake with that status.
+//! fake with that status. `arriving` waits until the adapter's next line has begun to arrive, without reading it, and
+//! `pause_ms` waits that long.
 
 mod harness;
 
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use gvade_core::agent::acp::{
@@ -84,6 +86,13 @@ fn main() {
             a_permission_for_a_todo_write_describes_its_call,
             an_option_that_was_not_offered_denies,
             a_policy_that_answers_cancelled_interrupts,
+            a_turn_the_policy_cancels_on_the_reading_thread_ends_cancelled,
+            a_turn_the_policy_cancels_from_another_thread_ends_cancelled,
+            the_turn_is_marked_cancelled_before_the_answer_reaches_claude,
+            cancelling_a_request_of_an_earlier_turn_leaves_the_new_one_alone,
+            a_withdrawn_request_does_not_cancel_the_turn,
+            a_rejected_permission_does_not_cancel_the_turn,
+            a_dropped_reply_does_not_cancel_the_turn,
             a_request_that_is_incomplete_is_denied_without_asking,
             a_permission_before_init_is_denied_without_asking,
             a_request_without_an_id_ends_the_session,
@@ -128,9 +137,9 @@ fn fake_claude(script: &str) {
         env::var_os("PATH").is_some(),
         "the environment is inherited"
     );
-    let mut input = io::stdin().lock().lines();
-    let mut read = move || -> Option<Value> {
-        let line = input.next()?.expect("a line");
+    let mut input = io::stdin().lock();
+    let read = |input: &mut io::StdinLock| -> Option<Value> {
+        let line = input.lines().next()?.expect("a line");
         Some(serde_json::from_str(&line).expect("JSON from the adapter"))
     };
     // The ids of the interrupts: the script's, and the adapter's.
@@ -139,10 +148,18 @@ fn fake_claude(script: &str) {
         if let Some(code) = record["exit"].as_i64() {
             process::exit(code as i32);
         }
+        if let Some(millis) = record["pause_ms"].as_u64() {
+            thread::sleep(Duration::from_millis(millis));
+            continue;
+        }
         let line = &record["line"];
         match record["dir"].as_str().expect("a direction") {
+            "arriving" => {
+                let begun = input.fill_buf().expect("the input");
+                assert!(!begun.is_empty(), "the adapter closed its end");
+            }
             "in" => {
-                let sent = read().expect("a line from the adapter");
+                let sent = read(&mut input).expect("a line from the adapter");
                 expect(line, &sent, &mut interrupts);
             }
             _ => match record["raw"].as_str() {
@@ -151,7 +168,7 @@ fn fake_claude(script: &str) {
             },
         }
     }
-    if let Some(extra) = read() {
+    if let Some(extra) = read(&mut input) {
         panic!("a line nothing expects: {extra}");
     }
 }
@@ -1190,7 +1207,10 @@ fn each_result_subtype_ends_the_turn_its_way() {
         ("success", StopReason::EndTurn),
         ("error_max_turns", StopReason::MaxTurnRequests),
     ] {
-        let mut session = Session::hand_made(session_of(vec![result(json!({"subtype": subtype}))]));
+        // An `error_max_turns` may say it is an error.
+        let is_error = subtype != "success";
+        let fields = json!({"subtype": subtype, "is_error": is_error});
+        let mut session = Session::hand_made(session_of(vec![result(fields)]));
         session.agent.prompt(PROMPT).expect("the prompt");
         let (stop_reason, spend) = session.turn_end();
         assert_eq!(stop_reason, expected, "{subtype}");
@@ -1201,6 +1221,10 @@ fn each_result_subtype_ends_the_turn_its_way() {
 
 fn a_failed_result_is_an_error_with_its_text() {
     let cases = [
+        (
+            json!({"subtype": "success", "is_error": true, "result": "API Error: overloaded"}),
+            "API Error: overloaded",
+        ),
         (
             json!({"subtype": "error_max_budget_usd", "result": "over budget", "errors": ["other"]}),
             "over budget",
@@ -1444,6 +1468,164 @@ fn a_policy_that_answers_cancelled_interrupts() {
         reply.cancel();
     };
     answered_with(Arc::new(policy), interrupted("r1"));
+}
+
+fn interrupted_result() -> Value {
+    result(json!({"subtype": "error_during_execution", "is_error": true, "errors": ["broke"]}))
+}
+
+/// The turn failed with the interrupted result: nothing marked it cancelled.
+fn assert_broke(session: &Session) {
+    let error = session.failure().to_string();
+    assert!(error.contains("broke"), "{error}");
+}
+
+fn a_turn_the_policy_cancels_on_the_reading_thread_ends_cancelled() {
+    let script = vec![
+        user(PROMPT),
+        init("2.1.337"),
+        bash_asks("r1", "ls"),
+        interrupted("r1"),
+        interrupted_result(),
+        // The next turn starts unmarked.
+        user("again"),
+        interrupted_result(),
+    ];
+    let policy = |_: &RequestPermissionRequest, reply: PermissionReply| {
+        assert!(reply.cancel());
+    };
+    let mut session = Session::hand_made_with(script, Arc::new(policy));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    assert_eq!(session.turn_end().0, StopReason::Cancelled);
+    session.agent.prompt("again").expect("the prompt");
+    assert_broke(&session);
+    session.finish();
+}
+
+fn a_turn_the_policy_cancels_from_another_thread_ends_cancelled() {
+    let script = session_of(vec![
+        bash_asks("r1", "ls"),
+        interrupted("r1"),
+        interrupted_result(),
+    ]);
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    assert!(replies.recv_timeout(WAIT).expect("the reply").cancel());
+    assert_eq!(session.turn_end().0, StopReason::Cancelled);
+    session.finish();
+}
+
+fn the_turn_is_marked_cancelled_before_the_answer_reaches_claude() {
+    // An id too long for the pipe: the write of the answer lasts until the fake reads it.
+    let id = "r".repeat(4 << 20);
+    let script = session_of(vec![
+        bash_asks(&id, "ls"),
+        json!({"dir": "arriving"}),
+        interrupted_result(),
+        json!({"pause_ms": 500}),
+        interrupted(&id),
+    ]);
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    let reply = replies.recv_timeout(WAIT).expect("the reply");
+    let answering = thread::spawn(move || reply.cancel());
+    session.permission();
+    assert_eq!(session.turn_end().0, StopReason::Cancelled);
+    assert!(answering.join().expect("the answer"));
+    session.finish();
+}
+
+fn cancelling_a_request_of_an_earlier_turn_leaves_the_new_one_alone() {
+    // Answered by the policy from another thread, and at once while the new turn asks.
+    for on_the_reading_thread in [false, true] {
+        let mut script = vec![
+            user(PROMPT),
+            init("2.1.337"),
+            bash_asks("r1", "one"),
+            success(),
+            user("again"),
+        ];
+        if on_the_reading_thread {
+            script.extend([
+                bash_asks("r2", "two"),
+                interrupted("r1"),
+                allowed("r2", "two"),
+            ]);
+        } else {
+            script.push(interrupted("r1"));
+        }
+        script.push(interrupted_result());
+        let earlier: Arc<Mutex<Option<PermissionReply>>> = Arc::default();
+        let kept = earlier.clone();
+        let policy = move |_: &RequestPermissionRequest, reply: PermissionReply| {
+            let mut kept = kept.lock().expect("the reply");
+            match kept.take() {
+                None => *kept = Some(reply),
+                Some(earlier) => {
+                    assert!(earlier.cancel());
+                    assert!(reply.select("allow"));
+                }
+            }
+        };
+        let mut session = Session::hand_made_with(script, Arc::new(policy));
+        session.agent.prompt(PROMPT).expect("the prompt");
+        session.permission();
+        session.turn_end();
+        session.agent.prompt("again").expect("the prompt");
+        if on_the_reading_thread {
+            session.permission();
+        } else {
+            let reply = earlier.lock().expect("the reply").take().expect("kept");
+            assert!(reply.cancel());
+        }
+        assert_broke(&session);
+        session.finish();
+    }
+}
+
+fn a_withdrawn_request_does_not_cancel_the_turn() {
+    let script = session_of(vec![
+        bash_asks("r1", "ls"),
+        withdrawal("r1"),
+        text_delta("on"),
+        interrupted_result(),
+    ]);
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    assert_eq!(session.chunk(), "on");
+    let reply = replies.recv_timeout(WAIT).expect("the reply");
+    assert!(!reply.cancel(), "withdrawn");
+    assert_broke(&session);
+    session.finish();
+}
+
+fn a_rejected_permission_does_not_cancel_the_turn() {
+    let script = session_of(vec![
+        bash_asks("r1", "ls"),
+        denied("r1"),
+        interrupted_result(),
+    ]);
+    let mut session = Session::hand_made_with(script, reject());
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    assert_broke(&session);
+    session.finish();
+}
+
+fn a_dropped_reply_does_not_cancel_the_turn() {
+    // The request stays pending: nothing answers it.
+    let script = session_of(vec![bash_asks("r1", "ls"), interrupted_result()]);
+    let mut session = Session::hand_made(script);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    assert_broke(&session);
+    session.finish();
 }
 
 /// A request the policy must not see: it is denied, and no event tells of it.

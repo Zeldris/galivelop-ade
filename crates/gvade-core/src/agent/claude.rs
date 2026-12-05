@@ -126,6 +126,7 @@ impl Agent for ClaudeAgent {
             events: Some(events),
             session_id: None,
             in_turn: false,
+            turn: 0,
             cancelled: false,
             cost: None,
             closing: false,
@@ -165,9 +166,11 @@ impl Agent for ClaudeAgent {
                 return Err(AgentError::TurnInProgress);
             }
             state.in_turn = true;
+            state.turn += 1;
             state.cancelled = false;
+            // Under the lock, so a request counted for this turn is not answered as one of a cancelled turn before it.
+            session.desk.begin_turn();
         }
-        session.desk.begin_turn();
         let line = json!({
             "type": "user",
             "message": {"role": "user", "content": text},
@@ -228,7 +231,9 @@ struct State {
     events: Option<Sender<AgentEvent>>,
     session_id: Option<SessionId>,
     in_turn: bool,
-    /// The turn in progress was cancelled.
+    /// How many prompts have opened a turn: the number of the last one.
+    turn: u64,
+    /// The last turn was cancelled: by [`Agent::cancel`], or by one of its permissions answered `cancelled`.
     cancelled: bool,
     /// The session's running cost, as `claude` last reported it.
     cost: Option<acp::Cost>,
@@ -248,6 +253,13 @@ impl State {
         match &self.ended {
             Some(end) => Err(AgentError::Ended(end.clone())),
             None => Ok(()),
+        }
+    }
+
+    /// Marks the turn number `turn` as cancelled, unless a later one has been opened.
+    fn cancel_turn(&mut self, turn: u64) {
+        if self.turn == turn {
+            self.cancelled = true;
         }
     }
 
