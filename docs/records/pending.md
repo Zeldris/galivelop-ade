@@ -4,7 +4,6 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## Pending
 
-- T7: publication retro P1 (Q-172 a, `docs/records/retro-2026-12-05-publish.md`): the test run of `tools/cargo.sh` creates its `TMPDIR` under `~/.cache` and removes it on exit (`/tmp` has a shared per-user quota), with a test.
 - T7: before opening a PR, run `clippy` for the Windows target too (`bash tools/cargo.sh clippy -p gvade-core --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`): an unused `mut` outside Unix reached PR #10's Windows run.
 - T1 Windows figures: the person runs the `measure` script of `spike/t1-footprint` on another machine with Windows (Q-48); not blocking T2, the MVP is Linux.
 - T16: pin the release runner to `ubuntu-24.04` (not `ubuntu-latest`) so host binaries keep glibc at or below SteamOS's 2.43 (ADR 0006).
