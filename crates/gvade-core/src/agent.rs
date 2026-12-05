@@ -11,6 +11,9 @@ use std::sync::mpsc::Receiver;
 
 pub use agent_client_protocol_schema::v1 as acp;
 
+/// The client of an agent that speaks ACP natively.
+pub mod client;
+
 /// JSON-RPC 2.0 over a child's stdin and stdout, one message per line.
 pub mod jsonrpc;
 
@@ -76,6 +79,10 @@ pub enum AgentError {
     NotStarted,
     /// There is a session already.
     AlreadyStarted,
+    /// The folder of a session must be an absolute path.
+    RelativeFolder(PathBuf),
+    /// The folder of a session does not exist.
+    MissingFolder(PathBuf),
     /// A turn is still in progress.
     TurnInProgress,
     /// The agent did not keep to its protocol; the message says how.
@@ -109,6 +116,14 @@ impl fmt::Display for AgentError {
             }
             Self::NotStarted => f.write_str("the agent has no session yet: start one first"),
             Self::AlreadyStarted => f.write_str("the agent already has a session"),
+            Self::RelativeFolder(folder) => write!(
+                f,
+                "the folder of a session must be absolute: `{}` is not absolute",
+                folder.display()
+            ),
+            Self::MissingFolder(folder) => {
+                write!(f, "`{}` is not a folder", folder.display())
+            }
             Self::TurnInProgress => f.write_str("a turn is still in progress"),
             Self::Protocol(message) => f.write_str(message),
             Self::Rejected(error) => write!(f, "the agent answered with an error: {error}"),

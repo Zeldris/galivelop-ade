@@ -22,3 +22,8 @@ tempfile = "3"
 name = "agent_transport"
 # The test binary re-runs itself as a fake child, so its stdout cannot carry the libtest banner.
 harness = false
+
+[[test]]
+name = "agent_client"
+# The test binary re-runs itself as a fake ACP agent.
+harness = false
