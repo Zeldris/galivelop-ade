@@ -1540,3 +1540,17 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: a one-file pull request with LICENSE to main right after publishing, as an exception to the branch flow, merged with green CI
 - Answer: a
 - Answered: 2026-12-05
+
+## Q-172
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: Retro of the publication (docs/records/retro-2026-12-05-publish.md on license-main), needed before the LICENSE goes to main. a: P1 (test TMPDIR out of /tmp) applied in the next work branch, P2 sent to the workflow, P3 no rule; b: only P2; c: reject all
+- Recommendation: a
+
+## Q-173
+- Refs: T6
+- Status: open
+- Asked: 2026-12-05
+- Question: PR #1 (T6, t6-acp-core into version/0.1.0). a: merge it once its CI is green; b: wait
+- Recommendation: a
