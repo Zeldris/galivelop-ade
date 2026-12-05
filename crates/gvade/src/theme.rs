@@ -1,6 +1,9 @@
 //! The one place where brand tokens become Freya values.
-use freya::prelude::{Color, Shadow};
-use gvade_core::tokens::{Rgba, Sombra};
+use freya::engine::prelude::{Paint, PaintStyle, PathBuilder, SkColor, SkRect};
+use freya::prelude::{Color, Fill, Shadow};
+// brand: allowed, the one place the brand draws by hand: the grid and the chamfer
+use freya::prelude::{FillRenderContext, RenderCallback, RenderTarget};
+use gvade_core::tokens::{CHAFLAN_PEQUENO, ESPACIO_4, OSCURO, RETICULA, Rgba, Sombra};
 
 /// Converts a brand colour into Freya's colour.
 pub fn color(c: Rgba) -> Color {
@@ -8,14 +11,74 @@ pub fn color(c: Rgba) -> Color {
 }
 
 /// Builds Freya's shadow from the `sombra` token, the only shadow of the brand.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the first floating panel (T4) is its first user")
-)]
 pub fn shadow(sombra: Sombra) -> Shadow {
     let (x, y, blur, spread) = (sombra.x, sombra.y, sombra.blur, sombra.spread);
     // brand: allowed, the one place a shadow is built, from the sombra token
     Shadow::from((x, y, blur, spread, color(sombra.color)))
+}
+
+fn paint(c: Rgba) -> Paint {
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    // brand: allowed, converts a token for the canvas
+    paint.set_color(SkColor::from_argb(c.a, c.r, c.g, c.b));
+    paint
+}
+
+/// The ground with the grid of [`RETICULA`] pixels, for empty screens (docs/marca.md).
+pub fn grid() -> Fill {
+    // brand: allowed, the grid has no Freya value; it is drawn from the tokens
+    Fill::Callback(RenderCallback::new(|context: &mut FillRenderContext| {
+        // brand: allowed, the grid is a background
+        let RenderTarget::Background { canvas, .. } = context.target else {
+            return;
+        };
+        let (width, height) = (context.size.width, context.size.height);
+        canvas.draw_rect(SkRect::from_wh(width, height), &paint(OSCURO.fondo));
+        let mut line = paint(OSCURO.filete);
+        line.set_anti_alias(false);
+        let mut x = 0.;
+        while x < width {
+            canvas.draw_rect(SkRect::from_xywh(x, 0., 1., height), &line);
+            x += RETICULA;
+        }
+        let mut y = 0.;
+        while y < height {
+            canvas.draw_rect(SkRect::from_xywh(0., y, width, 1.), &line);
+            y += RETICULA;
+        }
+    }))
+}
+
+/// The background of a button: `ground` with the chamfer at the top right, outlined when it has the keyboard focus.
+pub fn chamfer(ground: Rgba, focused: bool) -> Fill {
+    // brand: allowed, the chamfer has no Freya value; it is drawn from the tokens
+    Fill::Callback(RenderCallback::new(
+        // brand: allowed, the context of the chamfer callback
+        move |context: &mut FillRenderContext| {
+            // brand: allowed, the chamfer is a background
+            let RenderTarget::Background { canvas, .. } = context.target else {
+                return;
+            };
+            let (width, height) = (context.size.width, context.size.height);
+            let mut outline = PathBuilder::new();
+            outline.move_to((0., 0.));
+            outline.line_to((width - CHAFLAN_PEQUENO, 0.));
+            outline.line_to((width, CHAFLAN_PEQUENO));
+            outline.line_to((width, height));
+            outline.line_to((0., height));
+            outline.close();
+            let path = outline.detach();
+            canvas.draw_path(&path, &paint(ground));
+            if focused {
+                let mut ring = paint(OSCURO.acento_texto);
+                ring.set_style(PaintStyle::Stroke);
+                // Half of the stroke falls outside the path and is clipped.
+                ring.set_stroke_width(ESPACIO_4);
+                canvas.draw_path(&path, &ring);
+            }
+        },
+    ))
 }
 
 #[cfg(test)]

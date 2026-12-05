@@ -35,7 +35,7 @@ the basics of GitHub.
 
 | Id | Task | Status |
 |---|---|---|
-| T4 | Workspaces: open any git repo, recent list, file tree and a read-only file view | pending |
+| T4 | Workspaces: open any git repo, recent list, repos folders, file tree and a read-only file view, on every desktop resolution from a 960x600 window ([record](tasks/T4.md)) | in progress |
 | T5 | Workflow card: branch, task, next step, check and open questions, read from the workflow's files | pending |
 | T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md)) | pending |
 | T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)) | pending |
@@ -51,6 +51,7 @@ the basics of GitHub.
 | T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md` | pending |
 | T33 | Brand scan sweep: the five open minors of `crates/gvade/tests/brand.rs` in `docs/records/pending.md`, each with its must-flag and must-pass samples | pending |
 | T34 | `tools/tokens.py` sweep: tests first (one per `validate` message, the `compare` parsers), then the five open minors in `docs/records/pending.md` | pending |
+| T35 | Fuzzy quick open (Ctrl+P) over the active workspace's files (left out of T4, Q-96) | pending |
 
 ## `0.2` — Local models
 
@@ -62,6 +63,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 | T18 | GPU lock view: who holds it and who waits (`grun.lock/1`); warning before starting heavy work while it is held | pending |
 | T19 | Turn trace: rendered prompt, token counts, sampling settings, actions and their results per turn (`gdev.event/1`) | pending |
 | T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
+| T36 | State persistence sweep: the six open T4 minors of `crates/gvade-core/src/state.rs` and its failure tests in `docs/records/pending.md` | pending |
 
 ## `0.3` — GitHub
 

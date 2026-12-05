@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `p0-release` (from `p0-close` at `d53ac27`, `version/0.0.0` at `768c2ef`, PR #4 merged): release of `version/0.0.0` to `main` |
-| **Phase / task** | `0.0` release: retro decided and applied ([record](records/retro-2026-12-04-phase-0.0.md)); PR #4 merged with Linux and Windows CI green; phase 1 review of `1e90f93..d53ac27` trivial (13 code lines), no findings (2026-12-04). Compaction budget: 1 |
-| **Last stable point** | `t3-tokens` at the commit that carries this line: check green locally (8/8, tree of `1e90f93`), `compare` equal on 120 inherited tokens, CI green up to `5c0e8f3`. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `t4-workspaces`, from `version/0.1.0` (cut from `main` at `8203216` and pushed 2026-12-04), with `p0-release`'s last log commit merged in |
+| **Phase / task** | `0.1` (shell), T4 in progress (workspaces), record `docs/tasks/T4.md`, design Q-78 to Q-100. Core (done-when 1-7) and tokens/window (15) built and reviewed (`22c163f..abded5f`), minors in `docs/records/pending.md`. Interface (8-14) dealt as chunks E-J (table in the record): E (model, strings), F (layout shell), G (welcome), H (sidebar, header) and I (tree, file view) done, reviewed and merged; J (keyboard, refresh, focus fixes, closing pass) done in two parts, reviewed and merged (`a7374ca`); 8-14 complete. Windows run of the tests not seen (`windows.yml`: pull requests only). Compaction budget: 2 |
+| **Last stable point** | `t4-workspaces` at the commit that carries this line: check green locally (8/8). `version/0.1.0` at `8203216`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | The person confirmed going to `main` (Q-77, 2026-12-04): PR `p0-release` → `version/0.0.0` with CI green, merge, then PR `version/0.0.0` → `main` with CI green and merge. The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | Pull request #7 `t4-workspaces` → `version/0.1.0` (approved 2026-12-05): its first three Windows runs (`windows.yml`) failed, on Unix-only test imports, then on the data text falling back to a proportional font (Consolas added to the stack) and on test repositories past the Windows path limit (`core.longpaths` in the test helpers), all fixed (the job now runs every test binary); check its CI, merge with CI green and the person's confirmation. Their checks on the Deck are under "Pending outside the tests" in `docs/tasks/T4.md`. Retro approved (Q-108 to Q-112, T36 added to 0.2) |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release

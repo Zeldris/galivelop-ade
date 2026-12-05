@@ -1,0 +1,282 @@
+//! Every interface string, in English, in this module alone (Q-89), ready for translation. What git, the system or
+//! the core's state file say about a failure goes through as they say it.
+
+use std::path::Path;
+
+use gvade_core::content::ReadError;
+use gvade_core::git::{GitError, Head};
+use gvade_core::repos::{BrokenRepo, ReposError};
+use gvade_core::state::{SetAside, StateError};
+use gvade_core::time::{RelativeTime, TimeUnit};
+use gvade_core::workspace::OpenError;
+
+/// Start of the notice of a state file that was renamed.
+pub const STATE_SET_ASIDE: &str = "The saved state could not be used";
+/// Start of the notice of a state file that could not be loaded nor renamed.
+pub const STATE_NOT_LOADED: &str = "The saved state could not be loaded";
+/// Start of the notice of a failed save.
+pub const STATE_NOT_SAVED: &str = "Your changes could not be saved";
+/// The system names no folder for the state file.
+pub const NO_CONFIG_FOLDER: &str =
+    "No config folder was found: what you open will not be remembered.";
+
+/// The notice of a state file that was renamed.
+pub fn state_set_aside(report: &SetAside) -> String {
+    format!(
+        "{STATE_SET_ASIDE} ({}). The file was kept as {}.",
+        report.reason,
+        report.moved_to.display()
+    )
+}
+
+/// The notice of a state file that could not be loaded.
+pub fn state_not_loaded(error: &StateError) -> String {
+    format!("{STATE_NOT_LOADED}: {}", state_error(error))
+}
+
+/// The notice of a failed save.
+pub fn state_not_saved(error: &StateError) -> String {
+    format!("{STATE_NOT_SAVED}: {}", state_error(error))
+}
+
+fn state_error(error: &StateError) -> String {
+    match error {
+        StateError::SetAside {
+            path,
+            reason,
+            source,
+        } => format!(
+            "{} could not be used ({reason}) and could not be renamed to keep it: {source}",
+            path.display()
+        ),
+        StateError::Write {
+            path,
+            source,
+            set_aside,
+        } => {
+            let failed = format!("{} could not be written: {source}", path.display());
+            match set_aside {
+                Some(report) => format!("{failed}. {}", state_set_aside(report)),
+                None => failed,
+            }
+        }
+    }
+}
+
+/// Opening a path where there is nothing.
+pub fn path_not_found(path: &Path) -> String {
+    format!("{} does not exist.", path.display())
+}
+
+/// Opening a path outside git.
+pub fn not_a_repository(path: &Path) -> String {
+    format!("{} is not inside a git repository.", path.display())
+}
+
+/// Opening a bare repository.
+pub fn bare_repository(path: &Path) -> String {
+    format!(
+        "{} belongs to a bare repository, which has no files to show.",
+        path.display()
+    )
+}
+
+/// Opening a known repository that is no longer there.
+pub fn repository_missing(path: &Path) -> String {
+    format!(
+        "{} is missing: it is gone or is no longer a git repository.",
+        path.display()
+    )
+}
+
+/// Opening a known repository that git or the filesystem could not answer for.
+pub fn repository_unverified(path: &Path, reason: &str) -> String {
+    format!("{} could not be checked: {reason}", path.display())
+}
+
+/// There is no git to run.
+pub fn git_missing(program: &Path) -> String {
+    format!(
+        "git was not found (tried to run {}). Install git or check the PATH.",
+        program.display()
+    )
+}
+
+/// Why git gave no answer.
+pub fn git_error(error: &GitError) -> String {
+    match error {
+        GitError::Missing { program } => git_missing(program),
+        GitError::Spawn { program, source } => {
+            format!("{} could not be run: {source}", program.display())
+        }
+        GitError::NotAWorkTree { path } => not_a_repository(path),
+        GitError::Bare { path } => bare_repository(path),
+        GitError::Failed { command, stderr } => format!("{command} failed: {stderr}"),
+    }
+}
+
+/// Why a path was not opened.
+pub fn open_error(error: &OpenError) -> String {
+    match error {
+        OpenError::PathNotFound { path } => path_not_found(path),
+        OpenError::NotARepository { path } => not_a_repository(path),
+        OpenError::BareRepository { path } => bare_repository(path),
+        OpenError::Git(error) => git_error(error),
+    }
+}
+
+/// Reading a file that is gone.
+pub fn file_not_found(path: &Path) -> String {
+    format!("{} no longer exists.", path.display())
+}
+
+/// Why a file is not shown.
+pub fn read_error(error: &ReadError) -> String {
+    match error {
+        ReadError::NotFound { path } => file_not_found(path),
+        ReadError::IsFolder { path } => format!("{} is a folder.", path.display()),
+        ReadError::NotARegularFile { path } => {
+            format!("{} is not a regular file.", path.display())
+        }
+        ReadError::OutsideWorkspace { path } => format!(
+            "{} points outside the workspace and is not read.",
+            path.display()
+        ),
+        ReadError::Unreadable { path, source } => {
+            format!("{} could not be read: {source}", path.display())
+        }
+    }
+}
+
+/// A repos folder that cannot be read.
+pub fn folder_unreadable(folder: &Path, reason: &str) -> String {
+    format!("{} could not be read: {reason}", folder.display())
+}
+
+/// Why a repos folder has no listing.
+pub fn repos_error(error: &ReposError) -> String {
+    match error {
+        ReposError::Folder { path, source } => folder_unreadable(path, &source.to_string()),
+        ReposError::Git(error) => git_error(error),
+    }
+}
+
+/// A repository of a repos folder that git could not answer for.
+pub fn broken_repo(repo: &BrokenRepo) -> String {
+    format!(
+        "{} could not be read: {}",
+        repo.name,
+        git_error(&repo.error)
+    )
+}
+
+/// The workspaces sidebar.
+pub const SIDEBAR: &str = "Workspaces";
+/// The workspace header.
+pub const HEADER: &str = "Workspace";
+/// The tree pane.
+pub const TREE: &str = "Files";
+/// The file view.
+pub const FILE_VIEW: &str = "File";
+/// The handle that resizes the tree pane.
+pub const RESIZE_TREE: &str = "Resize the file tree";
+
+/// The section of what was opened before.
+pub const RECENT: &str = "Recent";
+/// The button that asks for a folder to open.
+pub const OPEN_FOLDER: &str = "Open folder";
+/// The title of the folder dialog.
+pub const DIALOG_TITLE: &str = "Choose a folder";
+/// The path field.
+pub const PATH_FIELD: &str = "Path of a repository";
+/// The button that opens the typed path.
+pub const OPEN: &str = "Open";
+/// The filter over the lists.
+pub const FILTER_FIELD: &str = "Filter by name";
+/// The button that adds a repos folder.
+pub const ADD_REPOS_FOLDER: &str = "Add a repos folder";
+/// The button that takes a repos folder out.
+pub const REMOVE_REPOS_FOLDER: &str = "Remove folder";
+/// The button that takes a missing repository out of the recent list.
+pub const REMOVE: &str = "Remove";
+/// The button that closes a notice.
+pub const DISMISS: &str = "Dismiss";
+/// The mark of a repository that uses Galivelop-workflow (Q-88).
+pub const WORKFLOW: &str = "workflow";
+/// The name, for assistive technology, of the bar that marks the active workspace.
+pub const ACTIVE_WORKSPACE: &str = "Active workspace";
+/// The name, for assistive technology, of the sidebar's entry that reads [`OPEN`].
+pub const OPEN_ENTRY: &str = "Open a workspace";
+/// The item of a workspace's context menu.
+pub const CLOSE_WORKSPACE: &str = "Close workspace";
+/// The sign on the close button of a workspace.
+pub const CLOSE_SIGN: &str = "\u{d7}";
+/// The button of the workspace header that scans it again.
+pub const REFRESH: &str = "Refresh";
+/// A workspace still being scanned.
+pub const LOADING: &str = "loading";
+/// A workspace `git` could not check.
+pub const UNVERIFIED: &str = "not verified";
+
+/// The name of the button that closes the workspace `name`.
+pub fn close_workspace(name: &str) -> String {
+    format!("Close {name}")
+}
+
+/// The mark of a recent repository that is gone.
+pub const MISSING: &str = "missing";
+/// A recent list with nothing in it.
+pub const NO_RECENT: &str = "Nothing opened yet.";
+/// A repos folder still being listed.
+pub const READING: &str = "Reading the folder\u{2026}";
+/// A repos folder with nothing to list.
+pub const NO_REPOS: &str = "No other repositories here.";
+/// A filter that leaves a section empty.
+pub const NO_MATCH: &str = "No name matches the filter.";
+/// A repository with no commits.
+pub const NO_COMMITS: &str = "no commits";
+
+/// The header of the section of a repos folder.
+pub fn repos_in(folder: &Path) -> String {
+    format!("Repos in {}", folder.display())
+}
+
+/// The branch, or the short sha of a detached `HEAD`.
+pub fn head(head: &Head) -> String {
+    match head {
+        Head::Branch(name) => name.clone(),
+        Head::Detached(sha) => format!("detached at {sha}"),
+    }
+}
+
+/// How long ago, with its unit.
+pub fn ago(time: RelativeTime) -> String {
+    let (one, many) = match time.unit {
+        TimeUnit::Second => ("s", "s"),
+        TimeUnit::Minute => ("min", "min"),
+        TimeUnit::Hour => ("h", "h"),
+        TimeUnit::Day => ("day", "days"),
+        TimeUnit::Week => ("week", "weeks"),
+        TimeUnit::Month => ("month", "months"),
+        TimeUnit::Year => ("year", "years"),
+    };
+    let unit = if time.count == 1 { one } else { many };
+    format!("{} {unit} ago", time.count)
+}
+
+// The tree and the file view.
+pub const FOLDER_OPEN_MARK: &str = "▾";
+pub const FOLDER_CLOSED_MARK: &str = "▸";
+pub const NO_FILES: &str = "No files";
+pub const NOTHING_OPEN: &str = "Choose a file in the tree to see it here.";
+pub const TRUNCATED: &str = "This file is too large: only its beginning is shown.";
+pub const LOSSY: &str = "This file is not valid UTF-8: some characters are replaced.";
+pub const FILE_TEXT: &str = "File contents";
+pub const CLOSE: &str = "Close";
+pub const REMOVE_FROM_RECENT: &str = "Remove from recent";
+
+/// What a binary file of `size` bytes shows.
+pub fn binary_file(size: u64) -> String {
+    let unit = if size == 1 { "byte" } else { "bytes" };
+    format!("Binary file of {size} {unit}: its contents are not shown.")
+}

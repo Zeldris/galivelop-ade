@@ -31,6 +31,16 @@ them up to date (skill `domain-modeling`). The workflow never overwrites this fi
 One git repository opened in the ADE, whether or not it uses Galivelop-workflow.
 _Avoid_: project, folder
 
+**Repos folder**:
+A folder the person names whose direct git children the ADE lists to open, newest commit first; linked worktrees are
+left out. Lives in `gvade-core` (repos folder listing) and in the app state file.
+_Avoid_: workspace folder, root, library
+
+**Recent list**:
+The workspaces opened in the ADE, newest first, at most 20; an entry whose path is gone stays, dimmed, until the person
+removes it.
+_Avoid_: history
+
 **Agent**:
 A program that works on a workspace for the person, such as Claude Code, Codex or `gvc`.
 _Avoid_: bot, assistant, backend

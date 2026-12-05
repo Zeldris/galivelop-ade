@@ -1,11 +1,35 @@
 //! Domain core of Galivelop ADE. It has no UI dependency and is tested without a display.
 
+/// Reading a file of a workspace for the read-only view.
+pub mod content;
+
 /// WCAG contrast ratios between brand colours.
 pub mod contrast;
+
+/// Git through the `git` binary.
+pub mod git;
+
+/// Listing the repositories of a repos folder.
+pub mod repos;
+
+/// The app state file: recent list, repos folders and open workspaces.
+pub mod state;
 
 /// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
 #[rustfmt::skip]
 pub mod tokens;
+
+/// How long ago a commit was, as a unit and a count.
+pub mod time;
+
+/// The file tree of a workspace and its keyboard moves.
+pub mod tree;
+
+/// The sections of the welcome screen and its filter.
+pub mod welcome;
+
+/// Opening a working tree as a workspace.
+pub mod workspace;
 
 /// The product name shown in the window title and the headline.
 pub fn app_name() -> &'static str {
