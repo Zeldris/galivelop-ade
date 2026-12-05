@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::thread::{self, ThreadId};
 
 use super::acp::{
     PermissionOptionId, RequestPermissionOutcome, RequestPermissionRequest,
@@ -37,12 +38,37 @@ struct Pending {
     next: u64,
     cancelled: bool,
     waiting: BTreeMap<u64, Answer>,
+    /// The threads running an answer a [`PermissionReply`] took.
+    answering: Vec<ThreadId>,
 }
 
-type Shared = Mutex<Pending>;
+#[derive(Default)]
+struct Shared {
+    pending: Mutex<Pending>,
+    /// Told each time such an answer is done.
+    answered: Condvar,
+}
 
 fn lock(shared: &Shared) -> MutexGuard<'_, Pending> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
+    shared
+        .pending
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// An answer the current thread is running, until dropped: also when the answer panics.
+struct Answering<'a>(&'a Shared);
+
+impl Drop for Answering<'_> {
+    fn drop(&mut self) {
+        let me = thread::current().id();
+        let mut pending = lock(self.0);
+        if let Some(index) = pending.answering.iter().position(|id| *id == me) {
+            pending.answering.swap_remove(index);
+        }
+        drop(pending);
+        self.0.answered.notify_all();
+    }
 }
 
 /// The one use of the answer to a pending request.
@@ -57,8 +83,21 @@ impl PermissionReply {
         let Some(desk) = self.desk.upgrade() else {
             return false;
         };
-        let answer = lock(&desk).waiting.remove(&self.ticket.0);
-        answer.map(|answer| answer(outcome)).is_some()
+        let answer = {
+            let mut pending = lock(&desk);
+            let answer = pending.waiting.remove(&self.ticket.0);
+            // Under the same lock, so a cancel sees the request either waiting or being answered.
+            if answer.is_some() {
+                pending.answering.push(thread::current().id());
+            }
+            answer
+        };
+        let Some(answer) = answer else {
+            return false;
+        };
+        let _answering = Answering(&desk);
+        answer(outcome);
+        true
     }
 
     /// Answers `selected` with one of the request's options.
@@ -133,12 +172,20 @@ impl PermissionDesk {
     }
 
     /// [`PermissionDesk::cancel_turn`], with `tell` run in between: when it runs no pending request can be answered
-    /// by the policy any more, and none has been answered `cancelled` yet. For telling the agent of the cancel first.
+    /// by the policy any more, the answers the policy had already started on other threads are done, and no pending
+    /// request has been answered `cancelled` yet. For telling the agent of the cancel first.
     pub fn cancel_turn_after<T>(&self, tell: impl FnOnce() -> T) -> T {
         let waiting = {
             let mut pending = lock(&self.pending);
             pending.cancelled = true;
-            std::mem::take(&mut pending.waiting)
+            let waiting = std::mem::take(&mut pending.waiting);
+            // An answer of this very thread is not waited for: it is the one cancelling.
+            let me = thread::current().id();
+            let done = self.pending.answered.wait_while(pending, |pending| {
+                pending.answering.iter().any(|id| *id != me)
+            });
+            drop(done.unwrap_or_else(PoisonError::into_inner));
+            waiting
         };
         let told = tell();
         for answer in waiting.into_values() {
