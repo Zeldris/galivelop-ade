@@ -1732,70 +1732,90 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-193
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How are sessions stored in the app state file, whose loader sets aside any file not of its schema?
 - Recommendation: a: bump the state file to gvade.recent/2, which reads a /1 file as /2 with no sessions (a /1 file is not set aside); each session record holds the ADE id, name, agent, workspace root, worktree path, branch, base commit, created and ended times, last state and the agent's session id when known
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-194
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Which agents can a session run in T7?
 - Recommendation: a: Claude Code through its adapter, plus a small built-in table of ACP agents (Gemini CLI, opencode, Codex through codex-acp) shown when their program is on PATH; custom commands wait for the per-repo config; agents not tried on a device are pending outside the tests
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-195
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: What does the new-session dialog ask and show?
 - Recommendation: a: the dialog asks agent, name (prefilled, Q-182) and an optional first prompt, shows the base (HEAD and its short hash) and the notices of Q-184 and Q-185; Enter creates, Esc cancels
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-196
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How does the session pane render what the agent sends?
 - Recommendation: a: plain wrapped text for messages (markdown rendering is a later task); a tool call is one line with its kind as a neutral tag, its title and its state icon; the plan as a checklist; thoughts folded under one line; the pane follows the end unless the person scrolled up
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-197
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How does the person write to and stop a session?
 - Recommendation: a: input box at the bottom; Enter sends, Shift+Enter breaks the line; while a turn runs the box stays writable but Send waits (no queue); a Stop button and Ctrl+C with no selection cancel the turn
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-198
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How does a session that needs the person get attention when its pane is not shown?
 - Recommendation: a: a session needing input shows amber in the sidebar and the window title counts sessions waiting; no system notification in T7
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-199
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Does T7 need a trust gate before running an agent in a repo, given headless agents load the repo's hooks, MCP servers and instructions (Q-146)?
 - Recommendation: a: no trust gate in T7: sessions start only in workspaces the person opened, and T8 (the gate) closes before 0.1 is released; the record says so
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-200
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: What spend does a session show?
 - Recommendation: a: the pane header shows the session's running cost when the agent reports it and 'unknown' otherwise; the ADE writes no ledger rows; spend per task waits for T14
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-201
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Is there a limit on sessions running at once?
 - Recommendation: a: no limit on sessions at once in T7; the sidebar shows how many run per workspace; a limit comes only if measurements on the Deck ask for it
+- Answer: ok
+- Answered: 2026-12-06
 
 ## Q-202
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: How is T7 split into chunks?
 - Recommendation: a: four chunks: A core sessions (create, lock, remove, records, state /2), B the adapter contract over both adapters, C the session pane and the new-session dialog, D the cleanup view; each with its own review
+- Answer: ok
+- Answered: 2026-12-06
