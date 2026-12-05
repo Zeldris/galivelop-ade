@@ -70,19 +70,11 @@ impl Mapper {
         if self.calls.contains_key(id) {
             return None;
         }
-        let kind = match name {
-            "Read" => ToolKind::Read,
-            "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => ToolKind::Edit,
-            "Bash" => ToolKind::Execute,
-            "Grep" | "Glob" => ToolKind::Search,
-            "WebFetch" | "WebSearch" => ToolKind::Fetch,
-            _ => ToolKind::Other,
-        };
         let content = self.diffs(name, input);
         self.calls.insert(id.to_owned(), content.clone());
         Some(SessionUpdate::ToolCall(
             ToolCall::new(id.to_owned(), title(name, input))
-                .kind(kind)
+                .kind(kind(name))
                 .status(ToolCallStatus::Pending)
                 .content(content)
                 .raw_input(input.clone()),
@@ -170,8 +162,20 @@ fn delta(event: &Value) -> Option<SessionUpdate> {
     }
 }
 
+/// The ACP kind of a tool.
+pub(super) fn kind(name: &str) -> ToolKind {
+    match name {
+        "Read" => ToolKind::Read,
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => ToolKind::Edit,
+        "Bash" => ToolKind::Execute,
+        "Grep" | "Glob" => ToolKind::Search,
+        "WebFetch" | "WebSearch" => ToolKind::Fetch,
+        _ => ToolKind::Other,
+    }
+}
+
 /// The tool and its main argument; of an argument with several lines, the first.
-fn title(name: &str, input: &Value) -> String {
+pub(super) fn title(name: &str, input: &Value) -> String {
     let argument = match name {
         "Read" | "Edit" | "MultiEdit" | "Write" => "file_path",
         "NotebookEdit" => "notebook_path",

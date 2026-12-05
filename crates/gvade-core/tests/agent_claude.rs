@@ -5,23 +5,25 @@
 
 mod harness;
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 use std::process;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gvade_core::agent::acp::{
-    ContentBlock, Plan, PlanEntryPriority, PlanEntryStatus, RequestPermissionRequest,
-    SessionUpdate, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind,
+    ContentBlock, PermissionOptionKind, Plan, PlanEntryPriority, PlanEntryStatus,
+    RequestPermissionRequest, SessionUpdate, StopReason, ToolCall, ToolCallContent, ToolCallStatus,
+    ToolCallUpdate, ToolKind,
 };
 use gvade_core::agent::claude::ClaudeAgent;
 use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
 use gvade_core::agent::process::ProcessEnd;
-use gvade_core::agent::{Agent, AgentError, AgentEvent};
+use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -71,7 +73,31 @@ fn main() {
             an_init_without_a_version_is_refused,
             a_malformed_line_ends_the_session_naming_its_number,
             a_prompt_after_the_process_ended_says_how_it_ended,
-            cancelling_is_not_supported_yet,
+            a_recorded_permission_allowed_answers_with_the_input,
+            a_recorded_permission_rejected_is_denied,
+            a_permission_for_a_todo_write_describes_its_call,
+            an_option_that_was_not_offered_denies,
+            a_policy_that_answers_cancelled_interrupts,
+            a_request_that_is_incomplete_is_denied_without_asking,
+            a_permission_before_init_is_denied_without_asking,
+            a_request_without_an_id_ends_the_session,
+            each_waiting_request_gets_its_own_answer,
+            a_repeated_request_id_leaves_only_the_new_request,
+            a_request_withdrawn_before_the_answer_is_never_answered,
+            a_withdrawal_after_the_answer_changes_nothing,
+            closing_while_a_permission_waits_never_answers_it,
+            dying_while_a_permission_waits_releases_it,
+            a_recorded_interrupt_cancels_the_turn,
+            a_recorded_interrupted_result_without_a_cancel_is_an_error,
+            cancelling_answers_every_permission_cancelled,
+            cancelling_with_no_turn_open_sends_nothing,
+            a_recorded_result_ends_the_turn_with_its_spend,
+            each_result_subtype_ends_the_turn_its_way,
+            a_failed_result_is_an_error_with_its_text,
+            a_turn_without_a_cost_repeats_the_last_one,
+            a_result_with_no_turn_open_is_skipped,
+            a_prompt_during_a_turn_is_refused,
+            a_claude_that_dies_mid_turn_is_an_error_with_its_status,
             nothing_can_be_asked_before_the_session_starts,
             a_folder_that_is_relative_or_missing_is_refused,
             a_claude_that_does_not_exist_is_reported_as_not_found,
@@ -101,24 +127,61 @@ fn fake_claude(script: &str) {
         let line = input.next()?.expect("a line");
         Some(serde_json::from_str(&line).expect("JSON from the adapter"))
     };
+    // The ids of the interrupts: the script's, and the adapter's.
+    let mut interrupts = HashMap::new();
     for record in records(Path::new(script)) {
         if let Some(code) = record["exit"].as_i64() {
             process::exit(code as i32);
         }
         let line = &record["line"];
         match record["dir"].as_str().expect("a direction") {
-            // The adapter does not answer permissions yet: the chunk that adds them removes this arm.
-            "in" if line["type"] == "control_response" => {}
-            "in" => assert_eq!(read().expect("a line from the adapter"), *line),
+            "in" => {
+                let sent = read().expect("a line from the adapter");
+                expect(line, &sent, &mut interrupts);
+            }
             _ => match record["raw"].as_str() {
                 Some(raw) => println!("{raw}"),
-                None => println!("{line}"),
+                None => println!("{}", answering(line, &interrupts)),
             },
         }
     }
     if let Some(extra) = read() {
         panic!("a line nothing expects: {extra}");
     }
+}
+
+/// Checks a line of the adapter against the script's. Two things are the adapter's own: the id of an interrupt, which
+/// is kept for its answer, and the wording of a denial.
+fn expect(script: &Value, sent: &Value, interrupts: &mut HashMap<String, Value>) {
+    let mut expected = script.clone();
+    if script["type"] == "control_request" {
+        let id = &sent["request_id"];
+        assert!(id.as_str().is_some_and(|id| !id.is_empty()), "{sent}");
+        let recorded = script["request_id"].as_str().expect("a request id");
+        interrupts.insert(recorded.to_owned(), id.clone());
+        expected["request_id"] = id.clone();
+    } else if script["response"]["response"]["behavior"] == "deny" {
+        let message = &sent["response"]["response"]["message"];
+        assert!(
+            message.as_str().is_some_and(|text| !text.is_empty()),
+            "{sent}"
+        );
+        expected["response"]["response"]["message"] = message.clone();
+    }
+    assert_eq!(*sent, expected);
+}
+
+/// An `out` line of the script, its answer to an interrupt given the id the adapter used.
+fn answering(line: &Value, interrupts: &HashMap<String, Value>) -> Value {
+    let mut line = line.clone();
+    if line["type"] == "control_response"
+        && let Some(id) = line["response"]["request_id"]
+            .as_str()
+            .and_then(|id| interrupts.get(id))
+    {
+        line["response"]["request_id"] = id.clone();
+    }
+    line
 }
 
 // Scripts.
@@ -196,6 +259,47 @@ fn never() -> Arc<dyn PermissionPolicy> {
     Arc::new(|_: &RequestPermissionRequest, _: PermissionReply| {})
 }
 
+/// Selects the option of `kind`.
+fn choose(kind: PermissionOptionKind) -> Arc<dyn PermissionPolicy> {
+    Arc::new(
+        move |request: &RequestPermissionRequest, reply: PermissionReply| {
+            let option = request
+                .options
+                .iter()
+                .find(|option| option.kind == kind)
+                .expect("an option of the kind");
+            reply.select(option.option_id.clone());
+        },
+    )
+}
+
+fn allow() -> Arc<dyn PermissionPolicy> {
+    choose(PermissionOptionKind::AllowOnce)
+}
+
+fn reject() -> Arc<dyn PermissionPolicy> {
+    choose(PermissionOptionKind::RejectOnce)
+}
+
+/// What a recording was answered.
+fn policy_of(name: &str) -> Arc<dyn PermissionPolicy> {
+    if name == "write_denied" {
+        reject()
+    } else {
+        allow()
+    }
+}
+
+/// A policy that keeps its replies for later, and tells when it was asked.
+fn keeping() -> (Arc<dyn PermissionPolicy>, Receiver<PermissionReply>) {
+    let (asked, replies) = mpsc::channel();
+    let asked = Mutex::new(asked);
+    let policy = move |_: &RequestPermissionRequest, reply: PermissionReply| {
+        let _ = asked.lock().expect("the sender").send(reply);
+    };
+    (Arc::new(policy), replies)
+}
+
 fn agent(script: &Path, folder: &Path) -> ClaudeAgent {
     let mode = script.to_str().expect("a UTF-8 path").to_owned();
     let folder = folder.to_owned();
@@ -214,13 +318,21 @@ struct Session {
 
 impl Session {
     fn replay(script: &Path) -> Self {
-        Self::replay_in(script, tempfile::tempdir().expect("a folder"))
+        Self::replay_with(script, never())
+    }
+
+    fn replay_with(script: &Path, policy: Arc<dyn PermissionPolicy>) -> Self {
+        Self::start(script, tempfile::tempdir().expect("a folder"), policy)
     }
 
     fn replay_in(script: &Path, folder: TempDir) -> Self {
+        Self::start(script, folder, never())
+    }
+
+    fn start(script: &Path, folder: TempDir, policy: Arc<dyn PermissionPolicy>) -> Self {
         let mut agent = agent(script, folder.path());
         let events = agent
-            .start_session(folder.path(), never())
+            .start_session(folder.path(), policy)
             .expect("a session");
         Self {
             agent,
@@ -234,10 +346,45 @@ impl Session {
     }
 
     fn hand_made_in(script: Vec<Value>, folder: TempDir) -> Self {
-        let path = folder.path().join("script.jsonl");
-        let lines: String = script.iter().map(|record| format!("{record}\n")).collect();
-        fs::write(&path, lines).expect("the script");
+        let path = write_script(&script, &folder);
         Self::replay_in(&path, folder)
+    }
+
+    fn hand_made_with(script: Vec<Value>, policy: Arc<dyn PermissionPolicy>) -> Self {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = write_script(&script, &folder);
+        Self::start(&path, folder, policy)
+    }
+
+    fn permission(&self) -> RequestPermissionRequest {
+        match self.outcome() {
+            AgentEvent::Permission(request) => *request,
+            other => panic!("not a permission request: {other:?}"),
+        }
+    }
+
+    /// The next event, which must be a chunk of the message.
+    fn chunk(&self) -> String {
+        match self.next() {
+            AgentEvent::Update(update) => message(&[*update]),
+            other => panic!("not an update: {other:?}"),
+        }
+    }
+
+    /// Sends `prompt`, waits for the end of the turn, closes, and returns the updates.
+    fn turn(&mut self, prompt: &str) -> Vec<SessionUpdate> {
+        self.agent.prompt(prompt).expect("the prompt");
+        let mut updates = Vec::new();
+        loop {
+            match self.next() {
+                AgentEvent::Update(update) => updates.push(*update),
+                AgentEvent::Permission(_) => {}
+                AgentEvent::TurnEnded { .. } => break,
+                other => panic!("not a part of a turn: {other:?}"),
+            }
+        }
+        self.finish();
+        updates
     }
 
     /// The events up to the end of the process, which comes last.
@@ -265,11 +412,48 @@ impl Session {
         assert!(end.status.is_some_and(|status| status.success()), "{end}");
         events
             .into_iter()
-            .map(|event| match event {
-                AgentEvent::Update(update) => *update,
+            .filter_map(|event| match event {
+                AgentEvent::Update(update) => Some(*update),
+                AgentEvent::TurnEnded { .. } => None,
                 other => panic!("not an update: {other:?}"),
             })
             .collect()
+    }
+
+    fn next(&self) -> AgentEvent {
+        self.events.recv_timeout(WAIT).expect("an event")
+    }
+
+    /// The next event that is not an update.
+    fn outcome(&self) -> AgentEvent {
+        loop {
+            match self.next() {
+                AgentEvent::Update(_) => {}
+                event => return event,
+            }
+        }
+    }
+
+    fn turn_end(&self) -> (StopReason, Spend) {
+        match self.outcome() {
+            AgentEvent::TurnEnded { stop_reason, spend } => (stop_reason, spend),
+            other => panic!("not the end of a turn: {other:?}"),
+        }
+    }
+
+    fn failure(&self) -> AgentError {
+        match self.outcome() {
+            AgentEvent::Error(error) => error,
+            other => panic!("not an error: {other:?}"),
+        }
+    }
+
+    /// Closes a session whose turn is over: the fake must have gone through its script, and nothing else follows.
+    fn finish(&mut self) {
+        self.agent.close().expect("closed");
+        let (events, end) = self.rest();
+        assert!(events.is_empty(), "{events:?}");
+        assert!(end.status.is_some_and(|status| status.success()), "{end}");
     }
 
     /// Sends the prompt of a script that makes the adapter end the session: the other events and the error.
@@ -287,16 +471,22 @@ impl Session {
     }
 }
 
+fn write_script(script: &[Value], folder: &TempDir) -> PathBuf {
+    let path = folder.path().join("script.jsonl");
+    let lines: String = script.iter().map(|record| format!("{record}\n")).collect();
+    fs::write(&path, lines).expect("the script");
+    path
+}
+
 fn replay(name: &str) -> Vec<SessionUpdate> {
-    let script = recording(name);
-    Session::replay(&script).updates(&recorded_prompt(&script))
+    replay_with_folder(name).0
 }
 
 /// A recording replayed, with the session's folder.
 fn replay_with_folder(name: &str) -> (Vec<SessionUpdate>, TempDir) {
     let script = recording(name);
-    let mut session = Session::replay(&script);
-    let updates = session.updates(&recorded_prompt(&script));
+    let mut session = Session::replay_with(&script, policy_of(name));
+    let updates = session.turn(&recorded_prompt(&script));
     (updates, session.folder)
 }
 
@@ -709,11 +899,11 @@ fn unknown_lines_and_those_not_handled_yet_are_skipped() {
         out(json!({"type": "stream_event", "event": {"type": "from_a_newer_claude"}})),
         delta(json!({"type": "from_a_newer_claude", "text": "no"})),
         out(
-            json!({"type": "control_request", "request_id": "r", "request": {"subtype": "can_use_tool"}}),
+            json!({"type": "control_request", "request_id": "r", "request": {"subtype": "mcp_message"}}),
         ),
         out(json!({"type": "control_cancel_request", "request_id": "r"})),
         out(json!({"type": "control_response", "response": {"subtype": "success"}})),
-        out(json!({"type": "result", "subtype": "success"})),
+        out(json!({"type": "result", "subtype": "from_a_newer_claude"})),
         text_delta("still here"),
     ]);
     assert_eq!(updates.len(), 1, "{updates:?}");
@@ -786,10 +976,533 @@ fn a_prompt_after_the_process_ended_says_how_it_ended() {
     );
 }
 
-fn cancelling_is_not_supported_yet() {
-    let mut session = Session::hand_made(Vec::new());
-    let error = session.agent.cancel().expect_err("not yet");
-    assert!(error.to_string().contains("not supported yet"), "{error}");
+fn result(fields: Value) -> Value {
+    let mut line = json!({"type": "result"});
+    line.as_object_mut()
+        .expect("an object")
+        .extend(fields.as_object().expect("fields").clone());
+    out(line)
+}
+
+fn a_recorded_result_ends_the_turn_with_its_spend() {
+    for name in ["text", "read", "todo"] {
+        let script = recording(name);
+        let recorded = records(&script)
+            .into_iter()
+            .map(|record| record["line"].clone())
+            .find(|line| line["type"] == "result")
+            .expect("a result");
+        let mut session = Session::replay(&script);
+        session
+            .agent
+            .prompt(&recorded_prompt(&script))
+            .expect("the prompt");
+        let (stop_reason, spend) = session.turn_end();
+        assert_eq!(stop_reason, StopReason::EndTurn, "{name}");
+        let cost = spend.cost.expect("a cost");
+        assert_eq!(Some(cost.amount), recorded["total_cost_usd"].as_f64());
+        assert_eq!(cost.currency, "USD");
+        let usage = spend.usage.expect("a usage");
+        let tokens = |field: &str| recorded["usage"][field].as_u64().expect("tokens");
+        let input = tokens("input_tokens");
+        let output = tokens("output_tokens");
+        let read = tokens("cache_read_input_tokens");
+        let written = tokens("cache_creation_input_tokens");
+        assert_eq!(usage.input_tokens, input);
+        assert_eq!(usage.output_tokens, output);
+        assert_eq!(usage.cached_read_tokens, Some(read));
+        assert_eq!(usage.cached_write_tokens, Some(written));
+        assert_eq!(usage.total_tokens, input + output + read + written);
+        session.finish();
+    }
+}
+
+fn each_result_subtype_ends_the_turn_its_way() {
+    for (subtype, expected) in [
+        ("success", StopReason::EndTurn),
+        ("error_max_turns", StopReason::MaxTurnRequests),
+    ] {
+        let mut session = Session::hand_made(session_of(vec![result(json!({"subtype": subtype}))]));
+        session.agent.prompt(PROMPT).expect("the prompt");
+        let (stop_reason, spend) = session.turn_end();
+        assert_eq!(stop_reason, expected, "{subtype}");
+        assert_eq!(spend, Spend::default(), "{subtype}");
+        session.finish();
+    }
+}
+
+fn a_failed_result_is_an_error_with_its_text() {
+    let cases = [
+        (
+            json!({"subtype": "error_max_budget_usd", "result": "over budget", "errors": ["other"]}),
+            "over budget",
+        ),
+        (
+            json!({"subtype": "error_from_a_newer_claude", "errors": ["first", "second"]}),
+            "first; second",
+        ),
+        // Nobody cancelled.
+        (
+            json!({"subtype": "error_during_execution", "is_error": true, "errors": ["broke"]}),
+            "broke",
+        ),
+        (
+            json!({"subtype": "from_a_newer_claude", "is_error": true}),
+            "from_a_newer_claude",
+        ),
+    ];
+    for (fields, text) in cases {
+        let mut session = Session::hand_made(vec![
+            user(PROMPT),
+            init("2.1.337"),
+            result(fields),
+            // The session goes on.
+            user("again"),
+            result(json!({"subtype": "success"})),
+        ]);
+        session.agent.prompt(PROMPT).expect("the prompt");
+        let error = session.failure();
+        assert!(matches!(error, AgentError::Rejected(_)), "{error:?}");
+        assert!(error.to_string().contains(text), "{error}");
+        assert!(!error.to_string().contains("other"), "{error}");
+        session.agent.prompt("again").expect("the second prompt");
+        assert_eq!(session.turn_end().0, StopReason::EndTurn);
+        session.finish();
+    }
+}
+
+fn a_turn_without_a_cost_repeats_the_last_one() {
+    let mut session = Session::hand_made(vec![
+        user(PROMPT),
+        init("2.1.337"),
+        result(json!({"subtype": "success", "total_cost_usd": 0.25})),
+        user("two"),
+        result(json!({"subtype": "success"})),
+        user("three"),
+        result(json!({"subtype": "error_during_execution", "total_cost_usd": 0.75})),
+        user("four"),
+        result(json!({"subtype": "success"})),
+    ]);
+    let amount = |session: &Session| session.turn_end().1.cost.map(|cost| cost.amount);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    assert_eq!(amount(&session), Some(0.25));
+    session.agent.prompt("two").expect("the prompt");
+    assert_eq!(amount(&session), Some(0.25));
+    session.agent.prompt("three").expect("the prompt");
+    session.failure();
+    session.agent.prompt("four").expect("the prompt");
+    assert_eq!(amount(&session), Some(0.75));
+    session.finish();
+}
+
+fn a_result_with_no_turn_open_is_skipped() {
+    let mut session = Session::hand_made(session_of(vec![
+        result(json!({"subtype": "success"})),
+        result(json!({"subtype": "success"})),
+        result(json!({"subtype": "error_during_execution"})),
+        text_delta("after"),
+    ]));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.turn_end();
+    let after = session.next();
+    assert!(matches!(after, AgentEvent::Update(_)), "{after:?}");
+    session.finish();
+}
+
+fn a_prompt_during_a_turn_is_refused() {
+    let mut session = Session::hand_made(session_of(vec![text_delta("working")]));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    let first = session.next();
+    assert!(matches!(first, AgentEvent::Update(_)), "{first:?}");
+    let error = session.agent.prompt("more").expect_err("a turn is open");
+    assert!(matches!(error, AgentError::TurnInProgress), "{error}");
+    // Closing during a turn is no error, and the fake saw no second prompt.
+    session.finish();
+}
+
+fn a_claude_that_dies_mid_turn_is_an_error_with_its_status() {
+    let mut session = Session::hand_made(session_of(vec![
+        text_delta("working"),
+        json!({"dir": "out", "exit": 3}),
+    ]));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    let AgentError::Ended(end) = session.failure() else {
+        panic!("the error of an ended process");
+    };
+    assert_eq!(
+        end.status.and_then(|status| status.code()),
+        Some(3),
+        "{end}"
+    );
+    let (events, last) = session.rest();
+    assert!(events.is_empty(), "{events:?}");
+    assert_eq!(last, end);
+}
+
+fn can_use_tool(id: &str, tool_use: &str, name: &str, input: Value) -> Value {
+    out(
+        json!({"type": "control_request", "request_id": id, "request": {
+            "subtype": "can_use_tool", "tool_name": name, "tool_use_id": tool_use, "input": input
+        }}),
+    )
+}
+
+fn bash_asks(id: &str, command: &str) -> Value {
+    can_use_tool(id, id, "Bash", json!({"command": command}))
+}
+
+fn answer(id: &str, response: Value) -> Value {
+    json!({"dir": "in", "line": {"type": "control_response", "response": {
+        "subtype": "success", "request_id": id, "response": response
+    }}})
+}
+
+fn allowed(id: &str, command: &str) -> Value {
+    answer(
+        id,
+        json!({"behavior": "allow", "updatedInput": {"command": command}}),
+    )
+}
+
+fn denied(id: &str) -> Value {
+    answer(id, json!({"behavior": "deny", "message": "any"}))
+}
+
+fn interrupted(id: &str) -> Value {
+    answer(
+        id,
+        json!({"behavior": "deny", "message": "any", "interrupt": true}),
+    )
+}
+
+fn interrupt() -> Value {
+    json!({"dir": "in", "line": {
+        "type": "control_request", "request_id": "script", "request": {"subtype": "interrupt"}
+    }})
+}
+
+fn withdrawal(id: &str) -> Value {
+    out(json!({"type": "control_cancel_request", "request_id": id}))
+}
+
+fn success() -> Value {
+    result(json!({"subtype": "success"}))
+}
+
+/// The one `can_use_tool` line of a recording.
+fn recorded_request(name: &str) -> Value {
+    records(&recording(name))
+        .into_iter()
+        .map(|record| record["line"].clone())
+        .find(|line| line["request"]["subtype"] == "can_use_tool")
+        .expect("a permission request")
+}
+
+/// Replays a recording that asks one permission; the fake checks the answer.
+fn recorded_permission(name: &str) {
+    let script = recording(name);
+    let recorded = recorded_request(name);
+    let mut session = Session::replay_with(&script, policy_of(name));
+    session
+        .agent
+        .prompt(&recorded_prompt(&script))
+        .expect("the prompt");
+    let request = session.permission();
+    assert_eq!(&*request.session_id.0, SESSION);
+    assert_eq!(
+        Some(&*request.tool_call.tool_call_id.0),
+        recorded["request"]["tool_use_id"].as_str()
+    );
+    assert_eq!(
+        request.tool_call.fields.raw_input.as_ref(),
+        Some(&recorded["request"]["input"])
+    );
+    let kinds: Vec<_> = request.options.iter().map(|option| option.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            PermissionOptionKind::AllowOnce,
+            PermissionOptionKind::RejectOnce
+        ]
+    );
+    assert_eq!(session.turn_end().0, StopReason::EndTurn);
+    session.finish();
+}
+
+fn a_recorded_permission_allowed_answers_with_the_input() {
+    recorded_permission("edit_allowed");
+    recorded_permission("bash");
+}
+
+fn a_recorded_permission_rejected_is_denied() {
+    recorded_permission("write_denied");
+}
+
+fn a_permission_for_a_todo_write_describes_its_call() {
+    let input = json!({"todos": [{"content": "one", "status": "pending"}]});
+    let script = session_of(vec![
+        tool_use("t1", "TodoWrite", input.clone()),
+        can_use_tool("r1", "t1", "TodoWrite", input.clone()),
+        answer("r1", json!({"behavior": "allow", "updatedInput": input})),
+        success(),
+    ]);
+    let mut session = Session::hand_made_with(script, allow());
+    session.agent.prompt(PROMPT).expect("the prompt");
+    let call = session.permission().tool_call;
+    assert_eq!(&*call.tool_call_id.0, "t1");
+    assert_eq!(call.fields.title.as_deref(), Some("TodoWrite"));
+    assert_eq!(call.fields.kind, Some(ToolKind::Other));
+    assert_eq!(call.fields.raw_input, Some(input));
+    session.turn_end();
+    session.finish();
+}
+
+fn answered_with(policy: Arc<dyn PermissionPolicy>, expected: Value) {
+    let script = session_of(vec![bash_asks("r1", "ls"), expected, success()]);
+    Session::hand_made_with(script, policy).turn(PROMPT);
+}
+
+fn an_option_that_was_not_offered_denies() {
+    for option in ["allow_always", "ALLOW", ""] {
+        let policy = move |_: &RequestPermissionRequest, reply: PermissionReply| {
+            reply.select(option);
+        };
+        answered_with(Arc::new(policy), denied("r1"));
+    }
+}
+
+fn a_policy_that_answers_cancelled_interrupts() {
+    let policy = |_: &RequestPermissionRequest, reply: PermissionReply| {
+        reply.cancel();
+    };
+    answered_with(Arc::new(policy), interrupted("r1"));
+}
+
+/// A request the policy must not see: it is denied, and no event tells of it.
+fn denied_unasked(mut script: Vec<Value>) {
+    script.push(denied("r1"));
+    script.push(text_delta("on"));
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    assert_eq!(session.chunk(), "on");
+    session.finish();
+    assert!(replies.try_recv().is_err(), "the policy was asked");
+}
+
+fn a_request_that_is_incomplete_is_denied_without_asking() {
+    for missing in ["tool_name", "tool_use_id", "input"] {
+        let mut request = bash_asks("r1", "ls");
+        request["line"]["request"]
+            .as_object_mut()
+            .expect("an object")
+            .remove(missing);
+        denied_unasked(session_of(vec![request]));
+    }
+}
+
+fn a_permission_before_init_is_denied_without_asking() {
+    denied_unasked(vec![user(PROMPT), bash_asks("r1", "ls")]);
+}
+
+fn a_request_without_an_id_ends_the_session() {
+    let mut request = bash_asks("r1", "ls");
+    request["line"]
+        .as_object_mut()
+        .expect("an object")
+        .remove("request_id");
+    let (events, error) = Session::hand_made(session_of(vec![request])).refused();
+    assert!(events.is_empty(), "{events:?}");
+    assert!(error.contains("line 2 "), "{error}");
+    assert!(error.contains("no `request_id`"), "{error}");
+}
+
+fn each_waiting_request_gets_its_own_answer() {
+    let script = session_of(vec![
+        bash_asks("r1", "one"),
+        bash_asks("r2", "two"),
+        allowed("r2", "two"),
+        denied("r1"),
+        success(),
+    ]);
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    let first = replies.recv_timeout(WAIT).expect("the first");
+    let second = replies.recv_timeout(WAIT).expect("the second");
+    assert!(second.select("allow"));
+    assert!(first.select("reject"));
+    session.permission();
+    session.permission();
+    session.turn_end();
+    session.finish();
+}
+
+fn a_repeated_request_id_leaves_only_the_new_request() {
+    let script = session_of(vec![
+        bash_asks("r1", "one"),
+        bash_asks("r1", "two"),
+        text_delta("both"),
+        allowed("r1", "two"),
+        success(),
+    ]);
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    session.permission();
+    assert_eq!(session.chunk(), "both");
+    let first = replies.recv_timeout(WAIT).expect("the first");
+    let second = replies.recv_timeout(WAIT).expect("the second");
+    assert!(!first.select("allow"), "replaced");
+    assert!(second.select("allow"));
+    session.turn_end();
+    session.finish();
+}
+
+fn a_request_withdrawn_before_the_answer_is_never_answered() {
+    let script = session_of(vec![
+        bash_asks("r1", "ls"),
+        withdrawal("unknown"),
+        withdrawal("r1"),
+        text_delta("on"),
+    ]);
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    // The withdrawal was read while the policy had not answered.
+    assert_eq!(session.chunk(), "on");
+    let reply = replies.recv_timeout(WAIT).expect("the reply");
+    assert!(!reply.select("allow"), "withdrawn");
+    // The fake fails on any line it does not expect.
+    session.finish();
+}
+
+fn a_withdrawal_after_the_answer_changes_nothing() {
+    let script = session_of(vec![
+        bash_asks("r1", "ls"),
+        allowed("r1", "ls"),
+        withdrawal("r1"),
+        success(),
+    ]);
+    Session::hand_made_with(script, allow()).turn(PROMPT);
+}
+
+fn closing_while_a_permission_waits_never_answers_it() {
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(session_of(vec![bash_asks("r1", "ls")]), policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    let reply = replies.recv_timeout(WAIT).expect("the reply");
+    session.finish();
+    assert!(!reply.select("allow"), "the session is gone");
+}
+
+fn dying_while_a_permission_waits_releases_it() {
+    let script = session_of(vec![
+        bash_asks("r1", "ls"),
+        json!({"dir": "out", "exit": 3}),
+    ]);
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    let error = session.failure();
+    assert!(
+        matches!(&error, AgentError::Ended(end) if end.status.and_then(|s| s.code()) == Some(3)),
+        "{error}"
+    );
+    session.rest();
+    let reply = replies.recv_timeout(WAIT).expect("the reply");
+    assert!(!reply.select("allow"), "released");
+}
+
+fn a_recorded_interrupt_cancels_the_turn() {
+    let script = recording("interrupt");
+    let mut session = Session::replay(&script);
+    session
+        .agent
+        .prompt(&recorded_prompt(&script))
+        .expect("the prompt");
+    // The recording interrupts after the second delta.
+    session.chunk();
+    session.chunk();
+    session.agent.cancel().expect("cancelled");
+    let (stop_reason, spend) = session.turn_end();
+    assert_eq!(stop_reason, StopReason::Cancelled);
+    assert_eq!(spend.cost.map(|cost| cost.amount), Some(0.000_710_05));
+    session.finish();
+}
+
+fn a_recorded_interrupted_result_without_a_cancel_is_an_error() {
+    let mut script = records(&recording("interrupt"));
+    script.retain(|record| {
+        let kind = &record["line"]["type"];
+        kind != "control_request" && kind != "control_response"
+    });
+    let prompt = recorded_prompt(&recording("interrupt"));
+    let mut session = Session::hand_made(script);
+    session.agent.prompt(&prompt).expect("the prompt");
+    let error = session.failure().to_string();
+    assert!(error.contains("error_during_execution"), "{error}");
+    assert!(error.contains("[ede_diagnostic]"), "{error}");
+    session.finish();
+}
+
+fn cancelling_answers_every_permission_cancelled() {
+    let script = vec![
+        user(PROMPT),
+        init("2.1.337"),
+        bash_asks("r1", "one"),
+        bash_asks("r2", "two"),
+        interrupt(),
+        interrupted("r1"),
+        interrupted("r2"),
+        // A request still on its way when the turn was cancelled.
+        bash_asks("r3", "three"),
+        interrupted("r3"),
+        out(json!({"type": "control_response", "response": {
+            "subtype": "success", "request_id": "script"
+        }})),
+        result(json!({"subtype": "error_during_execution", "is_error": true})),
+        // The next turn asks the policy again, and its failure is no cancel.
+        user("again"),
+        bash_asks("r4", "four"),
+        allowed("r4", "four"),
+        result(json!({"subtype": "error_during_execution", "errors": ["broke"]})),
+    ];
+    let (policy, replies) = keeping();
+    let mut session = Session::hand_made_with(script, policy);
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.permission();
+    session.permission();
+    let first = replies.recv_timeout(WAIT).expect("the first");
+    let second = replies.recv_timeout(WAIT).expect("the second");
+    session.agent.cancel().expect("cancelled");
+    assert!(!first.select("allow"), "cancelled");
+    assert!(!second.select("allow"), "cancelled");
+    session.permission();
+    assert_eq!(session.turn_end().0, StopReason::Cancelled);
+    assert!(replies.try_recv().is_err(), "asked after the cancel");
+    session.agent.prompt("again").expect("the prompt");
+    session.permission();
+    let fourth = replies.recv_timeout(WAIT).expect("the fourth");
+    assert!(fourth.select("allow"));
+    let error = session.failure().to_string();
+    assert!(error.contains("broke"), "{error}");
+    session.finish();
+}
+
+fn cancelling_with_no_turn_open_sends_nothing() {
+    let mut session = Session::hand_made(session_of(vec![success()]));
+    session.agent.cancel().expect("nothing to cancel");
+    session.agent.prompt(PROMPT).expect("the prompt");
+    session.turn_end();
+    session.agent.cancel().expect("nothing to cancel");
+    session.finish();
+    let error = session.agent.cancel().expect_err("no process");
+    assert!(matches!(error, AgentError::Ended(_)), "{error}");
 }
 
 fn nothing_can_be_asked_before_the_session_starts() {

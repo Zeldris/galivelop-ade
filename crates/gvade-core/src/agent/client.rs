@@ -134,11 +134,12 @@ impl Agent for AcpAgent {
             }
         }
         // The notification goes first, so the agent knows why its requests come back cancelled.
-        let sent = session.connection.peer().notify(
-            AGENT_METHOD_NAMES.session_cancel,
-            &CancelNotification::new(session.id.clone()),
-        );
-        session.desk.cancel_turn();
+        let sent = session.desk.cancel_turn_after(|| {
+            session.connection.peer().notify(
+                AGENT_METHOD_NAMES.session_cancel,
+                &CancelNotification::new(session.id.clone()),
+            )
+        });
         Ok(sent?)
     }
 

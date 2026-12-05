@@ -10,14 +10,21 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
 
-use super::acp::SessionId;
-use super::permission::PermissionPolicy;
+use super::acp::{self, SessionId};
+use super::permission::{PermissionDesk, PermissionPolicy};
 use super::process::{ChildProcess, LineHandler, ProcessEnd, ProcessInput};
-use super::{Agent, AgentError, AgentEvent, check_session_folder};
+use super::{Agent, AgentError, AgentEvent, Spend, check_session_folder};
+
+/// Who answers when `claude` asks to use a tool.
+mod permissions;
+
+/// How a turn ends.
+mod turn;
 
 /// What `claude`'s lines become in ACP.
 mod updates;
 
+use permissions::Permissions;
 use updates::Mapper;
 
 /// The oldest `claude` the adapter accepts: the one its recordings come from (2.1.337, 2026-12-05).
@@ -44,6 +51,9 @@ pub struct ClaudeAgent {
 struct Session {
     process: ChildProcess,
     shared: Arc<Shared>,
+    desk: PermissionDesk,
+    /// How many interrupts have been sent, to name each.
+    interrupts: u64,
 }
 
 impl ClaudeAgent {
@@ -79,7 +89,7 @@ impl Default for ClaudeAgent {
 
 /// What to run for `claude`. Windows only finds `.exe` programs by a bare name, and `claude` may be installed there
 /// as a `.cmd` shim.
-fn program_in_path() -> PathBuf {
+pub fn program_in_path() -> PathBuf {
     let found = cfg!(windows)
         .then(|| env::var_os("PATH"))
         .flatten()
@@ -102,8 +112,7 @@ impl Agent for ClaudeAgent {
     fn start_session(
         &mut self,
         cwd: &Path,
-        // Permissions are not served yet.
-        _policy: Arc<dyn PermissionPolicy>,
+        policy: Arc<dyn PermissionPolicy>,
     ) -> Result<Receiver<AgentEvent>, AgentError> {
         if self.session.is_some() {
             return Err(AgentError::AlreadyStarted);
@@ -116,16 +125,28 @@ impl Agent for ClaudeAgent {
         let shared = Arc::new(Shared(Mutex::new(State {
             events: Some(events),
             session_id: None,
+            in_turn: false,
+            cancelled: false,
+            cost: None,
+            closing: false,
             refused: None,
             ended: None,
         })));
+        let desk = PermissionDesk::new(policy);
         let handler = Handler {
             shared: shared.clone(),
             mapper: Mapper::new(cwd.to_owned()),
+            desk: desk.clone(),
+            permissions: Permissions::new(desk.clone()),
         };
         let process = ChildProcess::spawn(command, handler)
             .map_err(|source| AgentError::launch(program, source))?;
-        self.session = Some(Session { process, shared });
+        self.session = Some(Session {
+            process,
+            shared,
+            desk,
+            interrupts: 0,
+        });
         Ok(receiver)
     }
 
@@ -138,14 +159,15 @@ impl Agent for ClaudeAgent {
     fn prompt(&mut self, text: &str) -> Result<(), AgentError> {
         let session = self.session()?;
         {
-            let state = session.shared.lock();
-            if let Some(reason) = &state.refused {
-                return Err(AgentError::Protocol(reason.clone()));
+            let mut state = session.shared.lock();
+            state.usable()?;
+            if state.in_turn {
+                return Err(AgentError::TurnInProgress);
             }
-            if let Some(end) = &state.ended {
-                return Err(AgentError::Ended(end.clone()));
-            }
+            state.in_turn = true;
+            state.cancelled = false;
         }
+        session.desk.begin_turn();
         let line = json!({
             "type": "user",
             "message": {"role": "user", "content": text},
@@ -157,21 +179,41 @@ impl Agent for ClaudeAgent {
             .input()
             .write_line(&line.to_string())
             .map_err(|error| {
+                session.shared.lock().in_turn = false;
                 AgentError::Protocol(format!("could not send the prompt to `claude`: {error}"))
             })
     }
 
-    /// Not supported yet.
+    /// Sends the interrupt and answers every pending permission `cancelled`. Does nothing when no turn is in
+    /// progress.
     fn cancel(&mut self) -> Result<(), AgentError> {
-        self.session()?;
-        Err(AgentError::Protocol(
-            "cancelling a turn of `claude` is not supported yet".to_owned(),
-        ))
+        let session = self.session.as_mut().ok_or(AgentError::NotStarted)?;
+        {
+            let mut state = session.shared.lock();
+            state.usable()?;
+            if !state.in_turn {
+                return Ok(());
+            }
+            state.cancelled = true;
+        }
+        session.interrupts += 1;
+        let line = json!({
+            "type": "control_request",
+            "request_id": format!("req_{}_interrupt", session.interrupts),
+            "request": {"subtype": "interrupt"}
+        });
+        // The interrupt goes first, so `claude` knows why its requests come back denied.
+        let input = session.process.input();
+        session
+            .desk
+            .cancel_turn_after(|| input.write_line(&line.to_string()))
+            .map_err(|error| AgentError::Protocol(format!("could not interrupt `claude`: {error}")))
     }
 
     /// Does nothing without a session, or when its process has ended already.
     fn close(&mut self) -> Result<(), AgentError> {
         if let Some(session) = &self.session {
+            session.shared.lock().closing = true;
             session.process.close();
         }
         Ok(())
@@ -185,12 +227,30 @@ struct State {
     /// `None` once the end of the process has been sent.
     events: Option<Sender<AgentEvent>>,
     session_id: Option<SessionId>,
+    in_turn: bool,
+    /// The turn in progress was cancelled.
+    cancelled: bool,
+    /// The session's running cost, as `claude` last reported it.
+    cost: Option<acp::Cost>,
+    /// The session is being closed by us.
+    closing: bool,
     /// Why the adapter ended the session.
     refused: Option<String>,
     ended: Option<ProcessEnd>,
 }
 
 impl State {
+    /// Why nothing more can be asked of this session, if so.
+    fn usable(&self) -> Result<(), AgentError> {
+        if let Some(reason) = &self.refused {
+            return Err(AgentError::Protocol(reason.clone()));
+        }
+        match &self.ended {
+            Some(end) => Err(AgentError::Ended(end.clone())),
+            None => Ok(()),
+        }
+    }
+
     fn send(&self, event: AgentEvent) {
         if let Some(events) = &self.events {
             // A caller that dropped the receiver wants no more events.
@@ -209,11 +269,13 @@ impl Shared {
 struct Handler {
     shared: Arc<Shared>,
     mapper: Mapper,
+    desk: PermissionDesk,
+    permissions: Permissions,
 }
 
 impl Handler {
     /// Reads one line; the error is why the session cannot go on.
-    fn read(&mut self, number: usize, line: &[u8]) -> Result<(), String> {
+    fn read(&mut self, number: usize, line: &[u8], input: &ProcessInput) -> Result<(), String> {
         let malformed = |reason: &str| {
             format!("line {number} from `claude` is not a stream-json message: {reason}")
         };
@@ -233,10 +295,46 @@ impl Handler {
                     state.send(AgentEvent::Update(Box::new(update)));
                 }
             }
-            // `result` and the `control_*` lines are not acted on yet; other types are skipped.
+            "result" => self.result(&message),
+            "control_request" if message["request"]["subtype"] == "can_use_tool" => self
+                .permissions
+                .ask(&message, &self.shared, input)
+                .map_err(|reason| format!("line {number} from `claude`: {reason}"))?,
+            "control_cancel_request" => {
+                if let Some(id) = message["request_id"].as_str() {
+                    self.permissions.withdraw(id);
+                }
+            }
+            // Other types and subtypes are skipped, and so is the answer to an interrupt: the `result` tells.
             _ => {}
         }
         Ok(())
+    }
+
+    /// Ends the turn in progress; a `result` with none open only tells the cost.
+    fn result(&self, message: &Value) {
+        let mut state = self.shared.lock();
+        if let Some(cost) = turn::cost(message) {
+            state.cost = Some(cost);
+        }
+        if !state.in_turn {
+            return;
+        }
+        let Some(outcome) = turn::outcome(message, state.cancelled) else {
+            return;
+        };
+        state.in_turn = false;
+        let event = match outcome {
+            Ok(stop_reason) => AgentEvent::TurnEnded {
+                stop_reason,
+                spend: Spend {
+                    cost: state.cost.clone(),
+                    usage: turn::usage(message),
+                },
+            },
+            Err(error) => AgentEvent::Error(AgentError::Rejected(error)),
+        };
+        state.send(event);
     }
 
     fn init(&self, message: &Value) -> Result<(), String> {
@@ -253,7 +351,7 @@ impl LineHandler for Handler {
         if self.shared.lock().refused.is_some() {
             return;
         }
-        if let Err(reason) = self.read(number, line) {
+        if let Err(reason) = self.read(number, line, input) {
             let mut state = self.shared.lock();
             state.refused = Some(reason.clone());
             state.send(AgentEvent::Error(AgentError::Protocol(reason)));
@@ -262,8 +360,15 @@ impl LineHandler for Handler {
     }
 
     fn ended(self: Box<Self>, end: ProcessEnd) {
+        // Nothing can be written any more: this only releases the requests still waiting.
+        self.desk.cancel_turn();
         let mut state = self.shared.lock();
         state.ended = Some(end.clone());
+        // A refusal has said why already.
+        if state.in_turn && !state.closing && state.refused.is_none() {
+            state.send(AgentEvent::Error(AgentError::Ended(end.clone())));
+        }
+        state.in_turn = false;
         state.send(AgentEvent::Ended(end));
         state.events = None;
     }
