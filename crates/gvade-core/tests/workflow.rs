@@ -594,3 +594,34 @@ fn the_card_can_cross_threads() {
     fn send<T: Send + 'static>() {}
     send::<WorkflowCard>();
 }
+
+#[test]
+fn a_state_table_with_only_a_header_gives_the_no_table_notice() {
+    let text = "# Log\n\n## Current state\n\n| Field | Value |\n|---|---|\n\n## Next\n";
+    let card = card(&[("docs/handoff.md", text)]);
+    assert_eq!(problems(&card, Source::Log), vec![&Problem::NoStateTable]);
+    assert!(card.task.is_none() && card.other_rows.is_empty());
+}
+
+#[test]
+fn the_archived_summary_line_is_not_a_pending_item() {
+    let english = "# Pending\n\n- one\n- **Archived (2026-12-01):** 3 item(s) of versions already published (≤ 0.1.0) in [archive.md](archive.md)\n- two\n";
+    let spanish = "- **Archivado (2026-12-01):** 3 elemento(s) de versiones ya publicadas (≤ 0.1.0) en [a.md](a.md)\n- one\n- two\n- three\n- four\n-not an item\n- **Archived** (bold, not the summary)\n";
+    let count = |text: &str| card(&[("docs/records/pending.md", text)]).pending;
+    assert_eq!(count(english), Some(2));
+    assert_eq!(count(spanish), Some(5));
+}
+
+#[test]
+fn a_cell_of_unclosed_brackets_is_read_in_linear_time() {
+    // A bound on the work, not a race: a quadratic scan over half a MiB of `[` takes minutes, the linear pass
+    // milliseconds even in a debug build. The generous cap keeps a slow CI machine from failing it.
+    for cell in ["[".repeat(1 << 19), "[a](".repeat(1 << 17)] {
+        let row = format!("| **Check** | {cell} |");
+        let started = std::time::Instant::now();
+        let card = card_of_log(&[&row]);
+        let spent = started.elapsed();
+        assert_eq!(card.check.as_deref(), Some(cell.as_str()));
+        assert!(spent.as_secs() < 10, "reading the card took {spent:?}");
+    }
+}

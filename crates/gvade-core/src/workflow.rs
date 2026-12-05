@@ -178,10 +178,40 @@ pub fn read_card(root: &Path, branch: Option<&str>) -> WorkflowCard {
         Err(found) => card.notices.push(found),
     }
     match read_source(root, &paths.pending, Source::Pending) {
-        Ok(text) => card.pending = Some(text.lines().filter(|line| line.starts_with("- ")).count()),
+        Ok(text) => card.pending = Some(pending_count(&text)),
         Err(found) => card.notices.push(found),
     }
     card
+}
+
+/// Top-level `- ` items of the pending file, without the `- **Archived (date):** N …` summary line that `handoff.py archive` leaves.
+fn pending_count(text: &str) -> usize {
+    text.lines()
+        .filter(|line| line.starts_with("- ") && !is_archived_line(line))
+        .count()
+}
+
+/// `- **Archivado (YYYY-MM-DD):** N …` or `- **Archived (YYYY-MM-DD):** N …`.
+fn is_archived_line(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("- **") else {
+        return false;
+    };
+    let Some(rest) = rest
+        .strip_prefix("Archivado (")
+        .or_else(|| rest.strip_prefix("Archived ("))
+    else {
+        return false;
+    };
+    let Some((date, rest)) = rest.split_once("):** ") else {
+        return false;
+    };
+    let shape = date.len() == 10
+        && date.bytes().enumerate().all(|(at, byte)| match at {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        });
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    shape && digits > 0 && rest[digits..].starts_with(' ')
 }
 
 /// The configured paths of the three sources, relative to the workspace root.
@@ -344,11 +374,16 @@ fn parse_state(text: &str) -> Result<Vec<StateRow>, Problem> {
         return Err(Problem::NoStateTable);
     }
     // The first row is the header (`| Field | Value |`).
-    Ok(table
+    let rows: Vec<StateRow> = table
         .skip(1)
         .filter(|line| !is_separator(line))
         .filter_map(parse_row)
-        .collect())
+        .collect();
+    // A table with a header and no data row is as good as none.
+    if rows.is_empty() {
+        return Err(Problem::NoStateTable);
+    }
+    Ok(rows)
 }
 
 /// `## Estado actual`, `## Current state` or `## Status`, as `handoff.py` matches them.
@@ -429,21 +464,28 @@ fn plain(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut index = 0;
+    // Once a scan for `)` reaches the end, no later `)` exists: later links skip that scan.
+    let mut no_paren_left = false;
     while index < chars.len() {
-        if chars[index] == '['
-            && let Some(close) = chars[index..]
+        if chars[index] == '[' {
+            // The text closes at the next `]` unless another `[` comes first, so each `[` scans up to the next
+            // one and the scans never overlap.
+            let close = chars[index + 1..]
                 .iter()
-                .position(|&c| c == ']')
-                .map(|at| at + index)
-            && chars.get(close + 1) == Some(&'(')
-            && let Some(end) = chars[close..]
-                .iter()
-                .position(|&c| c == ')')
-                .map(|at| at + close)
-        {
-            out.extend(&chars[index + 1..close]);
-            index = end + 1;
-            continue;
+                .position(|&c| c == '[' || c == ']')
+                .map(|at| at + index + 1)
+                .filter(|&at| chars[at] == ']');
+            if let Some(close) = close
+                && chars.get(close + 1) == Some(&'(')
+                && !no_paren_left
+            {
+                if let Some(at) = chars[close + 2..].iter().position(|&c| c == ')') {
+                    out.extend(&chars[index + 1..close]);
+                    index = close + 2 + at + 1;
+                    continue;
+                }
+                no_paren_left = true;
+            }
         }
         out.push(chars[index]);
         index += 1;
