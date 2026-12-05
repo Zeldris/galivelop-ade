@@ -42,3 +42,6 @@ the workflow once; from then on it belongs to the project.
   one compaction; subagents 98 calls, 4.28M input. Retro `docs/records/retro-2026-12-05-t5.md` (Q-125 to Q-130).
 - 2026-12-05, T37 session (whole): main 96 calls, 7.45M input, average context 77.6k, ceiling 116k, one compaction;
   subagents 136 calls, 7.74M input. Retro `docs/records/retro-2026-12-05-t37.md` (Q-136 to Q-139).
+- 2026-12-05, T6 (5 sessions, design to close): main 353 calls, ~28.9M input, average context ~82k, ceilings ~116k,
+  6 compactions (budget 2); subagents ~23.6M input. Retro `docs/records/retro-2026-12-05-t6.md` (Q-158 to Q-163):
+  `/clear` after a chunk past 80k, records read by section, one done-when group per chunk.

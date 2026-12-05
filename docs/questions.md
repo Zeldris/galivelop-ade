@@ -1417,49 +1417,63 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-158
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P1: T6 used 6 compactions (budget 2) and its main session averaged 82k per call. a: project note in .claude/gw/gw-orchestrate-dealer.md: ask for a /clear after each merged and pushed chunk once the context passes 80k (about 6M saved per task; you type /clear more often); b: leave it to the automatic compaction
 - Recommendation: a: add the note
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-159
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P2: the main session read T6.md 46 times and the log 37 times. a: extend the 'Long docs' line of AGENTS.md to task records, the log and the pending file (read by section, not again until they change); b: leave it
 - Recommendation: a: extend the rule
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-160
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P3: three T6 chunks ran to 33-43 calls (about 2.5-3M each), over the ~30 cap. a: project note: plan chunks of one done-when group each (one more start and review per extra chunk); b: leave it
 - Recommendation: a: add the note
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-161
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P4: a T6 replay test passes only because /work/repo/new.txt does not exist on the host. a: add to REVIEW.md 'Project rules': a test reads only what it creates, and a path in a recording is moved into the test's folder; b: leave it
 - Recommendation: a: add the rule
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-162
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P5: a: point the T7 and T8 roadmap rows at the T6 pending observations they must settle (the two adapters differ behind Agent; a TodoWrite asks permission for a call never announced); b: leave the rows
 - Recommendation: a: add the pointers
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-163
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: Retro P6 (sweep): the Claude adapter has the most open T6 minors. a: add T39 to 0.2 with its three minors (write-denied replay reads a real host path; symlink guard of text_before untested; Q-154 unknown control_request unanswered) and the observed behaviour (new result subtype leaves the turn open; close loses the error of a claude dying then; requests stay pending after a policy cancel; blank line ends the session; assistant text without deltas lost); b: T39 with the three minors only; c: no sweep
 - Recommendation: a: T39 with the minors and the behaviour observations
+- Answer: a
+- Answered: 2026-12-05
 
 ## Q-164
 - Refs: T6
-- Status: open
+- Status: answered
 - Asked: 2026-12-05
 - Question: The agent branch origin/agent/T6-policy-recording is still on the remote; its commit cb32857 is contained in t6-acp-core. a: delete the remote branch; b: keep it
 - Recommendation: a: delete it
+- Answer: a
+- Answered: 2026-12-05

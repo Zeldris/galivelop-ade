@@ -39,8 +39,8 @@ the basics of GitHub.
 | T5 | Workflow card: branch, task, next step, check, open questions and the number of pending items, read from the workflow's files ([record](tasks/T5.md)) | done (2026-12-05) |
 | T37 | Answering a workflow question from the ADE: the open questions of the card answered by number, written to the questions file as `questions.py answer` does (left out of T5, Q-117) ([record](tasks/T37.md)) | done (2026-12-05) |
 | T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md), [record](tasks/T6.md)) | done (2026-12-05) |
-| T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)) | pending |
-| T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)); the trust gate for repos, since headless agents load a repo's hooks, MCP servers and instructions without asking (Q-146) | pending |
+| T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)). Settles the T6 wave-close observation in `docs/records/pending.md`: the two adapters behave differently behind `Agent` (Q-162) | pending |
+| T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)); the trust gate for repos, since headless agents load a repo's hooks, MCP servers and instructions without asking (Q-146). Settles the T6 wave-close note in `docs/records/pending.md`: a `TodoWrite` asks permission for a tool call never announced (Q-162) | pending |
 | T9 | Diff view of a session's changes, with accept, reject and commit | pending |
 | T10 | Terminal pane with the GVTerm palette | pending |
 | T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts | pending |
@@ -66,6 +66,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 | T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
 | T36 | State persistence sweep: the six open T4 minors of `crates/gvade-core/src/state.rs` and its failure tests in `docs/records/pending.md` | pending |
 | T38 | Workflow card sweep: the six open T5 minors of `crates/gvade-core/src/workflow.rs`, its tests and `crates/gvade/src/views/workflow_band.rs` in `docs/records/pending.md`, and the three T37 minors listed there under T38 (Q-139) | pending |
+| T39 | Claude adapter sweep: the three T6 minors of `crates/gvade-core/src/agent/claude*` and `tests/agent_claude.rs` (the write-denied replay reads a real host path, the symlink guard of `text_before` has no test, an unknown `control_request` gets no answer, Q-154) and the observed behaviour listed under T39 in `docs/records/pending.md` (Q-163) | pending |
 
 ## `0.3` — GitHub
 
