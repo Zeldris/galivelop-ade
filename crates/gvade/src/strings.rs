@@ -469,6 +469,7 @@ pub fn session_cost(cost: Option<(f64, &str)>) -> String {
     }
 }
 
+pub const SESSION_NOT_RUNNING: &str = "Not running; the transcript is not kept";
 pub const COST_UNKNOWN: &str = "unknown";
 pub const SESSION_PANE: &str = "Session";
 pub const THOUGHT: &str = "thinking";
@@ -517,5 +518,10 @@ pub const fn plan_box(status: &gvade_core::agent::acp::PlanEntryStatus) -> &'sta
 
 /// The header line of a session: agent, branch, base and running cost.
 pub fn session_facts(agent: &str, branch: &str, base: &str, cost: &str) -> String {
-    format!("{agent} \u{b7} {branch} \u{b7} base {base} \u{b7} cost {cost}")
+    let facts = format!("{agent} \u{b7} {branch} \u{b7} base {base}");
+    if cost.is_empty() {
+        facts
+    } else {
+        format!("{facts} \u{b7} cost {cost}")
+    }
 }

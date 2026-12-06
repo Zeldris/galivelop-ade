@@ -17,6 +17,7 @@ use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
 use gvade_core::git::GitCli;
 use gvade_core::session::transcript::Entry;
 use gvade_core::session::{LiveSession, SessionRecord, create_session};
+use gvade_core::state::StateFile;
 use gvade_core::workspace::Workspace;
 
 struct Fake;
@@ -54,12 +55,18 @@ fn settle(model: &mut Model) {
 
 /// A model with a workspace open and one live session in it, and the sender of that session's events.
 fn with_session() -> (Model, Sender<AgentEvent>, tempfile::TempDir) {
+    with_session_saved(None)
+}
+
+fn with_session_saved(
+    state_file: Option<StateFile>,
+) -> (Model, Sender<AgentEvent>, tempfile::TempDir) {
     let dir = scratch();
     let root = repo(dir.path(), "project");
     let root = Workspace::open(&GitCli::default(), &root)
         .expect("opens")
         .root;
-    let mut model = Model::load(Arc::new(GitCli::default()), None);
+    let mut model = Model::load(Arc::new(GitCli::default()), state_file);
     model.open(&root).expect("opens");
     settle(&mut model);
     let created = create_session(&GitCli::default(), &root, "work").expect("created");
@@ -163,4 +170,46 @@ fn escape_is_the_shortcut_that_closes_the_pane() {
         shortcut(&Key::Named(NamedKey::Escape), Modifiers::empty()),
         Some(Shortcut::CloseSessionPane)
     );
+}
+
+#[test]
+fn the_pane_does_not_outlive_its_workspace() {
+    let (mut model, _events, dir) = with_session();
+    let first = model.state().active_workspace().expect("active").to_owned();
+    model.open_session("one");
+    assert!(model.opened_session().is_some());
+    let other = Workspace::open(&GitCli::default(), &repo(dir.path(), "other"))
+        .expect("opens")
+        .root;
+    model.open(&other).expect("opens");
+    settle(&mut model);
+    assert!(model.opened_session().is_none(), "the new workspace");
+    model.switch(&first);
+    assert!(model.opened_session().is_none(), "back again");
+    model.open_session("one");
+    model.activate_next();
+    assert!(model.opened_session().is_none(), "next");
+    model.switch(&first);
+    model.open_session("one");
+    model.close(&first);
+    assert!(model.opened_session().is_none(), "closed");
+}
+
+#[test]
+fn a_session_of_an_earlier_run_says_it_is_not_running_and_has_no_cost() {
+    let dir = scratch();
+    let file = StateFile::at(dir.path().join("config").join("recent.json"));
+    let (mut model, _events, _own) = with_session_saved(Some(file));
+    model.pump_sessions();
+    let reloaded = Model::load(
+        Arc::new(GitCli::default()),
+        Some(StateFile::at(dir.path().join("config").join("recent.json"))),
+    );
+    let view = reloaded.session_view("one").expect("view");
+    assert!(!view.live);
+    assert_eq!(view.note(), Some("Not running; the transcript is not kept"));
+    assert_eq!(view.cost(), "");
+    let live = model.session_view("one").expect("view");
+    assert_eq!(live.note(), None);
+    assert_eq!(live.cost(), "unknown");
 }

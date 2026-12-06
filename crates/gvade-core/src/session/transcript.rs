@@ -62,10 +62,18 @@ impl Transcript {
     pub fn apply(&mut self, event: &AgentEvent) {
         match event {
             AgentEvent::Update(update) => self.update(update),
-            AgentEvent::TurnEnded { spend, .. }
-                if spend.cost.is_some() || spend.usage.is_some() =>
-            {
-                self.spend = Some(spend.clone());
+            AgentEvent::TurnEnded { spend, .. } => {
+                // Each part is kept until the agent sends a newer one: a turn that says only its usage does not
+                // make the running cost unknown.
+                if spend.cost.is_some() || spend.usage.is_some() {
+                    let known = self.spend.get_or_insert_with(Spend::default);
+                    if spend.cost.is_some() {
+                        known.cost.clone_from(&spend.cost);
+                    }
+                    if spend.usage.is_some() {
+                        known.usage.clone_from(&spend.usage);
+                    }
+                }
             }
             _ => {}
         }

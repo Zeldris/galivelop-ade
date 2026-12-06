@@ -137,3 +137,33 @@ fn the_spend_is_the_last_one_reported_and_unknown_before() {
     let spend = open.get("one").expect("live").transcript().spend().cloned();
     assert_eq!(spend.and_then(|s| s.cost).map(|c| c.amount), Some(1.25));
 }
+
+#[test]
+fn a_later_turn_with_usage_but_no_cost_keeps_the_known_cost() {
+    use gvade_core::agent::acp::Usage;
+    let open = live(vec![
+        AgentEvent::TurnEnded {
+            stop_reason: StopReason::EndTurn,
+            spend: Spend {
+                cost: Some(Cost::new(2.0, "USD")),
+                usage: None,
+            },
+        },
+        AgentEvent::TurnEnded {
+            stop_reason: StopReason::EndTurn,
+            spend: Spend {
+                cost: None,
+                usage: Some(Usage::new(30, 10, 20)),
+            },
+        },
+    ]);
+    let spend = open
+        .get("one")
+        .expect("live")
+        .transcript()
+        .spend()
+        .cloned()
+        .expect("spend");
+    assert_eq!(spend.cost.map(|c| c.amount), Some(2.0));
+    assert_eq!(spend.usage.map(|u| u.total_tokens), Some(30));
+}

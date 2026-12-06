@@ -401,6 +401,8 @@ pub struct SessionView {
     pub shown: Shown,
     pub transcript: Transcript,
     pub worktree: PathBuf,
+    /// Whether the session's agent runs in this process; a session of an earlier run keeps no transcript.
+    pub live: bool,
 }
 
 impl SessionView {
@@ -413,8 +415,17 @@ impl SessionView {
         }
     }
 
-    /// The running cost as the agent last reported it, or "unknown".
+    /// What the pane says instead of a transcript, for a session that does not run here.
+    pub fn note(&self) -> Option<&'static str> {
+        (!self.live).then_some(strings::SESSION_NOT_RUNNING)
+    }
+
+    /// The running cost as the agent last reported it, or "unknown"; empty for a session that does not run here, as
+    /// nothing is known of what it cost.
     pub fn cost(&self) -> String {
+        if !self.live {
+            return String::new();
+        }
         strings::session_cost(
             self.transcript
                 .spend()
@@ -672,6 +683,7 @@ impl Model {
         let root = workspace.root.clone();
         self.state.remember(&workspace, SystemTime::now());
         self.state.open_workspace(root.clone());
+        self.drop_stale_pane();
         let status = Status::Ready(workspace);
         match self.sessions.get_mut(&root) {
             Some(session) => session.status = status,
@@ -701,6 +713,7 @@ impl Model {
         }
         self.state.close_workspace(root);
         self.drop_stale_dialog();
+        self.drop_stale_pane();
         if self.sessions.is_empty() {
             self.show_welcome();
         }
@@ -712,6 +725,7 @@ impl Model {
         if self.sessions.contains_key(root) {
             self.state.activate(root);
             self.drop_stale_dialog();
+            self.drop_stale_pane();
             self.show_active();
         }
     }
@@ -720,6 +734,7 @@ impl Model {
     pub fn activate_next(&mut self) {
         self.state.activate_next();
         self.drop_stale_dialog();
+        self.drop_stale_pane();
         self.show_active();
     }
 
@@ -727,6 +742,7 @@ impl Model {
     pub fn activate_previous(&mut self) {
         self.state.activate_previous();
         self.drop_stale_dialog();
+        self.drop_stale_pane();
         self.show_active();
     }
 
@@ -1200,19 +1216,31 @@ impl Model {
 
     /// The session whose pane is open.
     pub fn opened_session(&self) -> Option<&OpenedSession> {
-        self.opened.as_ref()
+        // Only a session of the active workspace that still exists: the pane never outlives either.
+        self.opened.as_ref().filter(|open| {
+            self.state.session(&open.id).is_some_and(|record| {
+                self.state.active_workspace() == Some(record.workspace_root.as_path())
+            })
+        })
+    }
+
+    /// Forgets the open pane when its session or workspace is not the one shown.
+    fn drop_stale_pane(&mut self) {
+        if self.opened_session().is_none() {
+            self.opened = None;
+        }
     }
 
     /// What the pane and the header show of the session with this id.
     pub fn session_view(&self, id: &str) -> Option<SessionView> {
         let record = self.state.session(id)?.clone();
+        let live = self.live.get(id);
         Some(SessionView {
             shown: Shown::of(&record),
-            transcript: self
-                .live
-                .get(id)
+            transcript: live
                 .map(|live| live.transcript().clone())
                 .unwrap_or_default(),
+            live: live.is_some(),
             worktree: record.worktree.clone(),
             record,
         })

@@ -37,6 +37,13 @@ impl Component for SessionPane {
         let Some(view) = view else {
             return rect().expanded();
         };
+        if let Some(note) = view.note() {
+            return rect()
+                .expanded()
+                .a11y_alt(strings::SESSION_PANE)
+                .padding(ESPACIO_12)
+                .child(text(note.to_owned(), LETRA_85, OSCURO.texto_3));
+        }
         if *following.peek() {
             scroll.scroll_to(ScrollPosition::End, Direction::Vertical);
         }
