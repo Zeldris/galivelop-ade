@@ -51,6 +51,7 @@ impl LiveSession {
         agent: Box<dyn Agent>,
         events: Receiver<AgentEvent>,
     ) -> Self {
+        let desk = agent.permission_desk();
         Self {
             id: id.into(),
             workspace_root: workspace_root.into(),
@@ -59,14 +60,13 @@ impl LiveSession {
             events,
             tracker: StateTracker::new(),
             closed: false,
-            desk: None,
+            desk,
             owner: None,
             unlock: None,
         }
     }
 
-    /// The session's permission desk, when the caller has it: the count of waiting requests is then read from it, so
-    /// a request withdrawn or answered at once is not waited for.
+    /// Uses another permission desk than the agent's own (for agents that do not hand theirs out).
     pub fn with_desk(mut self, desk: PermissionDesk) -> Self {
         self.desk = Some(desk);
         self

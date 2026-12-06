@@ -30,7 +30,7 @@ pub mod permission;
 pub mod process;
 
 use jsonrpc::RpcError;
-use permission::PermissionPolicy;
+use permission::{PermissionDesk, PermissionPolicy};
 use process::ProcessEnd;
 
 /// An agent holding one session. What the agent sends comes back on the channel [`Agent::start_session`] returns.
@@ -50,6 +50,7 @@ use process::ProcessEnd;
 ///   [`AgentError::Protocol`] naming the line's number comes first, and the process is closed. From then on
 ///   [`Agent::prompt`] and [`Agent::cancel`] return that same [`AgentError::Protocol`], not [`AgentError::Ended`]
 ///   (which is a process that ended by itself); [`Agent::close`] does nothing and is `Ok`.
+/// - **Desk.** [`Agent::permission_desk`] is `None` before `start_session` and the session's desk after it.
 /// - **One session.** A second `start_session` is [`AgentError::AlreadyStarted`].
 pub trait Agent {
     /// Starts the session in the folder `cwd`, an absolute path; `policy` answers its permission requests.
@@ -60,6 +61,11 @@ pub trait Agent {
     ) -> Result<Receiver<AgentEvent>, AgentError>;
     /// The agent's id of the session; `None` while the agent has not told it.
     fn session_id(&self) -> Option<acp::SessionId>;
+    /// The session's permission desk, once started (`None` before): its [`PermissionDesk::pending`] is how many
+    /// requests wait, which is the truth for "needs input" since requests also stop waiting with no event.
+    fn permission_desk(&self) -> Option<PermissionDesk> {
+        None
+    }
     /// Sends a prompt and returns without waiting: the turn ends with [`AgentEvent::TurnEnded`].
     fn prompt(&mut self, text: &str) -> Result<(), AgentError>;
     /// Cancels the turn in progress and answers every pending permission request `cancelled`.

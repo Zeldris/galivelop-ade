@@ -29,6 +29,7 @@ struct Fake {
     cancels: Arc<Mutex<u32>>,
     fail_close: bool,
     session: Option<&'static str>,
+    desk: Option<PermissionDesk>,
 }
 
 impl Agent for Fake {
@@ -41,6 +42,9 @@ impl Agent for Fake {
     }
     fn session_id(&self) -> Option<SessionId> {
         self.session.map(SessionId::new)
+    }
+    fn permission_desk(&self) -> Option<PermissionDesk> {
+        self.desk.clone()
     }
     fn prompt(&mut self, _: &str) -> Result<(), AgentError> {
         Ok(())
@@ -122,11 +126,9 @@ fn open_with(
         cancels: cancels.clone(),
         fail_close: options.fail_close,
         session: options.session,
+        desk: options.desk,
     };
     let mut live = LiveSession::new(id, root, &created.worktree, Box::new(agent), receiver);
-    if let Some(desk) = options.desk {
-        live = live.with_desk(desk);
-    }
     if options.owner {
         live = live.with_lock_owner(GitCli::default(), 77);
     }
