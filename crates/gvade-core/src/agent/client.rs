@@ -98,6 +98,10 @@ impl Agent for AcpAgent {
         self.session.as_ref().map(|session| session.id.clone())
     }
 
+    fn permission_desk(&self) -> Option<PermissionDesk> {
+        self.session.as_ref().map(|session| session.desk.clone())
+    }
+
     fn prompt(&mut self, text: &str) -> Result<(), AgentError> {
         let session = self.session()?;
         {

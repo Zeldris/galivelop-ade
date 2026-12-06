@@ -194,6 +194,10 @@ impl Agent for ClaudeAgent {
             .and_then(|session| session.shared.lock().session_id.clone())
     }
 
+    fn permission_desk(&self) -> Option<PermissionDesk> {
+        self.session.as_ref().map(|session| session.desk.clone())
+    }
+
     fn prompt(&mut self, text: &str) -> Result<(), AgentError> {
         let session = self.session()?;
         {

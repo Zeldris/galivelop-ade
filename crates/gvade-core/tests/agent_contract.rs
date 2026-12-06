@@ -31,6 +31,7 @@ fn main() {
             a_missing_version_fails_start_session_naming_it,
             the_session_id_is_none_until_the_agent_tells_it,
             after_a_malformed_line_every_call_returns_protocol_naming_the_line,
+            both_adapters_give_their_desk_once_started,
             a_new_session_is_refused_while_one_is_open,
             a_version_that_never_comes_is_given_up_with_everything_it_started,
         ],
@@ -281,6 +282,19 @@ fn the_session_id_is_none_until_the_agent_tells_it() {
             SESSION,
             "{kind:?}"
         );
+        agent.close().expect("closed");
+    }
+}
+
+fn both_adapters_give_their_desk_once_started() {
+    for kind in KINDS {
+        let folder = TempDir::new().expect("a folder");
+        let agent = kind.agent("fine");
+        assert!(agent.permission_desk().is_none(), "{kind:?} before");
+        let (mut agent, started) = start(kind, "fine", folder.path());
+        started.expect("started");
+        let desk = agent.permission_desk().expect("a desk after start");
+        assert_eq!(desk.pending(), 0, "{kind:?}");
         agent.close().expect("closed");
     }
 }

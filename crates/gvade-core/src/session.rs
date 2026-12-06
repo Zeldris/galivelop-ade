@@ -11,11 +11,15 @@ use std::path::{Path, PathBuf};
 use crate::git::{Git, GitCli, GitError, Head, line, path_from};
 use crate::workflow;
 
+pub mod closing;
 /// The lock of a running session's worktree and the stale locks.
 pub mod lock;
 mod record;
+pub mod states;
 
+pub use closing::{CloseReport, LiveSession, OpenSessions};
 pub use record::{SessionRecord, SessionState};
+pub use states::StateTracker;
 
 /// Where the worktrees of sessions go, relative to the workspace root.
 const WORKTREES: [&str; 2] = [".claude", "worktrees"];
