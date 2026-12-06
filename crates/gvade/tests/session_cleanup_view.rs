@@ -1,4 +1,5 @@
-//! The cleanup view (T7 done-when 9 and 19: listing, remove and forced remove): headless over the model, on temp repos.
+//! The cleanup view (T7 done-when 9 and 19: listing, remove, forced remove, forget and unlock): headless over the
+//! model, on temp repos.
 
 #[path = "../../gvade-core/tests/common/mod.rs"]
 mod common;
@@ -18,6 +19,7 @@ use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{Merged, Uncommitted, Unpushed, UnrecordedKind};
+use gvade_core::session::lock::{lock_reason, locked_worktrees};
 use gvade_core::session::{LiveSession, SessionRecord, SessionState, create_session};
 use gvade_core::state::{AppState, StateFile};
 use gvade_core::workspace::Workspace;
@@ -428,5 +430,120 @@ fn another_lock_is_shown_and_never_forced() {
         settle(&mut model);
         assert_eq!(left(&model, &one, &file), ALL_THERE);
         assert_eq!(kept_refs(&one.workspace_root), "");
+    }
+}
+
+#[test]
+fn a_gone_worktree_is_forgotten_with_its_record() {
+    let dir = scratch();
+    let (mut model, one, file) = viewing(dir.path(), false);
+    assert!(!model.cleanup().expect("open").rows[0].gone);
+    model.forget_session(&one.id);
+    assert!(model.state().session(&one.id).is_some(), "not gone: kept");
+    std::fs::remove_dir_all(&one.worktree).expect("deleted");
+    model.open_cleanup(&one.workspace_root);
+    settle(&mut model);
+    assert!(model.cleanup().expect("open").rows[0].gone);
+    model.forget_session(&one.id);
+    assert!(model.state().session(&one.id).is_none());
+    let saved = StateFile::at(&file).load().expect("loads").state;
+    assert!(saved.session(&one.id).is_none());
+    settle(&mut model);
+    assert!(model.cleanup().expect("open").rows.is_empty());
+}
+
+/// The pid of a process that ran and is gone.
+fn dead_pid() -> u32 {
+    let mut child = std::process::Command::new("git")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("spawned");
+    let pid = child.id();
+    child.wait().expect("waited");
+    pid
+}
+
+fn lock(one: &SessionRecord, reason: &str) {
+    let path = one.worktree.to_string_lossy().into_owned();
+    git(
+        &one.workspace_root,
+        &["worktree", "lock", "--reason", reason, &path],
+    );
+}
+
+fn locks(one: &SessionRecord) -> usize {
+    locked_worktrees(&GitCli::default(), &one.workspace_root)
+        .expect("listed")
+        .len()
+}
+
+#[test]
+fn a_stale_lock_is_offered_and_unlocked_once() {
+    let dir = scratch();
+    let (mut model, one, _file) = viewing(dir.path(), false);
+    lock(&one, &lock_reason(dead_pid(), &one.id));
+    model.open_cleanup(&one.workspace_root);
+    settle(&mut model);
+    let stale = model.cleanup().expect("open").stale.clone();
+    assert_eq!(stale.len(), 1, "offered");
+    assert_eq!(locks(&one), 1, "not unlocked on its own");
+    model.unlock_stale_lock(&stale[0].worktree);
+    assert!(model.unlocking());
+    let jobs = model.take_jobs();
+    model.unlock_stale_lock(&stale[0].worktree);
+    assert!(!model.has_jobs(), "a second click does nothing");
+    for job in jobs {
+        let outcome = job.run();
+        model.apply(outcome);
+    }
+    settle(&mut model);
+    assert!(!model.unlocking());
+    assert_eq!(locks(&one), 0);
+    let view = model.cleanup().expect("open");
+    assert!(view.stale.is_empty());
+    assert!(view.refused.is_none());
+}
+
+#[test]
+fn a_live_lock_is_not_offered() {
+    let dir = scratch();
+    let (mut model, one, _file) = viewing(dir.path(), false);
+    lock(&one, &lock_reason(std::process::id(), &one.id));
+    model.open_cleanup(&one.workspace_root);
+    settle(&mut model);
+    assert!(model.cleanup().expect("open").stale.is_empty());
+    let worktree = one.worktree.clone();
+    model.unlock_stale_lock(&worktree);
+    assert!(!model.has_jobs());
+    assert_eq!(locks(&one), 1);
+}
+
+#[test]
+fn an_unlock_answer_is_dropped_after_reopening_the_view() {
+    for reopen in [false, true] {
+        let dir = scratch();
+        let (mut model, one, _file) = viewing(dir.path(), false);
+        lock(&one, &lock_reason(dead_pid(), &one.id));
+        model.open_cleanup(&one.workspace_root);
+        settle(&mut model);
+        let stale = model.cleanup().expect("open").stale.clone();
+        model.unlock_stale_lock(&stale[0].worktree);
+        let jobs = model.take_jobs();
+        // Another takes the lock before git answers: it is never undone.
+        let path = one.worktree.to_string_lossy().into_owned();
+        git(&one.workspace_root, &["worktree", "unlock", &path]);
+        lock(&one, "theirs");
+        if reopen {
+            model.open_cleanup(&one.workspace_root);
+        }
+        for job in jobs {
+            let outcome = job.run();
+            model.apply(outcome);
+        }
+        settle(&mut model);
+        assert_eq!(locks(&one), 1, "reopen {reopen}");
+        let refused = model.cleanup().expect("open").refused.clone();
+        assert_eq!(refused.is_some(), !reopen, "reopen {reopen}: {refused:?}");
     }
 }

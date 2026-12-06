@@ -1,6 +1,7 @@
 //! The cleanup view (T7 done-when 19, the listing): the ended sessions of the active workspace with branch, base and
 //! the state of each, and the worktrees nobody recorded, marked. An ended session can be removed; a refused removal asks
-//! again before forcing it. Esc drops that question, else closes the view.
+//! again before forcing it. One whose worktree is gone can be forgotten, and a lock left by a `gvade` that is no longer
+//! running can be unlocked. Esc drops the question, else closes the view.
 
 use freya::prelude::*;
 use gvade_core::tokens::{
@@ -42,6 +43,7 @@ impl Component for CleanupView {
         let room = (height - OBJETIVO_TACTIL * 4.).max(OBJETIVO_TACTIL);
         let mut list = rect().width(Size::fill()).spacing(ESPACIO_12);
         let removing = model.read().removing();
+        let unlocking = model.read().unlocking();
         if let Some(ask) = &view.confirm {
             list = list.child(text(&ask.text, LETRA_90, OSCURO.tinta));
         }
@@ -70,6 +72,16 @@ impl Component for CleanupView {
                 .named(strings::cleanup_remove_named(&row.name))
                 .disabled(removing),
             );
+            if row.gone {
+                let id = row.id.clone();
+                list = list.child(
+                    action(strings::CLEANUP_FORGET, move || {
+                        model.write().forget_session(&id)
+                    })
+                    .named(strings::cleanup_forget_named(&row.name))
+                    .disabled(removing),
+                );
+            }
         }
         if !view.unrecorded.is_empty() && !asking {
             list = list.child(text(strings::CLEANUP_UNRECORDED, LETRA_90, OSCURO.tinta_2));
@@ -80,6 +92,24 @@ impl Component for CleanupView {
                 LETRA_90,
                 OSCURO.tinta,
             ));
+        }
+        if !view.stale.is_empty() && !asking {
+            list = list.child(text(strings::CLEANUP_STALE, LETRA_90, OSCURO.tinta_2));
+        }
+        for lock in view.stale.iter().filter(|_| !asking) {
+            list = list.child(text(
+                &strings::cleanup_stale(&lock.worktree, lock.pid),
+                LETRA_90,
+                OSCURO.tinta,
+            ));
+            let worktree = lock.worktree.clone();
+            list = list.child(
+                action(strings::CLEANUP_UNLOCK, move || {
+                    model.write().unlock_stale_lock(&worktree)
+                })
+                .named(strings::cleanup_unlock_named(&lock.worktree))
+                .disabled(unlocking),
+            );
         }
         for error in view.error.iter().chain(&view.refused) {
             list = list.child(text(error, LETRA_90, OSCURO.estado.fallido));

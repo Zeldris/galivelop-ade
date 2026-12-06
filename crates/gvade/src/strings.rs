@@ -450,6 +450,40 @@ pub const CLEANUP_UNRECORDED: &str = "Worktrees no session recorded";
 pub const CLEANUP_CLOSE: &str = "Close";
 pub const CLEANUP_REMOVE: &str = "Remove";
 pub const CLEANUP_FORCE: &str = "Remove anyway";
+pub const CLEANUP_FORGET: &str = "Forget";
+pub const CLEANUP_UNLOCK: &str = "Unlock";
+pub const CLEANUP_STALE: &str = "Locks left by a gvade that is no longer running";
+
+/// The Forget button of one session whose worktree is gone, for assistive technology.
+pub fn cleanup_forget_named(name: &str) -> String {
+    format!("Forget {name}")
+}
+
+/// A Forget that did not happen: the worktree is there again, or cannot be told.
+pub fn cleanup_not_forgotten(name: &str) -> String {
+    format!("{name} was not forgotten: its worktree is there, or it cannot be told.")
+}
+
+/// One stale lock: the worktree and the pid that is no longer running.
+pub fn cleanup_stale(worktree: &std::path::Path, pid: u32) -> String {
+    format!(
+        "{} \u{2014} locked by gvade pid {pid}, which is not running",
+        worktree.display()
+    )
+}
+
+/// The Unlock button of one stale lock, for assistive technology.
+pub fn cleanup_unlock_named(worktree: &std::path::Path) -> String {
+    format!("Unlock {}", worktree.display())
+}
+
+/// An unlock that did not happen: the lock is not the one listed any more.
+pub fn cleanup_unlock_refused(reason: Option<&str>) -> String {
+    format!(
+        "Not unlocked: the worktree is locked by another now ({}).",
+        reason.unwrap_or("no reason given")
+    )
+}
 
 /// The Remove button of one session, for assistive technology.
 pub fn cleanup_remove_named(name: &str) -> String {

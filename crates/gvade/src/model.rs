@@ -16,7 +16,10 @@ use gvade_core::session::cleanup::{
     CleanupStatus, Refusal, RemoveOutcome, Unrecorded, list_unrecorded, remove, remove_forced,
     status,
 };
-use gvade_core::session::lock::{lock_reason, locked_worktrees};
+use gvade_core::session::lock::{
+    StaleLock, UnlockOutcome, lock_reason, locked_worktrees, process_alive, stale_locks,
+    unlock_stale,
+};
 use gvade_core::session::{
     LiveSession, OpenSessions, Preview, SessionRecord, SessionState, Transcript, preview,
     suggested_name,
@@ -209,6 +212,12 @@ enum Work {
         forced: bool,
         ticket: u64,
     },
+    /// Undoes a lock that names a `gvade` pid no longer running, after the person asked.
+    Unlock {
+        root: PathBuf,
+        lock: StaleLock,
+        ticket: u64,
+    },
 }
 
 /// The second confirmation of a removal that was refused.
@@ -230,6 +239,8 @@ pub struct CleanupRow {
     pub base: String,
     /// The three states, or why git could not tell.
     pub status: Result<CleanupStatus, String>,
+    /// Its worktree is gone from the disk: the record can be forgotten.
+    pub gone: bool,
 }
 
 /// The cleanup view of one workspace.
@@ -248,6 +259,8 @@ pub struct Cleanup {
     pub confirm: Option<CleanupConfirm>,
     /// Why the last removal did not happen, when it cannot be forced.
     pub refused: Option<String>,
+    /// The locks that name a `gvade` pid no longer running: unlocked only when the person asks.
+    pub stale: Vec<StaleLock>,
     ticket: u64,
 }
 
@@ -301,12 +314,18 @@ enum Answer {
         ticket: u64,
         rows: Vec<CleanupRow>,
         unrecorded: Result<Vec<Unrecorded>, String>,
+        stale: Result<Vec<StaleLock>, String>,
     },
     Removal {
         record: Box<SessionRecord>,
         forced: bool,
         ticket: u64,
         result: Result<RemoveOutcome, String>,
+    },
+    Unlocked {
+        root: PathBuf,
+        ticket: u64,
+        result: Result<UnlockOutcome, String>,
     },
 }
 
@@ -392,10 +411,13 @@ impl Job {
                             .clone()
                             .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
                         status: status(&git, record).map_err(|error| strings::git_error(&error)),
+                        gone: matches!(record.worktree.try_exists(), Ok(false)),
                     })
                     .collect();
                 Answer::Cleaned {
                     unrecorded: list_unrecorded(&git, &root, &records)
+                        .map_err(|error| strings::git_error(&error)),
+                    stale: stale_locks(&git, &root, &process_alive)
                         .map_err(|error| strings::git_error(&error)),
                     rows,
                     root,
@@ -410,6 +432,11 @@ impl Job {
                 result: removal(&record, forced),
                 record,
                 forced,
+                ticket,
+            },
+            Work::Unlock { root, lock, ticket } => Answer::Unlocked {
+                result: unlocking(&root, &lock),
+                root,
                 ticket,
             },
             Work::Preview { root, ticket } => {
@@ -498,6 +525,8 @@ pub struct Model {
     cleanup: Option<Cleanup>,
     /// The session being removed: one removal at a time, whatever happens to the view.
     removing: Option<String>,
+    /// Whether a stale lock is being undone: one at a time.
+    unlocking: bool,
     /// The workspace whose close waits for the person's yes (sessions have a turn running).
     closing: Option<PathBuf>,
 }
@@ -678,6 +707,7 @@ impl Model {
             new_session: None,
             cleanup: None,
             removing: None,
+            unlocking: false,
             opened: None,
         };
         // The active one is scanned first.
@@ -800,6 +830,7 @@ impl Model {
                 ticket,
                 rows,
                 unrecorded,
+                stale,
             } => {
                 if let Some(view) = self
                     .cleanup
@@ -812,6 +843,13 @@ impl Model {
                         Ok(found) => view.unrecorded = found,
                         Err(error) => view.error = Some(error),
                     }
+                    match stale {
+                        Ok(found) => view.stale = found,
+                        Err(error) => {
+                            view.stale = Vec::new();
+                            view.error.get_or_insert(error);
+                        }
+                    }
                 }
             }
             Answer::Removal {
@@ -820,6 +858,11 @@ impl Model {
                 ticket,
                 result,
             } => self.removed(&record, forced, ticket, result),
+            Answer::Unlocked {
+                root,
+                ticket,
+                result,
+            } => self.unlocked(&root, ticket, result),
             Answer::Card { root, ticket, card } => {
                 if let Some(session) = self.sessions.get_mut(&root)
                     && session.card_ticket == ticket
@@ -1360,6 +1403,7 @@ impl Model {
             error: None,
             confirm: None,
             refused: None,
+            stale: Vec::new(),
             ticket: 0,
         });
         self.load_cleanup();
@@ -1406,6 +1450,77 @@ impl Model {
     /// Whether a removal is running.
     pub fn removing(&self) -> bool {
         self.removing.is_some()
+    }
+
+    /// Whether an unlock is running.
+    pub fn unlocking(&self) -> bool {
+        self.unlocking
+    }
+
+    /// Forgets the listed session with this id when its worktree is gone; a worktree that came back is told.
+    pub fn forget_session(&mut self, id: &str) {
+        let removing = self.removing.as_deref() == Some(id);
+        let Some(view) = self.cleanup.as_mut().filter(|view| view.confirm.is_none()) else {
+            return;
+        };
+        let Some(row) = view.rows.iter().find(|row| row.id == id && row.gone) else {
+            return;
+        };
+        if removing {
+            return;
+        }
+        let name = row.name.clone();
+        view.refused = None;
+        if self.state.forget_missing_session(id) {
+            view.rows.retain(|row| row.id != id);
+            self.save();
+            self.drop_stale_pane();
+        } else {
+            view.refused = Some(strings::cleanup_not_forgotten(&name));
+        }
+        self.load_cleanup();
+    }
+
+    /// Unlocks the stale lock listed for this worktree, off the UI thread; one at a time.
+    pub fn unlock_stale_lock(&mut self, worktree: &Path) {
+        if self.unlocking {
+            return;
+        }
+        let Some(view) = self.cleanup.as_mut().filter(|view| view.confirm.is_none()) else {
+            return;
+        };
+        let Some(lock) = view
+            .stale
+            .iter()
+            .find(|lock| lock.worktree == worktree)
+            .cloned()
+        else {
+            return;
+        };
+        view.refused = None;
+        let (root, ticket) = (view.root.clone(), view.ticket);
+        self.unlocking = true;
+        self.queue(Work::Unlock { root, lock, ticket });
+    }
+
+    /// An unlock's answer reaches only the view that asked for it; the list is read again either way.
+    fn unlocked(&mut self, root: &Path, ticket: u64, result: Result<UnlockOutcome, String>) {
+        self.unlocking = false;
+        let Some(view) = self
+            .cleanup
+            .as_mut()
+            .filter(|view| view.ticket == ticket && view.root == root)
+        else {
+            return;
+        };
+        match result {
+            Ok(UnlockOutcome::Unlocked | UnlockOutcome::NotLocked) => {}
+            Ok(UnlockOutcome::HeldByOther { reason }) => {
+                view.refused = Some(strings::cleanup_unlock_refused(reason.as_deref()));
+            }
+            Err(error) => view.refused = Some(error),
+        }
+        self.load_cleanup();
     }
 
     /// Removes the listed session with this id; refused, the view asks before forcing it.
@@ -1921,6 +2036,17 @@ fn removal(record: &SessionRecord, forced: bool) -> Result<RemoveOutcome, String
         }]),
         None => outcome,
     })
+}
+
+/// Undoes a stale lock: its pid is asked again first, so a process that is running (the same pid used again) keeps
+/// its lock, and core undoes only the very lock that was listed.
+fn unlocking(root: &Path, lock: &StaleLock) -> Result<UnlockOutcome, String> {
+    if process_alive(lock.pid) {
+        return Ok(UnlockOutcome::HeldByOther {
+            reason: Some(lock_reason(lock.pid, &lock.session_id)),
+        });
+    }
+    unlock_stale(&GitCli::default(), root, lock).map_err(|error| strings::git_error(&error))
 }
 
 fn row_of(record: &SessionRecord) -> SessionRow {
