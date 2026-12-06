@@ -218,7 +218,7 @@ impl Component for PermissionBox {
                 if was == Some(version)
                     && let Some(index) = permission_key(&event.key, event.modifiers, count, focused)
                 {
-                    model.write().answer_permission(&up_id, version, index);
+                    model.write().answer_permission_key(&up_id, version, index);
                 }
             })
             .child(text(

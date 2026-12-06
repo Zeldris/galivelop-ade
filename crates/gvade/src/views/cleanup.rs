@@ -2,9 +2,11 @@
 //! the state of each, and the worktrees nobody recorded, marked. Read only; Esc closes it.
 
 use freya::prelude::*;
-use gvade_core::tokens::{ESPACIO_8, ESPACIO_12, ESPACIO_16, LETRA_90, LETRA_100, OSCURO};
+use gvade_core::tokens::{
+    ESPACIO_8, ESPACIO_12, ESPACIO_16, LETRA_90, LETRA_100, OBJETIVO_TACTIL, OSCURO,
+};
 
-use super::widgets::action;
+use super::widgets::{action, scrollbar};
 use crate::model::Model;
 use crate::{strings, theme};
 
@@ -34,35 +36,47 @@ impl Component for CleanupView {
                 }
             })
             .child(text(strings::CLEANUP_DIALOG, LETRA_100, OSCURO.tinta));
+        // The list scrolls in what the window leaves, so the title and Close stay in sight.
+        let height = Platform::get().current_window().root_size.read().height;
+        let room = (height - OBJETIVO_TACTIL * 4.).max(OBJETIVO_TACTIL);
+        let mut list = rect().width(Size::fill()).spacing(ESPACIO_12);
         if view.loading {
-            card = card.child(text(strings::CLEANUP_LOADING, LETRA_90, OSCURO.tinta_2));
+            list = list.child(text(strings::CLEANUP_LOADING, LETRA_90, OSCURO.tinta_2));
         } else if view.rows.is_empty() {
-            card = card.child(text(strings::CLEANUP_NONE, LETRA_90, OSCURO.tinta_2));
+            list = list.child(text(strings::CLEANUP_NONE, LETRA_90, OSCURO.tinta_2));
         }
         for row in &view.rows {
             let (state, ink) = match &row.status {
                 Ok(status) => (strings::cleanup_state(status), OSCURO.tinta),
                 Err(error) => (error.clone(), OSCURO.estado.fallido),
             };
-            card = card.child(text(
+            list = list.child(text(
                 &strings::cleanup_row(&row.name, &row.branch, &row.base, &state),
                 LETRA_90,
                 ink,
             ));
         }
         if !view.unrecorded.is_empty() {
-            card = card.child(text(strings::CLEANUP_UNRECORDED, LETRA_90, OSCURO.tinta_2));
+            list = list.child(text(strings::CLEANUP_UNRECORDED, LETRA_90, OSCURO.tinta_2));
         }
         for item in &view.unrecorded {
-            card = card.child(text(
+            list = list.child(text(
                 &strings::cleanup_unrecorded(item),
                 LETRA_90,
                 OSCURO.tinta,
             ));
         }
         if let Some(error) = &view.error {
-            card = card.child(text(error, LETRA_90, OSCURO.estado.fallido));
+            list = list.child(text(error, LETRA_90, OSCURO.estado.fallido));
         }
+        card = card.child(
+            // brand: allowed, Freya's scroll with a scrollbar of our own, as tall as its content up to the room
+            ScrollView::new()
+                .scrollbar(scrollbar)
+                .height(Size::Inner)
+                .max_height(Size::px(room))
+                .child(list),
+        );
         card = card.child(
             rect()
                 .horizontal()

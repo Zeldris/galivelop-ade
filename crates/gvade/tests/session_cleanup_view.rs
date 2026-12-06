@@ -10,8 +10,11 @@ use std::time::SystemTime;
 
 use common::*;
 use gvade::model::Model;
-use gvade_core::agent::acp::SessionId;
-use gvade_core::agent::permission::PermissionPolicy;
+use gvade_core::agent::acp::{
+    PermissionOption, PermissionOptionKind, RequestPermissionRequest, SessionId, ToolCallUpdate,
+    ToolCallUpdateFields,
+};
+use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{Merged, Uncommitted, Unpushed, UnrecordedKind};
@@ -191,7 +194,7 @@ fn foreign_and_orphan_worktrees_are_listed_marked_and_recorded_ones_are_not() {
 }
 
 #[test]
-fn a_session_of_another_workspace_is_not_listed_and_esc_closes() {
+fn a_session_of_another_workspace_is_not_listed_and_close_drops_the_view() {
     let dir = scratch();
     let root = setup(dir.path());
     let other = repo(dir.path(), "other");
@@ -214,4 +217,88 @@ fn a_session_of_another_workspace_is_not_listed_and_esc_closes() {
     assert_eq!(names, ["here"]);
     model.close_cleanup();
     assert!(model.cleanup().is_none());
+}
+
+fn two_workspaces(dir: &Path) -> (Model, PathBuf, PathBuf) {
+    let root = setup(dir);
+    let other = repo(dir, "other");
+    let other = Workspace::open(&GitCli::default(), &other)
+        .expect("opens")
+        .root;
+    let model = model_with(&root, Vec::new(), &dir.join("state.json"));
+    (model, root, other)
+}
+
+#[test]
+fn welcome_and_opening_a_repository_drop_the_view() {
+    let dir = scratch();
+    let (mut model, root, other) = two_workspaces(dir.path());
+    model.open_cleanup(&root);
+    assert!(model.cleanup().is_some());
+    model.show_welcome();
+    assert!(model.cleanup().is_none(), "welcome keeps the view");
+    model.open_cleanup(&root);
+    model.open(&other).expect("opens");
+    assert!(model.cleanup().is_none(), "open keeps the view");
+}
+
+#[test]
+fn opening_the_view_of_another_workspace_shows_that_workspace() {
+    let dir = scratch();
+    let (mut model, root, other) = two_workspaces(dir.path());
+    model.open(&other).expect("opens");
+    settle(&mut model);
+    model.open_cleanup(&root);
+    assert_eq!(model.state().active_workspace(), Some(root.as_path()));
+    assert_eq!(model.cleanup().expect("open").root, root);
+}
+
+#[test]
+fn a_digit_key_answers_nothing_while_the_view_or_a_dialog_is_open() {
+    let dir = scratch();
+    let root = setup(dir.path());
+    let running = record(&root, "running", false);
+    let mut model = model_with(&root, Vec::new(), &dir.path().join("state.json"));
+    let (_sender, receiver) = mpsc::channel();
+    let live = LiveSession::new(
+        &running.id,
+        &root,
+        &running.worktree,
+        Box::new(Idle),
+        receiver,
+    );
+    let id = running.id.clone();
+    model.add_live_session(running, live);
+    let desk = PermissionDesk::new(model.requests(&id).policy());
+    let request = RequestPermissionRequest::new(
+        "s",
+        ToolCallUpdate::new("t", ToolCallUpdateFields::new()),
+        vec![PermissionOption::new(
+            "allow",
+            "Allow",
+            PermissionOptionKind::AllowOnce,
+        )],
+    );
+    desk.ask(&request, |_| {});
+    let version = model
+        .session_view(&id)
+        .and_then(|view| view.permission)
+        .expect("pending")
+        .version;
+    model.open_cleanup(&root);
+    assert!(
+        !model.answer_permission_key(&id, version, 0),
+        "cleanup view"
+    );
+    model.close_cleanup();
+    model.open_new_session(&root);
+    assert!(!model.answer_permission_key(&id, version, 0), "new session");
+    model.close_new_session();
+    model.request_close(&root);
+    assert!(
+        !model.answer_permission_key(&id, version, 0),
+        "close dialog"
+    );
+    model.cancel_close();
+    assert!(model.answer_permission_key(&id, version, 0), "uncovered");
 }

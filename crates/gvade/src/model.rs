@@ -809,6 +809,8 @@ impl Model {
         let root = workspace.root.clone();
         self.state.remember(&workspace, SystemTime::now());
         self.state.open_workspace(root.clone());
+        self.cleanup = None;
+        self.drop_stale_dialog();
         self.drop_stale_pane();
         let status = Status::Ready(workspace);
         match self.sessions.get_mut(&root) {
@@ -964,6 +966,7 @@ impl Model {
     /// Shows the welcome screen; each time, the repos folders are listed again and the recent list looked at (Q-92).
     pub fn show_welcome(&mut self) {
         self.screen = Screen::Welcome;
+        self.cleanup = None;
         self.round += 1;
         self.listings.clear();
         self.folder_errors.clear();
@@ -1290,7 +1293,7 @@ impl Model {
         self.cleanup.as_ref()
     }
 
-    /// Opens the cleanup view of the workspace at `root` and reads its ended sessions in a job; nothing when it is
+    /// Shows the workspace at `root`, opens its cleanup view and reads its ended sessions in a job; nothing when it is
     /// not a usable workspace. Opened again, it reads again.
     pub fn open_cleanup(&mut self, root: &Path) {
         let ready = self
@@ -1300,6 +1303,7 @@ impl Model {
         if !ready {
             return;
         }
+        self.switch(root);
         self.tickets += 1;
         let ticket = self.tickets;
         let records: Vec<SessionRecord> = self
@@ -1500,6 +1504,14 @@ impl Model {
                 .push("The answer was not delivered: the agent no longer waits for it".to_owned());
         }
         delivered
+    }
+
+    /// [`Self::answer_permission`] for a digit key: nothing while a dialog or the cleanup view covers the box.
+    pub fn answer_permission_key(&mut self, id: &str, ask_version: u64, index: usize) -> bool {
+        if self.cleanup.is_some() || self.new_session.is_some() || self.closing.is_some() {
+            return false;
+        }
+        self.answer_permission(id, ask_version, index)
     }
 
     /// How many sessions hold a request queue (an ended session's goes once the pump saw it end).

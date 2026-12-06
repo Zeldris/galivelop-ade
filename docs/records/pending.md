@@ -148,6 +148,11 @@ What is still open; the log only points here. Add and remove items in this file.
 - `model.rs` `select()` writes the answer to the agent's stdin under `model.write()` on the UI thread (a stuck child freezes the window), like `send_prompt`.
 - A request the agent withdrew is not detectable: the box keeps showing it until answered, and the answer is then not delivered.
 
+## T7 D1 (minor, from the review)
+
+- `views/cleanup.rs`: the view stacks with the new-session dialog and the close confirmation (the pointer reaches the sidebar behind it) and one Esc closes both. One modal at a time, with a backdrop that takes pointer events.
+- Missing tests: a stale cleanup answer (reopen or switch before apply), the drop on switch and close, the shortcut gate (`views/keyboard.rs` `run`); also a row error and the short-commit base. The list scroll is untried in a window.
+
 ## Workflow (for the workflow repo)
 
 - The ~30 tool-call cap of the `gw-orchestrate-dealer` brief is only a line in the brief and nothing enforces it: the T7 C4a worker reached 43 calls (563 changed lines) before stopping. Add a counter or hook that stops a subagent at the cap.
