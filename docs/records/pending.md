@@ -89,3 +89,13 @@ What is still open; the log only points here. Add and remove items in this file.
 - T6 · C3 review, observation (`crates/gvade-core/tests/agent_claude.rs`): the drop of a subagent's text deltas is tested only on hand-made lines (the subagent recording holds its messages, with `parent_tool_use_id`).
 - T7 · A1 review, observations (`crates/gvade-core/src/session.rs`): `create_dir_all` and `fs::copy` of `.worktreeinclude` follow symlinks in the worktree's parent folders, so a copy can land outside the worktree; an MSYS-style `core.hooksPath` on Windows (`/c/hooks`) is not `is_absolute()` and gives no notice; the exclude line has no gvade marker, so a later cleanup cannot tell it from the person's own. → A2/D or a later task.
 - T7 · B review, observations (`crates/gvade-core/src/agent/`): the Windows PATH lookup ignores PATHEXT (`.bat`, `.com`; npm `.cmd` and native `.exe` work); a `claude --version` that exits non-zero throws away its stderr.
+
+## T7 A2c (minor, from the reviews)
+
+- `is_gone_worktree` compares a `..` inside a gitdir lexically; a `..` that passes `canon` is not handled.
+- A forced removal keeps neither ignored files nor the files of an untracked nested repo.
+- `-head` / `-wip` names under `refs/gvade/removed/` share the branch namespace (a branch `x-wip` can collide; fails closed).
+- A `claude/x` branch and a session named `claude` collide on `refs/gvade/removed/claude` (fails closed).
+- A refused `HeldByOther` after `keep` can leave refs written.
+- The fail-closed re-list check after `forget_entry` has no test that reaches it.
+- `git status` in a folder whose `.git` file is gone walks up to the main repo (reads Clean); a `read_dir` error in the listing lists nothing.
