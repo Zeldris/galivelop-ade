@@ -9,8 +9,9 @@ use std::time::SystemTime;
 use common::*;
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{
-    CleanupStatus, Merged, Refusal, RemoveOutcome, Uncommitted, Unpushed, Unrecorded,
-    UnrecordedKind, list_unrecorded, remove, remove_forced, remove_unrecorded, status,
+    CleanupStatus, ForgetOutcome, Merged, Refusal, RemoveOutcome, Uncommitted, Unpushed,
+    Unrecorded, UnrecordedKind, forget, list_unrecorded, remove, remove_forced, remove_unrecorded,
+    status,
 };
 use gvade_core::session::lock::{lock_reason, lock_worktree, locked_worktrees};
 use gvade_core::session::{SessionRecord, SessionState, create_session};
@@ -336,6 +337,66 @@ fn forgetting_a_record_needs_its_worktree_gone() {
     assert!(!app.forget_missing_session("nobody"));
     assert!(app.forget_missing_session(&record.id));
     assert!(app.session(&record.id).is_none());
+}
+
+/// Whether git lists this worktree.
+fn listed(root: &Path, worktree: &Path) -> bool {
+    let wanted = worktree
+        .canonicalize()
+        .unwrap_or_else(|_| worktree.to_path_buf());
+    git(root, &["worktree", "list", "--porcelain"])
+        .lines()
+        .filter_map(|one| one.strip_prefix("worktree "))
+        .any(|one| {
+            let path = Path::new(one);
+            path.canonicalize().unwrap_or_else(|_| path.to_path_buf()) == wanted || path == worktree
+        })
+}
+
+#[test]
+fn forget_drops_the_entry_of_a_gone_worktree_and_keeps_the_branch() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    let other = made(&root, "s2");
+    fs::remove_dir_all(&record.worktree).expect("deleted");
+    fs::remove_dir_all(&other.worktree).expect("deleted");
+    assert!(listed(&root, &record.worktree), "git still lists it");
+    assert_eq!(
+        forget(&cli(), &record).expect("forgotten"),
+        ForgetOutcome::Forgotten
+    );
+    assert!(!listed(&root, &record.worktree));
+    assert!(listed(&root, &other.worktree), "only that entry");
+    assert!(exists(&root, &format!("refs/heads/{}", record.branch)));
+}
+
+#[test]
+fn forget_refuses_while_the_worktree_folder_is_there() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    assert_eq!(
+        forget(&cli(), &record).expect("answered"),
+        ForgetOutcome::WorktreePresent
+    );
+    assert!(listed(&root, &record.worktree));
+    assert!(record.worktree.join(".git").exists());
+}
+
+#[test]
+fn forget_without_an_entry_is_done() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    fs::remove_dir_all(&record.worktree).expect("deleted");
+    git(&root, &["worktree", "prune"]);
+    assert!(!listed(&root, &record.worktree));
+    assert_eq!(
+        forget(&cli(), &record).expect("forgotten"),
+        ForgetOutcome::Forgotten
+    );
+    assert!(exists(&root, &format!("refs/heads/{}", record.branch)));
 }
 
 fn unrecorded(root: &Path, records: &[SessionRecord]) -> Vec<(String, UnrecordedKind)> {

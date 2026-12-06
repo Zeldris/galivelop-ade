@@ -8,6 +8,8 @@
 //! the branch tip, `<name>-head` a worktree `HEAD` that is not the tip, `<name>-wip` a commit of the uncommitted
 //! changes (tracked and untracked, on top of `HEAD`). When `<name>` or one of its companions is taken, the three
 //! names get a `-2`, `-3`… suffix together (`<name>-2`, `<name>-2-wip`).
+//!
+//! [`forget`] drops only git's entry of a session whose worktree folder is gone; the branch stays.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -477,19 +479,42 @@ fn drop_worktree(git: &GitCli, root: &Path, worktree: &Path, forced: bool) -> Re
         git.read(root, &args)?;
         Ok(())
     } else {
-        forget_entry(git, root, worktree)?;
-        // Fail closed: an entry that could not be matched is still in git's list.
-        if listing(git, root)?
-            .iter()
-            .any(|one| same_path(&one.path, worktree))
-        {
-            return Err(GitError::Failed {
-                command: "git worktree".to_owned(),
-                stderr: format!("the entry of {} could not be forgotten", worktree.display()),
-            });
-        }
-        Ok(())
+        forget_listed(git, root, worktree)
     }
+}
+
+/// [`forget_entry`], then a check against git's list: an entry that could not be matched is an error (fail closed).
+fn forget_listed(git: &GitCli, root: &Path, worktree: &Path) -> Result<(), GitError> {
+    forget_entry(git, root, worktree)?;
+    if listing(git, root)?
+        .iter()
+        .any(|one| same_path(&one.path, worktree))
+    {
+        return Err(GitError::Failed {
+            command: "git worktree".to_owned(),
+            stderr: format!("the entry of {} could not be forgotten", worktree.display()),
+        });
+    }
+    Ok(())
+}
+
+/// What [`forget`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForgetOutcome {
+    /// Git no longer lists the session's worktree (its entry was dropped, or there was none).
+    Forgotten,
+    /// The worktree folder is there (or cannot be told): nothing was touched.
+    WorktreePresent,
+}
+
+/// Drops git's entry of an ended session whose worktree folder is gone, and only that entry (Q-203). The branch is
+/// never touched. Refused while the folder is there or its presence cannot be told.
+pub fn forget(git: &GitCli, record: &SessionRecord) -> Result<ForgetOutcome, GitError> {
+    if !matches!(record.worktree.try_exists(), Ok(false)) {
+        return Ok(ForgetOutcome::WorktreePresent);
+    }
+    forget_listed(git, &record.workspace_root, &record.worktree)?;
+    Ok(ForgetOutcome::Forgotten)
 }
 
 fn execute(git: &GitCli, subject: &Subject, forced: bool) -> Result<RemoveOutcome, GitError> {

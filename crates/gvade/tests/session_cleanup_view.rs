@@ -445,12 +445,36 @@ fn a_gone_worktree_is_forgotten_with_its_record() {
     model.open_cleanup(&one.workspace_root);
     settle(&mut model);
     assert!(model.cleanup().expect("open").rows[0].gone);
+    assert!(entry_listed(&one), "git still lists the gone worktree");
     model.forget_session(&one.id);
+    let jobs = model.take_jobs();
+    model.forget_session(&one.id);
+    assert!(!model.has_jobs(), "a second click does nothing");
+    assert!(
+        model.state().session(&one.id).is_some(),
+        "kept until git answers"
+    );
+    for job in jobs {
+        let outcome = std::thread::spawn(move || job.run()).join().expect("job");
+        model.apply(outcome);
+    }
     assert!(model.state().session(&one.id).is_none());
     let saved = StateFile::at(&file).load().expect("loads").state;
     assert!(saved.session(&one.id).is_none());
     settle(&mut model);
     assert!(model.cleanup().expect("open").rows.is_empty());
+    assert!(!entry_listed(&one), "git's entry is gone with the record");
+    let branch = git(&one.workspace_root, &["branch", "--list", &one.branch]);
+    assert!(!branch.trim().is_empty(), "the branch is kept");
+}
+
+/// Whether git lists the session's worktree (its folder may be gone).
+fn entry_listed(one: &SessionRecord) -> bool {
+    let name = one.worktree.file_name().expect("named").to_owned();
+    git(&one.workspace_root, &["worktree", "list", "--porcelain"])
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .any(|path| std::path::Path::new(path).file_name() == Some(name.as_os_str()))
 }
 
 /// The pid of a process that ran and is gone.

@@ -13,8 +13,8 @@ use std::time::SystemTime;
 use gvade_core::agent::offered::{Offered, offered};
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{
-    CleanupStatus, Refusal, RemoveOutcome, Unrecorded, list_unrecorded, remove, remove_forced,
-    status,
+    CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
+    remove, remove_forced, status,
 };
 use gvade_core::session::lock::{
     StaleLock, UnlockOutcome, lock_reason, locked_worktrees, stale_locks, unlock_stale,
@@ -211,6 +211,11 @@ enum Work {
         forced: bool,
         ticket: u64,
     },
+    /// Drops git's entry of an ended session whose worktree folder is gone (the record goes after it).
+    Forget {
+        record: Box<SessionRecord>,
+        ticket: u64,
+    },
     /// Undoes a lock that names a `gvade` pid no longer running, after the person asked.
     Unlock {
         root: PathBuf,
@@ -328,6 +333,11 @@ enum Answer {
         ticket: u64,
         result: Result<UnlockOutcome, String>,
     },
+    Forgotten {
+        record: Box<SessionRecord>,
+        ticket: u64,
+        result: Result<ForgetOutcome, String>,
+    },
 }
 
 struct Scanned {
@@ -432,6 +442,12 @@ impl Job {
                 result: removal(&record, forced),
                 record,
                 forced,
+                ticket,
+            },
+            Work::Forget { record, ticket } => Answer::Forgotten {
+                result: forget(&GitCli::default(), &record)
+                    .map_err(|error| strings::git_error(&error)),
+                record,
                 ticket,
             },
             Work::Unlock {
@@ -868,6 +884,11 @@ impl Model {
                 ticket,
                 result,
             } => self.unlocked(&root, ticket, result),
+            Answer::Forgotten {
+                record,
+                ticket,
+                result,
+            } => self.forgotten(&record, ticket, result),
             Answer::Card { root, ticket, card } => {
                 if let Some(session) = self.sessions.get_mut(&root)
                     && session.card_ticket == ticket
@@ -1462,28 +1483,63 @@ impl Model {
         self.unlocking
     }
 
-    /// Forgets the listed session with this id when its worktree is gone; a worktree that came back is told.
+    /// Forgets the listed session with this id when its worktree is gone: git's entry off the UI thread, then the
+    /// record; one at a time, with removals. A worktree that came back is told.
     pub fn forget_session(&mut self, id: &str) {
-        let removing = self.removing.as_deref() == Some(id);
-        let Some(view) = self.cleanup.as_mut().filter(|view| view.confirm.is_none()) else {
+        let (None, Some(view)) = (
+            &self.removing,
+            self.cleanup.as_mut().filter(|view| view.confirm.is_none()),
+        ) else {
             return;
         };
-        let Some(row) = view.rows.iter().find(|row| row.id == id && row.gone) else {
-            return;
-        };
-        if removing {
+        if !view.rows.iter().any(|row| row.id == id && row.gone) {
             return;
         }
-        let name = row.name.clone();
+        let Some(record) = self.state.session(id).filter(|one| one.ended.is_some()) else {
+            return;
+        };
         view.refused = None;
-        if self.state.forget_missing_session(id) {
-            view.rows.retain(|row| row.id != id);
-            self.save();
-            self.drop_stale_pane();
-        } else {
-            view.refused = Some(strings::cleanup_not_forgotten(&name));
+        let ticket = view.ticket;
+        let record = Box::new(record.clone());
+        self.removing = Some(id.to_owned());
+        self.queue(Work::Forget { record, ticket });
+    }
+
+    /// The record goes only after git's entry is gone (or was never there); a refusal or an error keeps it.
+    fn forgotten(
+        &mut self,
+        record: &SessionRecord,
+        ticket: u64,
+        result: Result<ForgetOutcome, String>,
+    ) {
+        self.removing = None;
+        let root = &record.workspace_root;
+        let told = match result {
+            Ok(ForgetOutcome::Forgotten) if self.state.forget_missing_session(&record.id) => {
+                self.save();
+                self.drop_stale_pane();
+                if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
+                    view.rows.retain(|row| row.id != record.id);
+                }
+                None
+            }
+            // A refusal reaches only the view that asked for it; an error, the view of that workspace.
+            Ok(_) => Some((strings::cleanup_not_forgotten(&record.name), true)),
+            Err(error) => Some((error, false)),
+        };
+        match self.cleanup.as_mut().filter(|view| &view.root == root) {
+            Some(view) => {
+                if let Some((text, refusal)) = told
+                    && (!refusal || view.ticket == ticket)
+                {
+                    view.refused = Some(text);
+                }
+                self.load_cleanup();
+            }
+            None => self
+                .notices
+                .extend(told.filter(|(_, refusal)| !refusal).map(|(text, _)| text)),
         }
-        self.load_cleanup();
     }
 
     /// Unlocks the stale lock listed for this worktree, off the UI thread; one at a time.
