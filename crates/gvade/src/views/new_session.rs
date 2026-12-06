@@ -21,7 +21,9 @@ impl Component for NewSessionDialog {
         // The suggestion arrives with the preview; the person's own typing is not overwritten.
         let mut seeded = use_state(|| false);
         if !dialog.pending() && !*seeded.peek() {
-            name.set(dialog.suggested.clone());
+            if name.peek().is_empty() {
+                name.set(dialog.suggested.clone());
+            }
             seeded.set(true);
         }
         let prompt = use_state(String::new);

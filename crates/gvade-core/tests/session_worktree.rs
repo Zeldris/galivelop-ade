@@ -365,6 +365,24 @@ fn an_absolute_hooks_path_comes_back_as_a_notice() {
 }
 
 #[test]
+fn a_hooks_path_rooted_without_a_drive_is_absolute() {
+    // Git for Windows reads `/x` and `\\x` as absolute even though `Path::is_absolute` does not.
+    for value in ["/elsewhere/hooks", "\\elsewhere\\hooks"] {
+        let scratch = scratch();
+        let root = repo(scratch.path(), "p");
+        git(&root, &["config", "core.hooksPath", value]);
+        let made = create_session(&cli(), &root, "s1").expect("created");
+        assert_eq!(
+            made.notices,
+            vec![SessionNotice::AbsoluteHooksPath {
+                value: value.to_owned()
+            }],
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn a_relative_or_missing_hooks_path_has_no_notice() {
     let scratch = scratch();
     let root = repo(scratch.path(), "p");

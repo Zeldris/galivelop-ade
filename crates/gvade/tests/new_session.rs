@@ -319,6 +319,9 @@ fn control_n_opens_the_dialog() {
     let place = place();
     place.open("project");
     let mut window = opened_on(&place);
+    // The shortcut acts once the workspace's sessions are loaded, which the sidebar's button shows.
+    let ready = strings::new_session_in("project");
+    window.wait("the sessions", |window| window.has(&ready));
     window.press(Key::Character("n".into()), Modifiers::ctrl_or_meta());
     assert!(window.has(strings::NEW_SESSION_DIALOG));
 }

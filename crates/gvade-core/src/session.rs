@@ -531,14 +531,15 @@ fn ensure_excluded(git: &GitCli, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The value of `core.hooksPath` when it is absolute (or starts with `~`, which git expands to a home folder).
+/// The value of `core.hooksPath` when it is absolute (or starts with `~`, which git expands to a home folder). Git
+/// for Windows also takes a path rooted at `/` or `\` without a drive as absolute.
 fn absolute_hooks_path(git: &GitCli, root: &Path) -> Option<String> {
     let output = git.run(root, &["config", "--get", "core.hooksPath"]).ok()?;
     if !output.status.success() {
         return None;
     }
     let value = String::from_utf8_lossy(line(&output.stdout)).into_owned();
-    (Path::new(&value).is_absolute() || value.starts_with('~')).then_some(value)
+    (Path::new(&value).is_absolute() || value.starts_with(['~', '/', '\\'])).then_some(value)
 }
 
 /// The untracked, ignored files git lists for `args`, relative to `root`, as raw paths.

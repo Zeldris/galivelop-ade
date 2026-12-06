@@ -173,5 +173,9 @@ What is still open; the log only points here. Add and remove items in this file.
 - `crates/gvade/src/model.rs` (`forgotten`): a Forget refusal is filtered by `view.ticket == ticket`, but `forget_session` is not blocked by `unlocking`; an Unlock answer arriving with a Forget in flight calls `load_cleanup`, changes the ticket and the refusal is lost silently (the reverse of the D2b `unlocked` item). Fix: filter the refusal by root and open view, as the `Err`; test: Unlock answered with a Forget in flight shows `refused`.
 - `crates/gvade/tests/session_cleanup_view.rs` (`entry_listed`): compares only `file_name()`; enough in a scratch repo but weaker than core's `listed`.
 
+## T7 close (minor, from the Windows CI fix of PR #3)
+
+- `crates/gvade-core/src/session/lock.rs` (`same_path`): canonicalises both sides but falls back to the raw path when one is gone, so on Windows a deleted worktree (`C:/…` from git against `\\?\C:\…` or a different case) may not match. Fix: canonicalise the parent and keep the missing leaf, as the `canon` helper of `crates/gvade-core/tests/session_cleanup.rs` does; test on the Windows CI with a gone folder.
+
 ## Workflow (for the workflow repo)
 

@@ -339,18 +339,25 @@ fn forgetting_a_record_needs_its_worktree_gone() {
     assert!(app.session(&record.id).is_none());
 }
 
+/// A path canonicalised as far as it exists: a deleted worktree keeps its name under its canonical parent, so git's
+/// `C:/…` and the record's `C:\…` compare equal on Windows.
+fn canon(path: &Path) -> PathBuf {
+    if let Ok(real) = path.canonicalize() {
+        return real;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => canon(parent).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// Whether git lists this worktree.
 fn listed(root: &Path, worktree: &Path) -> bool {
-    let wanted = worktree
-        .canonicalize()
-        .unwrap_or_else(|_| worktree.to_path_buf());
+    let wanted = canon(worktree);
     git(root, &["worktree", "list", "--porcelain"])
         .lines()
         .filter_map(|one| one.strip_prefix("worktree "))
-        .any(|one| {
-            let path = Path::new(one);
-            path.canonicalize().unwrap_or_else(|_| path.to_path_buf()) == wanted || path == worktree
-        })
+        .any(|one| canon(Path::new(one)) == wanted)
 }
 
 #[test]
