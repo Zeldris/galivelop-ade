@@ -170,6 +170,50 @@ impl GitCli {
         }
     }
 
+    /// A call that must succeed, with explicit environment variables for this one call (`GIT_INDEX_FILE`, say; the
+    /// default stays stripped) and `input` on its standard input.
+    pub(crate) fn read_with(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        env: &[(&str, &Path)],
+        input: &[u8],
+    ) -> Result<Vec<u8>, GitError> {
+        use std::io::Write;
+        let mut command = self.command(dir, args);
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let program = self.program.clone();
+        let spawn = |source: io::Error| {
+            if source.kind() == io::ErrorKind::NotFound {
+                GitError::Missing {
+                    program: program.clone(),
+                }
+            } else {
+                GitError::Spawn {
+                    program: program.clone(),
+                    source,
+                }
+            }
+        };
+        let mut child = command.spawn().map_err(spawn)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            // A git that exits early closes the pipe: its own message says why.
+            let _ = stdin.write_all(input);
+        }
+        let output = child.wait_with_output().map_err(spawn)?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(Self::rejected(dir, args, &output))
+        }
+    }
+
     pub(crate) fn rejected(dir: &Path, args: &[&str], output: &Output) -> GitError {
         let stderr = String::from_utf8_lossy(&output.stderr);
         Self::failure(dir, format!("git {}", args.join(" ")), &stderr)

@@ -912,3 +912,119 @@ fn a_running_session_is_not_forgotten_and_a_folder_without_git_is_unreadable() {
     assert!(!app.forget_missing_session(&record.id));
     assert!(app.session(&record.id).is_some());
 }
+
+fn index_of(record: &SessionRecord) -> PathBuf {
+    record
+        .worktree
+        .join(git(&record.worktree, &["rev-parse", "--git-path", "index"]).trim())
+}
+
+#[test]
+fn a_forced_remove_of_a_worktree_git_cannot_read_removes_nothing() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    write(&record.worktree, "dirty.txt", "precious\n");
+    fs::write(index_of(&record), "garbage").expect("corrupt");
+    let err = remove_forced(&cli(), &record, OURS).expect_err("refused");
+    assert!(err.to_string().contains("cannot be read"), "{err}");
+    assert_eq!(
+        fs::read_to_string(record.worktree.join("dirty.txt")).expect("kept"),
+        "precious\n"
+    );
+    assert!(exists(&root, &format!("refs/heads/{}", record.branch)));
+    assert_eq!(kept(&root), "");
+}
+
+#[test]
+fn a_keep_that_fails_leaves_the_index_and_the_files_as_they_were() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    work(&record, "a.txt");
+    write(&record.worktree, "a.txt", "changed\n");
+    write(&record.worktree, "staged.txt", "staged\n");
+    git(&record.worktree, &["add", "staged.txt"]);
+    write(&record.worktree, "loose.txt", "loose\n");
+    let before = fs::read(index_of(&record)).expect("index");
+    // A file where the refs' folder should be: the refs cannot be written, after the wip commit was made.
+    fs::write(root.join(".git").join("refs").join("gvade"), "in the way").expect("blocked");
+    let err = remove_forced(&cli(), &record, OURS).expect_err("refused");
+    assert!(err.to_string().contains("update-ref"), "{err}");
+    assert_eq!(fs::read(index_of(&record)).expect("index"), before);
+    assert_eq!(
+        fs::read_to_string(record.worktree.join("a.txt")).expect("a"),
+        "changed\n"
+    );
+    assert!(record.worktree.join("loose.txt").is_file());
+    let leftovers: Vec<_> = fs::read_dir(index_of(&record).parent().expect("folder"))
+        .expect("listed")
+        .flatten()
+        .filter(|one| one.file_name().to_string_lossy().starts_with("index.gvade"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+    assert!(exists(&root, &format!("refs/heads/{}", record.branch)));
+}
+
+#[test]
+fn a_taken_companion_or_a_folder_clash_moves_the_whole_set_to_the_next_number() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    work(&record, "a.txt");
+    write(&record.worktree, "dirty.txt", "x\n");
+    let old = tip(&root, &record.branch);
+    git(&root, &["update-ref", "refs/gvade/removed/s1-wip", &old]);
+    git(&root, &["update-ref", "refs/gvade/removed/s1-2/x", &old]);
+    assert_eq!(
+        remove_forced(&cli(), &record, OURS).expect("removed"),
+        RemoveOutcome::Removed
+    );
+    assert!(!exists(&root, "refs/gvade/removed/s1"), "no half set");
+    assert_eq!(tip(&root, "refs/gvade/removed/s1-3"), old);
+    assert_eq!(tip(&root, "refs/gvade/removed/s1-3-wip^"), old);
+}
+
+#[test]
+fn the_wip_commit_keeps_what_was_staged_as_its_second_parent() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    write(&record.worktree, "b.txt", "staged\n");
+    git(&record.worktree, &["add", "b.txt"]);
+    write(&record.worktree, "b.txt", "edited\n");
+    assert_eq!(
+        remove_forced(&cli(), &record, OURS).expect("removed"),
+        RemoveOutcome::Removed
+    );
+    let wip = "refs/gvade/removed/s1-wip";
+    assert_eq!(
+        git(&root, &["show", &format!("{wip}:b.txt")]).trim(),
+        "edited"
+    );
+    assert_eq!(
+        git(&root, &["show", &format!("{wip}^2:b.txt")]).trim(),
+        "staged"
+    );
+}
+
+#[test]
+fn a_relative_gitdir_entry_of_a_missing_worktree_is_forgotten() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    let admin = root.join(".git").join("worktrees");
+    let entry = fs::read_dir(&admin)
+        .expect("admin")
+        .flatten()
+        .next()
+        .expect("entry")
+        .path();
+    fs::remove_dir_all(&record.worktree).expect("deleted");
+    fs::write(entry.join("gitdir"), "../../../.claude/worktrees/s1/.git\n").expect("relative");
+    assert_eq!(
+        remove(&cli(), &record, OURS).expect("removed"),
+        RemoveOutcome::Removed
+    );
+    assert!(!entry.exists(), "the entry is forgotten");
+}

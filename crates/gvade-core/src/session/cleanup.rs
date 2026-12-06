@@ -141,11 +141,6 @@ fn branch_tip(git: &GitCli, root: &Path, branch: &str) -> Result<Option<String>,
     Ok(out.status.success().then(|| text_of(&out.stdout)))
 }
 
-fn ref_exists(git: &GitCli, root: &Path, reference: &str) -> Result<bool, GitError> {
-    let out = git.run(root, &["rev-parse", "--verify", "--quiet", reference])?;
-    Ok(out.status.success())
-}
-
 fn is_ancestor(git: &GitCli, root: &Path, older: &str, newer: &str) -> Result<bool, GitError> {
     let args = ["merge-base", "--is-ancestor", older, newer];
     let out = git.run(root, &args)?;
@@ -315,101 +310,142 @@ fn plain_refusals(git: &GitCli, subject: &Subject) -> Result<Vec<Refusal>, GitEr
     Ok(reasons)
 }
 
-/// The first of `<name>`, `<name>-2`… none of whose refs (`-head`, `-wip` too) exist.
-fn free_name(git: &GitCli, root: &Path, name: &str) -> Result<String, GitError> {
-    for number in 1_u32.. {
+/// A commit of the uncommitted changes (tracked and untracked) on top of `parent`, as `git stash` does: its first
+/// parent is `parent`, its second a commit of what was staged (the index as it was), so a file staged as one thing
+/// and edited to another keeps both. It is built in a temporary copy of the worktree's index (`GIT_INDEX_FILE`):
+/// the real index and the files are never written. A read error other than "no index" is an error.
+fn wip_commit(git: &GitCli, worktree: &Path, parent: &str, name: &str) -> Result<String, GitError> {
+    let index = git.git_path(worktree, "index")?;
+    let temp = index.with_file_name(format!("index.gvade-{}", std::process::id()));
+    let copied = match fs::copy(&index, &temp) {
+        Ok(_) => true,
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => false,
+        Err(source) => {
+            let _ = fs::remove_file(&temp);
+            return Err(GitError::Spawn {
+                program: index,
+                source,
+            });
+        }
+    };
+    let made = (|| {
+        let env = [("GIT_INDEX_FILE", temp.as_path())];
+        if !copied {
+            git.read_with(worktree, &["read-tree", "HEAD"], &env, b"")?;
+        }
+        let staged_tree = text_of(&git.read_with(worktree, &["write-tree"], &env, b"")?);
+        git.read_with(worktree, &["add", "--all"], &env, b"")?;
+        let tree = text_of(&git.read_with(worktree, &["write-tree"], &env, b"")?);
+        let staged = commit_tree(
+            git,
+            worktree,
+            &staged_tree,
+            &[parent],
+            &format!("gvade: index of {name}"),
+        )?;
+        commit_tree(
+            git,
+            worktree,
+            &tree,
+            &[parent, &staged],
+            &format!("gvade: uncommitted changes of {name}"),
+        )
+    })();
+    let _ = fs::remove_file(&temp);
+    made
+}
+
+fn commit_tree(
+    git: &GitCli,
+    dir: &Path,
+    tree: &str,
+    parents: &[&str],
+    message: &str,
+) -> Result<String, GitError> {
+    let mut args = vec![
+        "-c",
+        "user.name=gvade",
+        "-c",
+        "user.email=gvade@localhost",
+        "-c",
+        "commit.gpgsign=false",
+        "commit-tree",
+        tree,
+    ];
+    for parent in parents {
+        args.push("-p");
+        args.push(parent);
+    }
+    args.push("-m");
+    args.push(message);
+    Ok(text_of(&git.read(dir, &args)?))
+}
+
+/// Writes the refs in one transaction (`create`: none is written over another, all or none), under `<name>`,
+/// then `<name>-2`, `<name>-3`… when a name is taken (any of the three, or a ref that clashes as a folder).
+fn write_refs(
+    git: &GitCli,
+    root: &Path,
+    name: &str,
+    refs: &[(&str, &str)],
+) -> Result<(), GitError> {
+    for number in 1_u32..=100 {
         let candidate = if number == 1 {
             name.to_owned()
         } else {
             format!("{name}-{number}")
         };
-        let mut taken = false;
-        for suffix in ["", "-head", "-wip"] {
-            if ref_exists(git, root, &format!("{REMOVED}{candidate}{suffix}"))? {
-                taken = true;
-            }
+        let mut script = String::new();
+        for (suffix, commit) in refs {
+            script.push_str(&format!("create {REMOVED}{candidate}{suffix} {commit}\n"));
         }
-        if !taken {
-            return Ok(candidate);
-        }
-    }
-    unreachable!("a free name is found before the numbers run out")
-}
-
-/// A commit of the uncommitted changes (tracked and untracked) on top of `parent`, made through the worktree's own
-/// index, which is put back as it was, so no file and no staged state changes.
-fn wip_commit(git: &GitCli, worktree: &Path, parent: &str, name: &str) -> Result<String, GitError> {
-    let index = git.git_path(worktree, "index")?;
-    let saved = fs::read(&index).ok();
-    let made = (|| {
-        git.read(worktree, &["add", "--all"])?;
-        let tree = text_of(&git.read(worktree, &["write-tree"])?);
-        let message = format!("gvade: uncommitted changes of {name}");
-        let out = git.read(
-            worktree,
-            &[
-                "-c",
-                "user.name=gvade",
-                "-c",
-                "user.email=gvade@localhost",
-                "-c",
-                "commit.gpgsign=false",
-                "commit-tree",
-                &tree,
-                "-p",
-                parent,
-                "-m",
-                &message,
-            ],
-        )?;
-        Ok(text_of(&out))
-    })();
-    match saved {
-        Some(bytes) => {
-            let _ = fs::write(&index, bytes);
-        }
-        None => {
-            let _ = fs::remove_file(&index);
+        match git.read_with(root, &["update-ref", "--stdin"], &[], script.as_bytes()) {
+            Ok(_) => return Ok(()),
+            Err(GitError::Failed { stderr, .. }) if number < 100 && stderr.contains("exist") => {}
+            Err(other) => return Err(other),
         }
     }
-    made
+    unreachable!("the last attempt returns")
 }
 
-/// Writes what the removal would lose under `refs/gvade/removed/`; fails (and nothing is removed) when a ref cannot be
-/// written.
+/// Writes what the removal would lose under `refs/gvade/removed/` (see the module's docs); fails, and nothing is
+/// removed, when a ref cannot be written or the worktree cannot be read (its changes could not be kept).
 fn keep(git: &GitCli, subject: &Subject, tip: Option<&str>) -> Result<(), GitError> {
-    let root = subject.root;
     let head = head_of(git, subject.worktree)?;
-    let dirty = matches!(
-        uncommitted_of(git, subject.worktree)?,
-        Uncommitted::Dirty(_)
-    );
+    let status = uncommitted_of(git, subject.worktree)?;
+    if status == Uncommitted::Unreadable {
+        return Err(GitError::Failed {
+            command: "git status".to_owned(),
+            stderr: format!(
+                "{} cannot be read, so its changes cannot be kept; nothing was removed",
+                subject.worktree.display()
+            ),
+        });
+    }
     if tip.is_none() && head.is_none() {
         return Ok(());
     }
-    let name = free_name(git, root, &subject.name)?;
-    let write = |suffix: &str, commit: &str| -> Result<(), GitError> {
-        let reference = format!("{REMOVED}{name}{suffix}");
-        git.read(root, &["update-ref", &reference, commit])?;
-        Ok(())
-    };
+    let mut wip = None;
+    if let (Some(head), Uncommitted::Dirty(_)) = (&head, status) {
+        wip = Some(wip_commit(git, subject.worktree, head, &subject.name)?);
+    }
+    let mut refs: Vec<(&str, &str)> = Vec::new();
     if let Some(tip) = tip {
-        write("", tip)?;
+        refs.push(("", tip));
     }
-    if let Some(head) = &head {
-        if Some(head.as_str()) != tip {
-            write("-head", head)?;
-        }
-        if dirty {
-            let wip = wip_commit(git, subject.worktree, head, &subject.name)?;
-            write("-wip", &wip)?;
-        }
+    if let Some(head) = &head
+        && Some(head.as_str()) != tip
+    {
+        refs.push(("-head", head));
     }
-    Ok(())
+    if let Some(wip) = &wip {
+        refs.push(("-wip", wip));
+    }
+    write_refs(git, subject.root, &subject.name, &refs)
 }
 
 /// Forgets git's entry of one missing worktree, and only that one (not `git worktree prune`, which takes every
-/// prunable entry of the repository, other tools' too).
+/// prunable entry of the repository, other tools' too). A relative `gitdir` is read from the entry's folder.
 fn forget_entry(git: &GitCli, root: &Path, worktree: &Path) -> Result<(), GitError> {
     let admin = git.git_path(root, "worktrees")?;
     let Ok(read) = fs::read_dir(&admin) else {
@@ -420,7 +456,7 @@ fn forget_entry(git: &GitCli, root: &Path, worktree: &Path) -> Result<(), GitErr
         let Ok(text) = fs::read(entry.path().join("gitdir")) else {
             continue;
         };
-        if canon(&path_from(line(&text))) == wanted {
+        if canon(&entry.path().join(path_from(line(&text)))) == wanted {
             fs::remove_dir_all(entry.path()).map_err(|source| GitError::Spawn {
                 program: entry.path(),
                 source,
@@ -441,7 +477,18 @@ fn drop_worktree(git: &GitCli, root: &Path, worktree: &Path, forced: bool) -> Re
         git.read(root, &args)?;
         Ok(())
     } else {
-        forget_entry(git, root, worktree)
+        forget_entry(git, root, worktree)?;
+        // Fail closed: an entry that could not be matched is still in git's list.
+        if listing(git, root)?
+            .iter()
+            .any(|one| same_path(&one.path, worktree))
+        {
+            return Err(GitError::Failed {
+                command: "git worktree".to_owned(),
+                stderr: format!("the entry of {} could not be forgotten", worktree.display()),
+            });
+        }
+        Ok(())
     }
 }
 
