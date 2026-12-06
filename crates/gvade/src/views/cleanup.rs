@@ -1,5 +1,6 @@
 //! The cleanup view (T7 done-when 19, the listing): the ended sessions of the active workspace with branch, base and
-//! the state of each, and the worktrees nobody recorded, marked. Read only; Esc closes it.
+//! the state of each, and the worktrees nobody recorded, marked. An ended session can be removed; a refused removal asks
+//! again before forcing it. Esc drops that question, else closes the view.
 
 use freya::prelude::*;
 use gvade_core::tokens::{
@@ -32,7 +33,7 @@ impl Component for CleanupView {
             .border(Border::new().fill(theme::color(OSCURO.filete)).width(1.))
             .on_global_key_down(move |event: Event<KeyboardEventData>| {
                 if event.key == Key::Named(NamedKey::Escape) {
-                    model.write().close_cleanup();
+                    model.write().escape_cleanup();
                 }
             })
             .child(text(strings::CLEANUP_DIALOG, LETRA_100, OSCURO.tinta));
@@ -40,12 +41,18 @@ impl Component for CleanupView {
         let height = Platform::get().current_window().root_size.read().height;
         let room = (height - OBJETIVO_TACTIL * 4.).max(OBJETIVO_TACTIL);
         let mut list = rect().width(Size::fill()).spacing(ESPACIO_12);
+        let removing = model.read().removing();
+        if let Some(ask) = &view.confirm {
+            list = list.child(text(&ask.text, LETRA_90, OSCURO.tinta));
+        }
+        let asking = view.confirm.is_some();
+        let rows = if asking { &[][..] } else { &view.rows[..] };
         if view.loading {
             list = list.child(text(strings::CLEANUP_LOADING, LETRA_90, OSCURO.tinta_2));
-        } else if view.rows.is_empty() {
+        } else if view.rows.is_empty() && !asking {
             list = list.child(text(strings::CLEANUP_NONE, LETRA_90, OSCURO.tinta_2));
         }
-        for row in &view.rows {
+        for row in rows {
             let (state, ink) = match &row.status {
                 Ok(status) => (strings::cleanup_state(status), OSCURO.tinta),
                 Err(error) => (error.clone(), OSCURO.estado.fallido),
@@ -55,18 +62,26 @@ impl Component for CleanupView {
                 LETRA_90,
                 ink,
             ));
+            let id = row.id.clone();
+            list = list.child(
+                action(strings::CLEANUP_REMOVE, move || {
+                    model.write().remove_session(&id)
+                })
+                .named(strings::cleanup_remove_named(&row.name))
+                .disabled(removing),
+            );
         }
-        if !view.unrecorded.is_empty() {
+        if !view.unrecorded.is_empty() && !asking {
             list = list.child(text(strings::CLEANUP_UNRECORDED, LETRA_90, OSCURO.tinta_2));
         }
-        for item in &view.unrecorded {
+        for item in view.unrecorded.iter().filter(|_| !asking) {
             list = list.child(text(
                 &strings::cleanup_unrecorded(item),
                 LETRA_90,
                 OSCURO.tinta,
             ));
         }
-        if let Some(error) = &view.error {
+        for error in view.error.iter().chain(&view.refused) {
             list = list.child(text(error, LETRA_90, OSCURO.estado.fallido));
         }
         card = card.child(
@@ -77,14 +92,22 @@ impl Component for CleanupView {
                 .max_height(Size::px(room))
                 .child(list),
         );
-        card = card.child(
-            rect()
-                .horizontal()
-                .spacing(ESPACIO_8)
-                .child(action(strings::CLEANUP_CLOSE, move || {
-                    model.write().close_cleanup()
-                })),
-        );
+        let mut buttons = rect().horizontal().spacing(ESPACIO_8);
+        if let Some(ask) = &view.confirm {
+            let id = ask.id.clone();
+            buttons = buttons
+                .child(action(strings::CANCEL, move || {
+                    model.write().escape_cleanup()
+                }))
+                .child(action(strings::CLEANUP_FORCE, move || {
+                    model.write().confirm_removal(&id)
+                }));
+        } else {
+            buttons = buttons.child(action(strings::CLEANUP_CLOSE, move || {
+                model.write().close_cleanup()
+            }));
+        }
+        card = card.child(buttons);
         rect()
             .position(Position::new_absolute().top(0.).left(0.))
             .expanded()

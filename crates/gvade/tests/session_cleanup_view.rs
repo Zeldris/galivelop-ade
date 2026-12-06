@@ -1,4 +1,4 @@
-//! The cleanup view's listing (T7 done-when 19, read only): headless over the model, on temp repos.
+//! The cleanup view (T7 done-when 9 and 19: listing, remove and forced remove): headless over the model, on temp repos.
 
 #[path = "../../gvade-core/tests/common/mod.rs"]
 mod common;
@@ -301,4 +301,132 @@ fn a_digit_key_answers_nothing_while_the_view_or_a_dialog_is_open() {
     );
     model.cancel_close();
     assert!(model.answer_permission_key(&id, version, 0), "uncovered");
+}
+
+/// What is on the disk and in the records after a removal, or after none.
+fn left(model: &Model, one: &SessionRecord, file: &Path) -> (bool, bool, bool, bool) {
+    let branch = git(&one.workspace_root, &["branch", "--list", &one.branch]);
+    let saved = StateFile::at(file).load().expect("loads").state;
+    (
+        one.worktree.exists(),
+        !branch.trim().is_empty(),
+        model.state().session(&one.id).is_some(),
+        saved.session(&one.id).is_some(),
+    )
+}
+
+const ALL_THERE: (bool, bool, bool, bool) = (true, true, true, true);
+const ALL_GONE: (bool, bool, bool, bool) = (false, false, false, false);
+
+fn kept_refs(root: &Path) -> String {
+    git(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            "refs/gvade",
+        ],
+    )
+    .trim()
+    .to_owned()
+}
+
+/// The view open on one ended session, with a commit its base does not have when `ahead`.
+fn viewing(dir: &Path, ahead: bool) -> (Model, SessionRecord, PathBuf) {
+    let root = setup(dir);
+    let one = record(&root, "one", true);
+    if ahead {
+        write(&one.worktree, "u.txt", "x\n");
+        commit(&one.worktree, "u");
+    }
+    let file = dir.join("state.json");
+    let mut model = model_with(&root, vec![one.clone()], &file);
+    model.open_cleanup(&root);
+    settle(&mut model);
+    (model, one, file)
+}
+
+#[test]
+fn a_clean_merged_session_is_removed_with_its_record() {
+    let dir = scratch();
+    let (mut model, one, file) = viewing(dir.path(), false);
+    model.remove_session(&one.id);
+    let jobs = model.take_jobs();
+    model.remove_session(&one.id);
+    assert!(!model.has_jobs(), "a second click does nothing");
+    for job in jobs {
+        let outcome = job.run();
+        model.apply(outcome);
+    }
+    settle(&mut model);
+    assert_eq!(left(&model, &one, &file), ALL_GONE);
+    assert!(model.cleanup().expect("open").rows.is_empty());
+    assert_eq!(kept_refs(&one.workspace_root), "");
+}
+
+#[test]
+fn a_refused_removal_asks_and_cancel_keeps_everything() {
+    let dir = scratch();
+    let (mut model, one, file) = viewing(dir.path(), true);
+    model.remove_session(&one.id);
+    settle(&mut model);
+    let ask = model
+        .cleanup()
+        .expect("open")
+        .confirm
+        .clone()
+        .expect("asks");
+    assert_eq!(ask.id, one.id);
+    assert!(ask.text.contains("not in its base"), "{}", ask.text);
+    assert!(ask.text.contains("refs/gvade/removed/one"), "{}", ask.text);
+    model.escape_cleanup();
+    assert!(model.cleanup().expect("open").confirm.is_none());
+    model.confirm_removal(&one.id);
+    settle(&mut model);
+    assert_eq!(left(&model, &one, &file), ALL_THERE);
+}
+
+#[test]
+fn a_confirmed_forced_removal_removes_and_keeps_the_ref() {
+    let dir = scratch();
+    let (mut model, one, file) = viewing(dir.path(), true);
+    let tip = git(&one.worktree, &["rev-parse", "HEAD"]).trim().to_owned();
+    model.remove_session(&one.id);
+    settle(&mut model);
+    model.confirm_removal("id-someone-else");
+    settle(&mut model);
+    assert_eq!(left(&model, &one, &file), ALL_THERE);
+    model.confirm_removal(&one.id);
+    // The person leaves before git answers: the removal still reaches the records, and no view comes back.
+    model.close_cleanup();
+    settle(&mut model);
+    assert!(model.cleanup().is_none());
+    assert_eq!(left(&model, &one, &file), ALL_GONE);
+    assert_eq!(
+        kept_refs(&one.workspace_root),
+        format!("refs/gvade/removed/one {tip}")
+    );
+}
+
+#[test]
+fn another_lock_is_shown_and_never_forced() {
+    for ahead in [false, true] {
+        let dir = scratch();
+        let (mut model, one, file) = viewing(dir.path(), ahead);
+        let path = one.worktree.to_string_lossy().into_owned();
+        git(
+            &one.workspace_root,
+            &["worktree", "lock", "--reason", "theirs", &path],
+        );
+        model.remove_session(&one.id);
+        settle(&mut model);
+        let view = model.cleanup().expect("open");
+        assert!(view.confirm.is_none(), "no forced option (ahead {ahead})");
+        let told = view.refused.clone().expect("told");
+        assert!(told.contains("locked: theirs"), "{told}");
+        model.confirm_removal(&one.id);
+        settle(&mut model);
+        assert_eq!(left(&model, &one, &file), ALL_THERE);
+        assert_eq!(kept_refs(&one.workspace_root), "");
+    }
 }

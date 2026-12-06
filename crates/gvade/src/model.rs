@@ -12,7 +12,11 @@ use std::time::SystemTime;
 
 use gvade_core::agent::offered::{Offered, offered};
 use gvade_core::git::GitCli;
-use gvade_core::session::cleanup::{CleanupStatus, Unrecorded, list_unrecorded, status};
+use gvade_core::session::cleanup::{
+    CleanupStatus, Refusal, RemoveOutcome, Unrecorded, list_unrecorded, remove, remove_forced,
+    status,
+};
+use gvade_core::session::lock::{lock_reason, locked_worktrees};
 use gvade_core::session::{
     LiveSession, OpenSessions, Preview, SessionRecord, SessionState, Transcript, preview,
     suggested_name,
@@ -199,6 +203,21 @@ enum Work {
         ticket: u64,
         records: Vec<SessionRecord>,
     },
+    /// Removes an ended session's worktree and branch; `forced` only after the person confirmed it.
+    Remove {
+        record: Box<SessionRecord>,
+        forced: bool,
+        ticket: u64,
+    },
+}
+
+/// The second confirmation of a removal that was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupConfirm {
+    /// The session it is for.
+    pub id: String,
+    /// What would be lost and where it is kept.
+    pub text: String,
 }
 
 /// What the cleanup view shows of one ended session.
@@ -225,6 +244,10 @@ pub struct Cleanup {
     pub loading: bool,
     /// Why the worktrees could not be listed.
     pub error: Option<String>,
+    /// The forced removal waiting for the person.
+    pub confirm: Option<CleanupConfirm>,
+    /// Why the last removal did not happen, when it cannot be forced.
+    pub refused: Option<String>,
     ticket: u64,
 }
 
@@ -278,6 +301,12 @@ enum Answer {
         ticket: u64,
         rows: Vec<CleanupRow>,
         unrecorded: Result<Vec<Unrecorded>, String>,
+    },
+    Removal {
+        record: Box<SessionRecord>,
+        forced: bool,
+        ticket: u64,
+        result: Result<RemoveOutcome, String>,
     },
 }
 
@@ -373,6 +402,16 @@ impl Job {
                     ticket,
                 }
             }
+            Work::Remove {
+                record,
+                forced,
+                ticket,
+            } => Answer::Removal {
+                result: removal(&record, forced),
+                record,
+                forced,
+                ticket,
+            },
             Work::Preview { root, ticket } => {
                 let git = GitCli::default();
                 Answer::Previewed {
@@ -457,6 +496,8 @@ pub struct Model {
     opened: Option<OpenedSession>,
     /// The cleanup view, while it is open.
     cleanup: Option<Cleanup>,
+    /// The session being removed: one removal at a time, whatever happens to the view.
+    removing: Option<String>,
     /// The workspace whose close waits for the person's yes (sessions have a turn running).
     closing: Option<PathBuf>,
 }
@@ -636,6 +677,7 @@ impl Model {
             agents: offered(),
             new_session: None,
             cleanup: None,
+            removing: None,
             opened: None,
         };
         // The active one is scanned first.
@@ -772,6 +814,12 @@ impl Model {
                     }
                 }
             }
+            Answer::Removal {
+                record,
+                forced,
+                ticket,
+                result,
+            } => self.removed(&record, forced, ticket, result),
             Answer::Card { root, ticket, card } => {
                 if let Some(session) = self.sessions.get_mut(&root)
                     && session.card_ticket == ticket
@@ -1304,8 +1352,30 @@ impl Model {
             return;
         }
         self.switch(root);
+        self.cleanup = Some(Cleanup {
+            root: root.to_path_buf(),
+            rows: Vec::new(),
+            unrecorded: Vec::new(),
+            loading: true,
+            error: None,
+            confirm: None,
+            refused: None,
+            ticket: 0,
+        });
+        self.load_cleanup();
+    }
+
+    /// Reads (again) what the open cleanup view shows; an older read in flight is then ignored.
+    fn load_cleanup(&mut self) {
+        let Some(view) = self.cleanup.as_mut() else {
+            return;
+        };
         self.tickets += 1;
         let ticket = self.tickets;
+        view.ticket = ticket;
+        view.loading = true;
+        view.error = None;
+        let root = view.root.clone();
         let records: Vec<SessionRecord> = self
             .state
             .sessions()
@@ -1313,16 +1383,8 @@ impl Model {
             .filter(|record| record.workspace_root == root)
             .cloned()
             .collect();
-        self.cleanup = Some(Cleanup {
-            root: root.to_path_buf(),
-            rows: Vec::new(),
-            unrecorded: Vec::new(),
-            loading: true,
-            error: None,
-            ticket,
-        });
         self.queue(Work::Cleanup {
-            root: root.to_path_buf(),
+            root,
             ticket,
             records,
         });
@@ -1331,6 +1393,108 @@ impl Model {
     /// Closes the cleanup view.
     pub fn close_cleanup(&mut self) {
         self.cleanup = None;
+    }
+
+    /// Esc: drops the pending confirmation, else closes the view.
+    pub fn escape_cleanup(&mut self) {
+        match self.cleanup.as_mut() {
+            Some(view) if view.confirm.is_some() => view.confirm = None,
+            _ => self.cleanup = None,
+        }
+    }
+
+    /// Whether a removal is running.
+    pub fn removing(&self) -> bool {
+        self.removing.is_some()
+    }
+
+    /// Removes the listed session with this id; refused, the view asks before forcing it.
+    pub fn remove_session(&mut self, id: &str) {
+        let listed = self
+            .cleanup
+            .as_ref()
+            .is_some_and(|view| view.confirm.is_none() && view.rows.iter().any(|row| row.id == id));
+        if listed {
+            self.queue_removal(id, false);
+        }
+    }
+
+    /// The forced removal, only of the session the confirmation on screen names.
+    pub fn confirm_removal(&mut self, id: &str) {
+        let asked = self
+            .cleanup
+            .as_ref()
+            .and_then(|view| view.confirm.as_ref())
+            .is_some_and(|ask| ask.id == id);
+        if asked {
+            self.queue_removal(id, true);
+        }
+    }
+
+    fn queue_removal(&mut self, id: &str, forced: bool) {
+        let (None, Some(view)) = (&self.removing, self.cleanup.as_mut()) else {
+            return;
+        };
+        let Some(record) = self.state.session(id).filter(|one| one.ended.is_some()) else {
+            return;
+        };
+        view.confirm = None;
+        view.refused = None;
+        let ticket = view.ticket;
+        let record = Box::new(record.clone());
+        self.removing = Some(id.to_owned());
+        self.queue(Work::Remove {
+            record,
+            forced,
+            ticket,
+        });
+    }
+
+    /// A done removal always reaches the records; a refusal only the view that asked for it.
+    fn removed(
+        &mut self,
+        record: &SessionRecord,
+        forced: bool,
+        ticket: u64,
+        result: Result<RemoveOutcome, String>,
+    ) {
+        self.removing = None;
+        let root = &record.workspace_root;
+        match result {
+            Ok(RemoveOutcome::Removed) => {
+                self.state.forget_missing_session(&record.id);
+                self.save();
+                self.drop_stale_pane();
+                if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
+                    view.rows.retain(|row| row.id != record.id);
+                    self.load_cleanup();
+                }
+            }
+            Ok(RemoveOutcome::Refused(reasons)) => {
+                let Some(view) = self.cleanup.as_mut().filter(|view| view.ticket == ticket) else {
+                    return;
+                };
+                let locked = reasons
+                    .iter()
+                    .any(|one| matches!(one, Refusal::Locked { .. }));
+                if forced || locked {
+                    view.refused = Some(strings::cleanup_refused(&record.name, &reasons));
+                } else {
+                    view.confirm = Some(CleanupConfirm {
+                        id: record.id.clone(),
+                        text: strings::cleanup_confirm(&record.name, &reasons),
+                    });
+                }
+            }
+            // It may have stopped half way: the list is read again.
+            Err(error) => match self.cleanup.as_mut().filter(|view| &view.root == root) {
+                Some(view) => {
+                    view.refused = Some(error);
+                    self.load_cleanup();
+                }
+                None => self.notices.push(error),
+            },
+        }
     }
 
     /// Drops the dialog when the workspace it is for is not the one shown.
@@ -1727,6 +1891,36 @@ impl Model {
             self.notices.push(notice);
         }
     }
+}
+
+/// Runs the removal. Core looks at the lock only after the plain refusals, so another's lock is looked for here too:
+/// a locked worktree is never offered to force.
+fn removal(record: &SessionRecord, forced: bool) -> Result<RemoveOutcome, String> {
+    let git = GitCli::default();
+    let pid = std::process::id();
+    let told = |error| strings::git_error(&error);
+    if forced {
+        return remove_forced(&git, record, pid).map_err(told);
+    }
+    let outcome = remove(&git, record, pid).map_err(told)?;
+    if outcome == RemoveOutcome::Removed {
+        return Ok(outcome);
+    }
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let ours = lock_reason(pid, &record.id);
+    let theirs = locked_worktrees(&git, &record.workspace_root)
+        .map_err(told)?
+        .into_iter()
+        .find(|lock| {
+            real(&lock.worktree) == real(&record.worktree)
+                && lock.reason.as_deref() != Some(ours.as_str())
+        });
+    Ok(match theirs {
+        Some(lock) => RemoveOutcome::Refused(vec![Refusal::Locked {
+            reason: lock.reason,
+        }]),
+        None => outcome,
+    })
 }
 
 fn row_of(record: &SessionRecord) -> SessionRow {

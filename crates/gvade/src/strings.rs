@@ -448,6 +448,56 @@ pub const CLEANUP_LOADING: &str = "Reading the sessions\u{2026}";
 pub const CLEANUP_NONE: &str = "No ended sessions.";
 pub const CLEANUP_UNRECORDED: &str = "Worktrees no session recorded";
 pub const CLEANUP_CLOSE: &str = "Close";
+pub const CLEANUP_REMOVE: &str = "Remove";
+pub const CLEANUP_FORCE: &str = "Remove anyway";
+
+/// The Remove button of one session, for assistive technology.
+pub fn cleanup_remove_named(name: &str) -> String {
+    format!("Remove {name}")
+}
+
+fn refusals(reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
+    use gvade_core::session::cleanup::Refusal;
+    let told: Vec<String> = reasons
+        .iter()
+        .map(|reason| match reason {
+            Refusal::NotMerged => "commits that are not in its base".to_owned(),
+            Refusal::BaseMissing => {
+                "its base is gone, so its commits may be nowhere else".to_owned()
+            }
+            Refusal::Uncommitted { files } => format!("{files} uncommitted file(s)"),
+            Refusal::Unreadable => "the worktree cannot be read".to_owned(),
+            Refusal::Unpushed { commits } => format!("{commits} commit(s) not pushed"),
+            Refusal::HeadOnNoBranch => "commits in the worktree that no branch has".to_owned(),
+            Refusal::BranchNotInHead => {
+                "a branch that is not in its upstream or the current commit".to_owned()
+            }
+            Refusal::Locked { reason } => format!(
+                "the worktree is locked: {}",
+                reason.as_deref().unwrap_or("no reason given")
+            ),
+            Refusal::OutsideWorktrees => "it is not under .claude/worktrees".to_owned(),
+            Refusal::NotAGoneWorktree => "it is not a worktree whose gitdir is gone".to_owned(),
+            Refusal::Recorded => "a session records it".to_owned(),
+        })
+        .collect();
+    told.join("; ")
+}
+
+/// A removal that did not happen and cannot be forced.
+pub fn cleanup_refused(name: &str, reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
+    format!("{name} was not removed: {}.", refusals(reasons))
+}
+
+/// The second confirmation: what would be lost, and where core keeps it (`refs/gvade/removed/`).
+pub fn cleanup_confirm(name: &str, reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
+    format!(
+        "Removing {name} would lose: {}. Before removing, git keeps them as refs/gvade/removed/{name} (the \
+         branch), {name}-wip (uncommitted changes) and {name}-head (a detached HEAD); if that name is taken, \
+         {name}-2, {name}-3 and so on.",
+        refusals(reasons)
+    )
+}
 
 /// The sidebar entry that opens the cleanup view of a workspace.
 pub fn cleanup_in(workspace: &str) -> String {
