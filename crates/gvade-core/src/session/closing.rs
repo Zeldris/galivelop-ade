@@ -1,0 +1,230 @@
+//! Running sessions and closing them (T7, Q-180): closing a workspace or the app ends its sessions with
+//! [`Agent::close`], after the caller was told which of them are in a turn. Worktrees and branches stay.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
+use std::time::SystemTime;
+
+use crate::agent::{Agent, AgentError, AgentEvent};
+use crate::git::GitCli;
+use crate::state::AppState;
+
+use super::SessionState;
+use super::lock::unlock_worktree;
+use super::states::StateTracker;
+
+/// A session whose agent is running in this process: its agent, its events and its followed state.
+pub struct LiveSession {
+    id: String,
+    workspace_root: PathBuf,
+    worktree: PathBuf,
+    agent: Box<dyn Agent>,
+    events: Receiver<AgentEvent>,
+    tracker: StateTracker,
+    closed: bool,
+}
+
+/// What closing one session did.
+#[derive(Debug)]
+pub struct CloseReport {
+    /// The ADE's id of the session.
+    pub id: String,
+    /// False when it was closed already: nothing was done.
+    pub did_close: bool,
+    /// Why the agent could not be closed cleanly; the session is recorded as ended anyway.
+    pub agent_error: Option<AgentError>,
+    /// Why the worktree could not be unlocked, when it could not.
+    pub unlock_error: Option<String>,
+}
+
+impl LiveSession {
+    /// A session with `agent` started, `events` the channel its `start_session` returned and `id` its record's id.
+    pub fn new(
+        id: impl Into<String>,
+        workspace_root: impl Into<PathBuf>,
+        worktree: impl Into<PathBuf>,
+        agent: Box<dyn Agent>,
+        events: Receiver<AgentEvent>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            workspace_root: workspace_root.into(),
+            worktree: worktree.into(),
+            agent,
+            events,
+            tracker: StateTracker::new(),
+            closed: false,
+        }
+    }
+
+    /// The ADE's id of the session.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The workspace it belongs to.
+    pub fn workspace_root(&self) -> &Path {
+        &self.workspace_root
+    }
+
+    /// The state followed so far.
+    pub fn state(&self) -> Option<SessionState> {
+        self.tracker.state()
+    }
+
+    /// Whether closing now would cut a turn short. Call [`Self::pump`] first so it is current.
+    pub fn would_interrupt(&self) -> bool {
+        !self.closed && self.tracker.turn_running()
+    }
+
+    fn record(&self, app: &mut AppState, now: SystemTime, changed: Option<SessionState>) {
+        if let Some(state) = changed {
+            app.set_session_state(&self.id, state);
+        }
+        if self.tracker.is_over() {
+            app.end_session(&self.id, now);
+        }
+    }
+
+    /// Reads every event waiting and records the state it leads to in `app`. Returns the state now.
+    pub fn pump(&mut self, app: &mut AppState, now: SystemTime) -> Option<SessionState> {
+        while let Ok(event) = self.events.try_recv() {
+            let changed = self.tracker.event(&event);
+            self.record(app, now, changed);
+        }
+        self.tracker.state()
+    }
+
+    /// Sends a prompt; the session is working until its turn ends.
+    pub fn prompt(
+        &mut self,
+        text: &str,
+        app: &mut AppState,
+        now: SystemTime,
+    ) -> Result<(), AgentError> {
+        self.agent.prompt(text)?;
+        let changed = self.tracker.prompt_sent();
+        self.record(app, now, changed);
+        Ok(())
+    }
+
+    /// One permission request of this session was answered or withdrawn.
+    pub fn permission_answered(&mut self, app: &mut AppState, now: SystemTime) {
+        let changed = self.tracker.permission_answered();
+        self.record(app, now, changed);
+    }
+
+    /// Ends the session: `close()` of the agent, the worktree unlocked, the record ended. Does nothing the second
+    /// time. The caller asked the person first when [`Self::would_interrupt`] said so.
+    pub fn close(
+        &mut self,
+        git: &GitCli,
+        pid: u32,
+        app: &mut AppState,
+        now: SystemTime,
+    ) -> CloseReport {
+        if self.closed {
+            return CloseReport {
+                id: self.id.clone(),
+                did_close: false,
+                agent_error: None,
+                unlock_error: None,
+            };
+        }
+        // What the agent already said is still true: read it first, so a failure is kept.
+        self.pump(app, now);
+        self.closed = true;
+        let agent_error = self.agent.close().err();
+        let changed = self.tracker.close();
+        self.record(app, now, changed);
+        let unlock_error =
+            unlock_worktree(git, &self.workspace_root, &self.worktree, pid, &self.id)
+                .err()
+                .map(|error| error.to_string());
+        CloseReport {
+            id: self.id.clone(),
+            did_close: true,
+            agent_error,
+            unlock_error,
+        }
+    }
+}
+
+/// The sessions running in this process.
+#[derive(Default)]
+pub struct OpenSessions {
+    sessions: Vec<LiveSession>,
+}
+
+impl OpenSessions {
+    /// No sessions.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a running session.
+    pub fn add(&mut self, session: LiveSession) {
+        self.sessions.push(session);
+    }
+
+    /// The session with this ADE id.
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut LiveSession> {
+        self.sessions.iter_mut().find(|one| one.id == id)
+    }
+
+    /// Reads the waiting events of every session into `app`.
+    pub fn pump(&mut self, app: &mut AppState, now: SystemTime) {
+        for session in &mut self.sessions {
+            session.pump(app, now);
+        }
+    }
+
+    /// The ids of the sessions of `workspace` (all of them when `None`) that closing would cut in a turn: what
+    /// the UI asks the person about first. Reads nothing new: call [`Self::pump`] first.
+    pub fn would_interrupt(&self, workspace: Option<&Path>) -> Vec<String> {
+        self.sessions
+            .iter()
+            .filter(|one| workspace.is_none_or(|root| one.workspace_root == root))
+            .filter(|one| one.would_interrupt())
+            .map(|one| one.id.clone())
+            .collect()
+    }
+
+    /// Closes the sessions of the workspace at `root`.
+    pub fn close_workspace(
+        &mut self,
+        root: &Path,
+        git: &GitCli,
+        pid: u32,
+        app: &mut AppState,
+        now: SystemTime,
+    ) -> Vec<CloseReport> {
+        self.close_where(Some(root), git, pid, app, now)
+    }
+
+    /// Closes every session: the app is closing.
+    pub fn close_all(
+        &mut self,
+        git: &GitCli,
+        pid: u32,
+        app: &mut AppState,
+        now: SystemTime,
+    ) -> Vec<CloseReport> {
+        self.close_where(None, git, pid, app, now)
+    }
+
+    fn close_where(
+        &mut self,
+        workspace: Option<&Path>,
+        git: &GitCli,
+        pid: u32,
+        app: &mut AppState,
+        now: SystemTime,
+    ) -> Vec<CloseReport> {
+        self.sessions
+            .iter_mut()
+            .filter(|one| workspace.is_none_or(|root| one.workspace_root == root))
+            .map(|one| one.close(git, pid, app, now))
+            .collect()
+    }
+}
