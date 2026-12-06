@@ -150,6 +150,10 @@ fn app_in(
                 .then_some(views::new_session::NewSessionDialog),
             )
             .maybe_child(
+                (model.read().screen() == Screen::Workspace && model.read().cleanup().is_some())
+                    .then_some(views::cleanup::CleanupView),
+            )
+            .maybe_child(
                 model
                     .read()
                     .pending_close()

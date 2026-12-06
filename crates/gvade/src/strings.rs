@@ -442,6 +442,63 @@ pub fn new_session_in(workspace: &str) -> String {
     format!("New session in {workspace}")
 }
 
+pub const CLEANUP_SIGN: &str = "Clean up sessions";
+pub const CLEANUP_DIALOG: &str = "Clean up sessions";
+pub const CLEANUP_LOADING: &str = "Reading the sessions\u{2026}";
+pub const CLEANUP_NONE: &str = "No ended sessions.";
+pub const CLEANUP_UNRECORDED: &str = "Worktrees no session recorded";
+pub const CLEANUP_CLOSE: &str = "Close";
+
+/// The sidebar entry that opens the cleanup view of a workspace.
+pub fn cleanup_in(workspace: &str) -> String {
+    format!("Clean up sessions in {workspace}")
+}
+
+/// One ended session in the cleanup view: its branch, base and the three states.
+pub fn cleanup_row(name: &str, branch: &str, base: &str, state: &str) -> String {
+    format!("{name}: {branch} (base {base}) \u{2014} {state}")
+}
+
+/// The three states of an ended session, in words.
+pub fn cleanup_state(status: &gvade_core::session::cleanup::CleanupStatus) -> String {
+    use gvade_core::session::cleanup::{Merged, Uncommitted, Unpushed};
+    let merged = match status.merged {
+        Merged::Yes => "merged".to_owned(),
+        Merged::No => "not merged".to_owned(),
+        Merged::BranchMissing => "branch gone".to_owned(),
+        Merged::BaseMissing => "base gone".to_owned(),
+    };
+    let uncommitted = match status.uncommitted {
+        Uncommitted::Clean => "clean".to_owned(),
+        Uncommitted::Dirty(n) => format!("{n} uncommitted"),
+        Uncommitted::WorktreeMissing => "worktree gone".to_owned(),
+        Uncommitted::Unreadable => "worktree unreadable".to_owned(),
+    };
+    let unpushed = match status.unpushed {
+        Unpushed::Synced => "pushed".to_owned(),
+        Unpushed::Commits(n) => format!("{n} not on upstream"),
+        Unpushed::NoUpstream => "no upstream".to_owned(),
+        Unpushed::BranchMissing => "branch gone".to_owned(),
+    };
+    format!("{merged}, {uncommitted}, {unpushed}")
+}
+
+/// One worktree no session recorded, marked foreign or orphan.
+pub fn cleanup_unrecorded(item: &gvade_core::session::cleanup::Unrecorded) -> String {
+    use gvade_core::session::cleanup::UnrecordedKind;
+    let mark = match item.kind {
+        UnrecordedKind::Foreign => "foreign",
+        UnrecordedKind::Orphan => "orphan",
+    };
+    let branch = item.branch.as_deref().unwrap_or("no branch");
+    let lock = if item.locked.is_some() {
+        ", locked"
+    } else {
+        ""
+    };
+    format!("[{mark}] {} ({branch}){lock}", item.name)
+}
+
 pub const NEW_SESSION_DIALOG: &str = "New session";
 pub const NEW_SESSION_SIGN: &str = "+ New session";
 pub const SESSION_NAME_FIELD: &str = "Session name";

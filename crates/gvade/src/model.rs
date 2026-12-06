@@ -12,6 +12,7 @@ use std::time::SystemTime;
 
 use gvade_core::agent::offered::{Offered, offered};
 use gvade_core::git::GitCli;
+use gvade_core::session::cleanup::{CleanupStatus, Unrecorded, list_unrecorded, status};
 use gvade_core::session::{
     LiveSession, OpenSessions, Preview, SessionRecord, SessionState, Transcript, preview,
     suggested_name,
@@ -192,6 +193,39 @@ enum Work {
         root: PathBuf,
         ticket: u64,
     },
+    /// Reads the cleanup state of the ended sessions and the worktrees nobody recorded.
+    Cleanup {
+        root: PathBuf,
+        ticket: u64,
+        records: Vec<SessionRecord>,
+    },
+}
+
+/// What the cleanup view shows of one ended session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupRow {
+    pub id: String,
+    pub name: String,
+    pub branch: String,
+    /// The base branch, or the short commit it started at.
+    pub base: String,
+    /// The three states, or why git could not tell.
+    pub status: Result<CleanupStatus, String>,
+}
+
+/// The cleanup view of one workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cleanup {
+    pub root: PathBuf,
+    /// The ended sessions of the workspace.
+    pub rows: Vec<CleanupRow>,
+    /// The foreign and orphan worktrees.
+    pub unrecorded: Vec<Unrecorded>,
+    /// Whether the job has not answered.
+    pub loading: bool,
+    /// Why the worktrees could not be listed.
+    pub error: Option<String>,
+    ticket: u64,
 }
 
 /// The answer of a [`Job`].
@@ -238,6 +272,12 @@ enum Answer {
         ticket: u64,
         suggested: String,
         preview: Box<Preview>,
+    },
+    Cleaned {
+        root: PathBuf,
+        ticket: u64,
+        rows: Vec<CleanupRow>,
+        unrecorded: Result<Vec<Unrecorded>, String>,
     },
 }
 
@@ -305,6 +345,34 @@ impl Job {
                 id,
                 ticket,
             },
+            Work::Cleanup {
+                root,
+                ticket,
+                records,
+            } => {
+                let git = GitCli::default();
+                let rows = records
+                    .iter()
+                    .filter(|record| record.ended.is_some())
+                    .map(|record| CleanupRow {
+                        id: record.id.clone(),
+                        name: record.name.clone(),
+                        branch: record.branch.clone(),
+                        base: record
+                            .base_branch
+                            .clone()
+                            .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
+                        status: status(&git, record).map_err(|error| strings::git_error(&error)),
+                    })
+                    .collect();
+                Answer::Cleaned {
+                    unrecorded: list_unrecorded(&git, &root, &records)
+                        .map_err(|error| strings::git_error(&error)),
+                    rows,
+                    root,
+                    ticket,
+                }
+            }
             Work::Preview { root, ticket } => {
                 let git = GitCli::default();
                 Answer::Previewed {
@@ -387,6 +455,8 @@ pub struct Model {
     new_session: Option<NewSession>,
     /// The session whose pane is open, with its worktree's tree.
     opened: Option<OpenedSession>,
+    /// The cleanup view, while it is open.
+    cleanup: Option<Cleanup>,
     /// The workspace whose close waits for the person's yes (sessions have a turn running).
     closing: Option<PathBuf>,
 }
@@ -565,6 +635,7 @@ impl Model {
             starts: BTreeMap::new(),
             agents: offered(),
             new_session: None,
+            cleanup: None,
             opened: None,
         };
         // The active one is scanned first.
@@ -682,6 +753,25 @@ impl Model {
                 suggested,
                 preview,
             } => self.previewed(&root, ticket, suggested, &preview),
+            Answer::Cleaned {
+                root,
+                ticket,
+                rows,
+                unrecorded,
+            } => {
+                if let Some(view) = self
+                    .cleanup
+                    .as_mut()
+                    .filter(|view| view.ticket == ticket && view.root == root)
+                {
+                    view.loading = false;
+                    view.rows = rows;
+                    match unrecorded {
+                        Ok(found) => view.unrecorded = found,
+                        Err(error) => view.error = Some(error),
+                    }
+                }
+            }
             Answer::Card { root, ticket, card } => {
                 if let Some(session) = self.sessions.get_mut(&root)
                     && session.card_ticket == ticket
@@ -1195,9 +1285,60 @@ impl Model {
         dialog.notices = seen.notices.iter().map(ToString::to_string).collect();
     }
 
+    /// The cleanup view, when open.
+    pub fn cleanup(&self) -> Option<&Cleanup> {
+        self.cleanup.as_ref()
+    }
+
+    /// Opens the cleanup view of the workspace at `root` and reads its ended sessions in a job; nothing when it is
+    /// not a usable workspace. Opened again, it reads again.
+    pub fn open_cleanup(&mut self, root: &Path) {
+        let ready = self
+            .sessions
+            .get(root)
+            .is_some_and(|open| matches!(open.status, Status::Ready(_)));
+        if !ready {
+            return;
+        }
+        self.tickets += 1;
+        let ticket = self.tickets;
+        let records: Vec<SessionRecord> = self
+            .state
+            .sessions()
+            .iter()
+            .filter(|record| record.workspace_root == root)
+            .cloned()
+            .collect();
+        self.cleanup = Some(Cleanup {
+            root: root.to_path_buf(),
+            rows: Vec::new(),
+            unrecorded: Vec::new(),
+            loading: true,
+            error: None,
+            ticket,
+        });
+        self.queue(Work::Cleanup {
+            root: root.to_path_buf(),
+            ticket,
+            records,
+        });
+    }
+
+    /// Closes the cleanup view.
+    pub fn close_cleanup(&mut self) {
+        self.cleanup = None;
+    }
+
     /// Drops the dialog when the workspace it is for is not the one shown.
     fn drop_stale_dialog(&mut self) {
         let shown = self.state.active_workspace();
+        if self
+            .cleanup
+            .as_ref()
+            .is_some_and(|view| shown != Some(view.root.as_path()))
+        {
+            self.cleanup = None;
+        }
         if self
             .new_session
             .as_ref()

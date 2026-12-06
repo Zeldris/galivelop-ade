@@ -79,6 +79,10 @@ impl Component for Sidebar {
             }
             if ready && !folded {
                 list = list.child(NewSessionEntry {
+                    root: entry_root.clone(),
+                    name: entry_name.clone(),
+                });
+                list = list.child(CleanupEntry {
                     root: entry_root,
                     name: entry_name,
                 });
@@ -173,6 +177,42 @@ impl Component for NewSessionEntry {
             focus() == Focus::Keyboard,
         )
         .child(line(strings::NEW_SESSION_SIGN, LETRA_85, OSCURO.tinta_2))
+    }
+}
+
+/// The entry under a workspace's sessions that opens the cleanup view.
+#[derive(PartialEq)]
+struct CleanupEntry {
+    root: PathBuf,
+    name: String,
+}
+
+impl Component for CleanupEntry {
+    fn render_key(&self) -> DiffKey {
+        let mut hasher = DefaultHasher::new();
+        ("cleanup", &self.root).hash(&mut hasher);
+        DiffKey::U64(hasher.finish())
+    }
+
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let a11y_id = use_a11y();
+        let focus = use_focus(a11y_id);
+        let root = self.root.clone();
+        ringed(
+            rect()
+                .a11y_id(a11y_id)
+                .a11y_focusable(true)
+                .a11y_role(AccessibilityRole::Button)
+                .a11y_alt(strings::cleanup_in(&self.name))
+                .width(Size::fill())
+                .height(Size::px(ESPACIO_32))
+                .padding((0., ESPACIO_12))
+                .main_align(Alignment::Center)
+                .on_press(move |_| model.write().open_cleanup(&root)),
+            focus() == Focus::Keyboard,
+        )
+        .child(line(strings::CLEANUP_SIGN, LETRA_85, OSCURO.tinta_2))
     }
 }
 
