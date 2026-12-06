@@ -2012,15 +2012,15 @@ impl Model {
             .closing
             .clone()
             .filter(|root| self.sessions.contains_key(root) && self.sessions_in_the_way(root) == 0);
-        if let Some(root) = waiting {
-            self.close(&root);
-            return true;
+        if let Some(root) = &waiting {
+            self.close(root);
         }
+        // Not `else`: a close that ended the last live sessions must not leave a pending exit with no tick left.
         if self.exiting && self.sessions_in_the_way_anywhere() == 0 {
             self.end_all();
             return true;
         }
-        changed
+        changed || waiting.is_some()
     }
 
     fn pump_events(&mut self) -> bool {

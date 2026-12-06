@@ -199,18 +199,9 @@ fn app_in(
                 (model.read().screen() == Screen::Workspace && model.read().cleanup().is_some())
                     .then_some(views::cleanup::CleanupView),
             )
+            // One dialog for both: with a close and an exit pending, it asks about the close first.
             .maybe_child(
-                model
-                    .read()
-                    .pending_close()
-                    .is_some()
-                    .then_some(views::close_confirm::CloseConfirm),
-            )
-            .maybe_child(
-                model
-                    .read()
-                    .pending_exit()
-                    .is_some()
+                (model.read().pending_close().is_some() || model.read().pending_exit().is_some())
                     .then_some(views::close_confirm::CloseConfirm),
             )
             .into_element()

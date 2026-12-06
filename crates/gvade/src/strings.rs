@@ -734,7 +734,12 @@ pub fn exit_confirm(running: usize) -> String {
     } else {
         format!("{running} sessions have a turn running or wait for an answer")
     };
-    format!("Exit Galivelop ADE? {what}; exiting ends it. Worktrees and branches stay.")
+    let it = if running == 1 { "it" } else { "them" };
+    format!(
+        "Exit {}? {what}; exiting ends {it}. Worktrees and branches stay.",
+        gvade_core::app_name()
+    )
 }
 pub const EXIT_CONFIRM_DIALOG: &str = "Exit?";
 pub const EXIT_YES: &str = "Yes, exit";
+pub const EXIT_NO: &str = "No, stay";

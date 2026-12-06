@@ -76,7 +76,14 @@ impl Component for CloseConfirm {
                             model.write().confirm_close()
                         }
                     }))
-                    .child(action(strings::CLOSE_NO, no)),
+                    .child(action(
+                        if exiting {
+                            strings::EXIT_NO
+                        } else {
+                            strings::CLOSE_NO
+                        },
+                        no,
+                    )),
             );
         rect()
             .position(Position::new_absolute().top(0.).left(0.))

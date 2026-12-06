@@ -18,6 +18,7 @@ use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
 use gvade_core::git::GitCli;
 use gvade_core::session::{LiveSession, SessionRecord, create_session};
+use gvade_core::state::StateFile;
 use gvade_core::workspace::Workspace;
 
 type Answers = Receiver<RequestPermissionOutcome>;
@@ -82,12 +83,18 @@ fn settle(model: &mut Model) {
 
 /// A workspace with sessions "s0".."s{n-1}"; those in `busy` have a turn running.
 fn world(n: usize, busy: &[usize]) -> World {
+    world_saved(n, busy, false)
+}
+
+/// As [`world`]; with `saved`, the model keeps its state in `<dir>/recent.json`.
+fn world_saved(n: usize, busy: &[usize], saved: bool) -> World {
     let dir = scratch();
     let root = repo(dir.path(), "project");
     let root = Workspace::open(&GitCli::default(), &root)
         .expect("opens")
         .root;
-    let mut model = Model::load(Arc::new(GitCli::default()), None);
+    let file = saved.then(|| StateFile::at(dir.path().join("recent.json")));
+    let mut model = Model::load(Arc::new(GitCli::default()), file);
     model.open(&root).expect("opens");
     settle(&mut model);
     let closes = Arc::new(Mutex::new(0));
@@ -288,21 +295,22 @@ fn two_sessions_in_a_turn_count_both() {
 
 #[test]
 fn exit_with_no_turn_running_ends_the_sessions_and_keeps_the_workspace_remembered() {
-    let mut w = world(2, &[]);
+    let mut w = world_saved(2, &[], true);
     assert_eq!(w.model.request_exit(), ExitRequest::Exit);
     assert!(w.model.exit_ready());
     assert!(w.model.pending_exit().is_none());
     assert_eq!(*w.closes.lock().expect("lock"), 2);
+    // Exiting is not closing: the next start opens the workspace again, with the sessions ended.
+    let file = StateFile::at(w._dir.path().join("recent.json"));
+    let next = Model::load(Arc::new(GitCli::default()), Some(file));
+    assert!(next.workspaces().any(|one| one.root == w.root));
     assert!(
-        w.model
-            .session_view("s0")
+        next.session_view("s0")
             .expect("view")
             .record
             .ended
             .is_some()
     );
-    // Exiting is not closing: the workspace opens again next time.
-    assert!(w.model.workspaces().any(|one| one.root == w.root));
 }
 
 #[test]
@@ -365,4 +373,42 @@ fn when_the_turn_ends_with_the_exit_dialog_open_it_exits_without_asking() {
     assert!(w.model.pending_exit().is_none());
     assert!(w.model.exit_ready());
     assert_eq!(*w.closes.lock().expect("lock"), 1);
+}
+
+#[test]
+fn exit_no_leaves_a_held_request_unanswered() {
+    let mut w = world(1, &[]);
+    let (_desk, answers) = ask(&mut w);
+    w.model.request_exit();
+    w.model.cancel_exit();
+    assert!(answers.try_recv().is_err(), "no answers nothing");
+    assert!(
+        w.model
+            .session_view("s0")
+            .expect("view")
+            .permission
+            .is_some()
+    );
+}
+
+#[test]
+fn a_close_and_an_exit_pending_exit_when_the_turn_ends() {
+    let mut w = world(1, &[0]);
+    let root = w.root.clone();
+    w.model.request_close(&root);
+    w.model.request_exit();
+    w.events[0]
+        .send(AgentEvent::TurnEnded {
+            stop_reason: StopReason::EndTurn,
+            spend: Spend::default(),
+        })
+        .expect("sent");
+    // One tick: with no session left live, the app pumps no more.
+    w.model.pump_sessions();
+    assert!(w.model.pending_close().is_none());
+    assert!(w.model.pending_exit().is_none());
+    assert!(
+        w.model.exit_ready(),
+        "the exit does not wait for another tick"
+    );
 }
