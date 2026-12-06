@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use common::*;
-use gvade::model::{CloseRequest, Model, Screen, Sent};
+use gvade::model::{CloseRequest, ExitRequest, Model, Screen, Sent};
 use gvade_core::agent::acp::{
     PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
     SessionId, StopReason, ToolCallUpdate, ToolCallUpdateFields,
@@ -282,4 +282,87 @@ fn two_sessions_in_a_turn_count_both() {
     );
     w.model.confirm_close();
     assert_eq!(*w.closes.lock().expect("lock"), 3);
+}
+
+// App exit (chunk C4b3): the same ask, over every open workspace.
+
+#[test]
+fn exit_with_no_turn_running_ends_the_sessions_and_keeps_the_workspace_remembered() {
+    let mut w = world(2, &[]);
+    assert_eq!(w.model.request_exit(), ExitRequest::Exit);
+    assert!(w.model.exit_ready());
+    assert!(w.model.pending_exit().is_none());
+    assert_eq!(*w.closes.lock().expect("lock"), 2);
+    assert!(
+        w.model
+            .session_view("s0")
+            .expect("view")
+            .record
+            .ended
+            .is_some()
+    );
+    // Exiting is not closing: the workspace opens again next time.
+    assert!(w.model.workspaces().any(|one| one.root == w.root));
+}
+
+#[test]
+fn exit_with_a_turn_running_asks_and_ends_nothing() {
+    let mut w = world(3, &[0, 2]);
+    assert_eq!(
+        w.model.request_exit(),
+        ExitRequest::NeedsConfirm { running: 2 }
+    );
+    assert_eq!(w.model.pending_exit(), Some(2));
+    assert!(!w.model.exit_ready(), "nothing exits before yes");
+    assert_eq!(*w.closes.lock().expect("lock"), 0);
+}
+
+#[test]
+fn exit_yes_ends_every_session_and_exits() {
+    let mut w = world(1, &[0]);
+    w.model.request_exit();
+    w.model.confirm_exit();
+    assert!(w.model.exit_ready());
+    assert!(w.model.pending_exit().is_none());
+    assert_eq!(*w.closes.lock().expect("lock"), 1);
+}
+
+#[test]
+fn exit_no_keeps_everything() {
+    let mut w = world(1, &[0]);
+    w.model.request_exit();
+    w.model.cancel_exit();
+    assert!(w.model.pending_exit().is_none());
+    assert!(!w.model.exit_ready());
+    assert_eq!(*w.closes.lock().expect("lock"), 0);
+    assert_eq!(w.model.screen(), Screen::Workspace);
+}
+
+#[test]
+fn exit_cancels_a_held_request_before_the_agent_closes() {
+    let mut w = world(1, &[]);
+    let (_desk, answers) = ask(&mut w);
+    *w.probe.lock().expect("lock") = Some(answers);
+    assert_eq!(
+        w.model.request_exit(),
+        ExitRequest::NeedsConfirm { running: 1 }
+    );
+    w.model.confirm_exit();
+    assert_eq!(*w.at_close.lock().expect("lock"), [true]);
+}
+
+#[test]
+fn when_the_turn_ends_with_the_exit_dialog_open_it_exits_without_asking() {
+    let mut w = world(1, &[0]);
+    w.model.request_exit();
+    w.events[0]
+        .send(AgentEvent::TurnEnded {
+            stop_reason: StopReason::EndTurn,
+            spend: Spend::default(),
+        })
+        .expect("sent");
+    w.model.pump_sessions();
+    assert!(w.model.pending_exit().is_none());
+    assert!(w.model.exit_ready());
+    assert_eq!(*w.closes.lock().expect("lock"), 1);
 }

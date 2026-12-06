@@ -108,7 +108,6 @@ What is still open; the log only points here. Add and remove items in this file.
 - `started()` adds the session even if its workspace was closed while the job ran, and the agent is unreachable; close the live session at once and report Failed.
 - A start that fails at `lock_worktree` or at the agent leaves branch and worktree unrecorded and the name taken, and the message does not name the leftover; `lock_worktree`'s `AlreadyLocked` is ignored (a foreign lock then runs unowned and is never released): treat it as `StartError::Lock`.
 - `pump_sessions` runs on the UI thread each tick and `LiveSession::pump` spawns `git worktree unlock` when a session ends; unlock as a job.
-- `OpenSessions::close_workspace` and `close_all` are not called by anything yet; the ask-before-closing with a turn running (T7 done-when 8 and 17) belongs to chunk C4.
 
 ## T7 C2 (minor, from the review)
 
@@ -141,7 +140,10 @@ What is still open; the log only points here. Add and remove items in this file.
 - `model.rs` `request_close` on a root not open sets `closing` (invisible) and a second request replaces the first; return `Closed` when the root is not in `self.sessions`. `close()` returns early for such a root, so live sessions of it would not be closed (fine today).
 - `views/keyboard.rs:148-150`, `sidebar.rs:386-388`: redundant `{ ...; }` blocks around `request_close`.
 - Esc closes via `on_global_key_down` and also fires when the session input (Stop/Esc) has focus: check it does not double-act.
-- App exit is not hooked: needs Freya `WindowConfig::with_on_close`, a bridge shared between `window()` and `app_in` so the handler reaches the model, then `close_all` (ask first when a turn runs).
+
+## T7 C4b3 (minor, from the build)
+- App exit not tried in a real window (the person checks on the Deck: close with a turn running asks; Yes exits; No keeps; closing an idle app exits within a tick, 250 ms). `ExitGate`'s 3 s valve has no test.
+- `Model::end_all` (exit) runs `close_all`'s git calls on the UI thread, as `close` does.
 
 ## T7 C4b1 (minor, from the review)
 

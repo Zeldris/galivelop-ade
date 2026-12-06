@@ -550,6 +550,10 @@ pub struct Model {
     unlocking: bool,
     /// The workspace whose close waits for the person's yes (sessions have a turn running).
     closing: Option<PathBuf>,
+    /// The app's exit waits for the person's yes (sessions have a turn running).
+    exiting: bool,
+    /// Every session ended for the app's exit: the window may close now.
+    exit_ready: bool,
 }
 
 /// What asking to close a workspace came to (T7 done-when 8 and 17).
@@ -558,6 +562,15 @@ pub enum CloseRequest {
     /// Nothing is running: it closed at once.
     Closed,
     /// Closing would cut a turn short or leave a permission request unanswered: the person is asked first.
+    NeedsConfirm { running: usize },
+}
+
+/// What asking to exit the app came to (T7 done-when 8 and 17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitRequest {
+    /// Nothing was running: every session ended and the app may exit.
+    Exit,
+    /// Exiting would cut a turn short or leave a permission request unanswered: the person is asked first.
     NeedsConfirm { running: usize },
 }
 
@@ -710,6 +723,8 @@ impl Model {
             state,
             screen: Screen::Workspace,
             closing: None,
+            exiting: false,
+            exit_ready: false,
             sessions: BTreeMap::new(),
             presences: BTreeMap::new(),
             listings: BTreeMap::new(),
@@ -1006,6 +1021,71 @@ impl Model {
     /// The person said no: everything stays as it was.
     pub fn cancel_close(&mut self) {
         self.closing = None;
+    }
+
+    /// How many sessions of any workspace have a turn running or a permission request held.
+    fn sessions_in_the_way_anywhere(&self) -> usize {
+        let roots: Vec<PathBuf> = self.sessions.keys().cloned().collect();
+        roots
+            .iter()
+            .map(|root| self.sessions_in_the_way(root))
+            .sum()
+    }
+
+    /// Ends every session for the app's exit when nothing is in the way; else waits for [`Self::confirm_exit`] or
+    /// [`Self::cancel_exit`]. Exiting is not closing: the open workspaces are remembered for the next start.
+    pub fn request_exit(&mut self) -> ExitRequest {
+        self.pump_events();
+        match self.sessions_in_the_way_anywhere() {
+            0 => {
+                self.end_all();
+                ExitRequest::Exit
+            }
+            running => {
+                self.exiting = true;
+                ExitRequest::NeedsConfirm { running }
+            }
+        }
+    }
+
+    /// The exit waiting for a yes, with how many sessions are in the way.
+    pub fn pending_exit(&self) -> Option<usize> {
+        self.exiting.then(|| self.sessions_in_the_way_anywhere())
+    }
+
+    /// The person said yes: every session ends and the app may exit.
+    pub fn confirm_exit(&mut self) {
+        if std::mem::take(&mut self.exiting) {
+            self.end_all();
+        }
+    }
+
+    /// The person said no: everything stays as it was.
+    pub fn cancel_exit(&mut self) {
+        self.exiting = false;
+    }
+
+    /// Whether every session ended for the exit: the interface closes the window.
+    pub fn exit_ready(&self) -> bool {
+        self.exit_ready
+    }
+
+    fn end_all(&mut self) {
+        let ids: Vec<String> = self.requests.keys().cloned().collect();
+        // Held requests are answered `cancelled` while the agent is still alive to hear it.
+        for id in &ids {
+            self.cancel_permissions(id);
+        }
+        self.live.close_all(
+            &GitCli::default(),
+            std::process::id(),
+            &mut self.state,
+            SystemTime::now(),
+        );
+        self.requests.clear();
+        self.exiting = false;
+        self.exit_ready = true;
+        self.save();
     }
 
     /// Closes the workspace at `root` for good, ending its sessions (their worktrees and branches stay); closing
@@ -1865,7 +1945,11 @@ impl Model {
 
     /// [`Self::answer_permission`] for a digit key: nothing while a dialog or the cleanup view covers the box.
     pub fn answer_permission_key(&mut self, id: &str, ask_version: u64, index: usize) -> bool {
-        if self.cleanup.is_some() || self.new_session.is_some() || self.closing.is_some() {
+        if self.cleanup.is_some()
+            || self.new_session.is_some()
+            || self.closing.is_some()
+            || self.exiting
+        {
             return false;
         }
         self.answer_permission(id, ask_version, index)
@@ -1930,6 +2014,10 @@ impl Model {
             .filter(|root| self.sessions.contains_key(root) && self.sessions_in_the_way(root) == 0);
         if let Some(root) = waiting {
             self.close(&root);
+            return true;
+        }
+        if self.exiting && self.sessions_in_the_way_anywhere() == 0 {
+            self.end_all();
             return true;
         }
         changed

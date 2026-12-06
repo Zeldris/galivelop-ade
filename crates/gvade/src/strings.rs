@@ -726,3 +726,15 @@ pub fn close_confirm(name: &str, running: usize) -> String {
 pub const CLOSE_CONFIRM_DIALOG: &str = "Close workspace?";
 pub const CLOSE_YES: &str = "Yes, close";
 pub const CLOSE_NO: &str = "No, keep it";
+
+/// The exit confirmation: the same ask as closing a workspace, over every open one.
+pub fn exit_confirm(running: usize) -> String {
+    let what = if running == 1 {
+        "a session has a turn running or waits for an answer".to_owned()
+    } else {
+        format!("{running} sessions have a turn running or wait for an answer")
+    };
+    format!("Exit Galivelop ADE? {what}; exiting ends it. Worktrees and branches stay.")
+}
+pub const EXIT_CONFIRM_DIALOG: &str = "Exit?";
+pub const EXIT_YES: &str = "Yes, exit";
