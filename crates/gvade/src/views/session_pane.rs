@@ -166,7 +166,14 @@ impl Component for PermissionBox {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
         let count = self.ask.options.len();
+        let version = self.ask.version;
         let id = self.id.clone();
+        let a11y_id = use_a11y();
+        let focus = use_focus(a11y_id);
+        // The version of the request in front when a digit went down: only its release answers, and only that
+        // same request, so key repeat or a digit pressed before the box appeared answers nothing.
+        let mut armed = use_state(|| None::<u64>);
+        let up_id = id.clone();
         let mut buttons = rect().horizontal().spacing(ESPACIO_8);
         for (index, (_, name)) in self.ask.options.iter().enumerate() {
             let id = id.clone();
@@ -179,7 +186,7 @@ impl Component for PermissionBox {
                     .padding((ESPACIO_4, ESPACIO_12))
                     .background(theme::color(OSCURO.superficie_2))
                     .on_press(move |_| {
-                        model.write().answer_permission(&id, index);
+                        model.write().answer_permission(&id, version, index);
                     })
                     .child(text(line, LETRA_85, OSCURO.tinta).width(Size::auto())),
             );
@@ -195,9 +202,23 @@ impl Component for PermissionBox {
                     .fill(theme::color(OSCURO.estado.esperando))
                     .width(1.),
             )
+            .a11y_id(a11y_id)
+            .a11y_focusable(true)
+            .a11y_auto_focus(true)
             .on_global_key_down(move |event: Event<KeyboardEventData>| {
-                if let Some(index) = permission_key(&event.key, event.modifiers, count) {
-                    model.write().answer_permission(&id, index);
+                let focused = focus.peek().is_focused();
+                if permission_key(&event.key, event.modifiers, count, focused).is_some() {
+                    armed.set(Some(version));
+                }
+            })
+            .on_global_key_up(move |event: Event<KeyboardEventData>| {
+                let focused = focus.peek().is_focused();
+                let was = *armed.peek();
+                armed.set(None);
+                if was == Some(version)
+                    && let Some(index) = permission_key(&event.key, event.modifiers, count, focused)
+                {
+                    model.write().answer_permission(&up_id, version, index);
                 }
             })
             .child(text(

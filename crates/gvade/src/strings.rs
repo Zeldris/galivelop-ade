@@ -496,8 +496,13 @@ pub fn permission_ask(title: &str, queued: usize) -> String {
 }
 
 /// One option of the permission box, with the key that picks it.
+/// Only options 1..9 have a key: the others show their name alone.
 pub fn permission_option(number: usize, name: &str) -> String {
-    format!("{number} {name}")
+    if number <= 9 {
+        format!("{number} {name}")
+    } else {
+        name.to_owned()
+    }
 }
 pub const TURN_RUNNING: &str = "Working; Send waits for the turn to end";
 

@@ -1238,11 +1238,10 @@ impl Model {
     }
 
     /// Closes the pane: the file view and the workspace's tree come back (Esc).
-    /// A request still unanswered fails closed: it is answered `cancelled`.
+    /// A request still unanswered stays held (the sidebar shows the session needs input): it is cancelled only by
+    /// Stop ([`Self::cancel_turn`]) or when the session ends, never by the pane changing.
     pub fn close_session_pane(&mut self) {
-        if let Some(open) = self.opened.take() {
-            self.cancel_permissions(&open.id);
-        }
+        self.opened = None;
     }
 
     /// The requests of a session, to start its agent with the policy that holds them. A session added with
@@ -1251,10 +1250,26 @@ impl Model {
         self.requests.entry(id.to_owned()).or_default().clone()
     }
 
-    /// Answers the request in front of a session with its option number `index` (from 0), the key `index + 1`.
-    /// An option that does not exist answers nothing.
-    pub fn answer_permission(&mut self, id: &str, index: usize) -> bool {
-        self.requests.get(id).is_some_and(|held| held.answer(index))
+    /// Answers the request the person saw (`ask_version`, from [`PermissionAsk::version`]) with its option number
+    /// `index` (from 0), the key `index + 1`. An option that does not exist, a request that changed since, or one
+    /// the agent no longer waits for answers nothing: false, and a notice for the last.
+    pub fn answer_permission(&mut self, id: &str, ask_version: u64, index: usize) -> bool {
+        let Some(held) = self.requests.get(id) else {
+            return false;
+        };
+        let before = held.version();
+        let delivered = held.answer_seen(ask_version, index);
+        if !delivered && held.version() != before {
+            // The request left the queue but the agent had stopped waiting for it.
+            self.notices
+                .push("The answer was not delivered: the agent no longer waits for it".to_owned());
+        }
+        delivered
+    }
+
+    /// How many sessions hold a request queue (an ended session's goes once the pump saw it end).
+    pub fn held_queues(&self) -> usize {
+        self.requests.len()
     }
 
     /// Answers every request of a session `cancelled`.
@@ -1320,6 +1335,8 @@ impl Model {
             .collect();
         for id in ended {
             self.cancel_permissions(&id);
+            // Nothing more can arrive: the empty queue goes too.
+            self.requests.remove(&id);
         }
         let seen: u64 = self.requests.values().map(Requests::version).sum();
         let arrived = std::mem::replace(&mut self.requests_seen, seen) != seen;
@@ -1382,6 +1399,8 @@ impl Model {
                 .push(format!("The turn was not cancelled: {error:?}"));
             return false;
         }
+        // The agent is told `cancelled` for what it asked: no dead request stays in the box.
+        self.cancel_permissions(id);
         self.save();
         true
     }

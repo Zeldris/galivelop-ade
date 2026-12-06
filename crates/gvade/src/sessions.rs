@@ -88,6 +88,8 @@ pub struct PermissionAsk {
     pub options: Vec<(String, String)>,
     /// How many more requests wait behind this one.
     pub queued: usize,
+    /// The queue's version when this request was in front: an answer carries it, so it lands only on what was seen.
+    pub version: u64,
 }
 
 type Held = (acp::RequestPermissionRequest, PermissionReply);
@@ -146,6 +148,7 @@ impl Requests {
                 .map(|one| (one.option_id.to_string(), one.name.clone()))
                 .collect(),
             queued: queue.waiting.len() - 1,
+            version: queue.version,
         })
     }
 
@@ -153,6 +156,28 @@ impl Requests {
     /// returned, when there is no request or no such option.
     pub fn answer(&self, index: usize) -> bool {
         let mut queue = self.queue();
+        let Some((request, _)) = queue.waiting.front() else {
+            return false;
+        };
+        let Some(option) = request.options.get(index) else {
+            return false;
+        };
+        let option = option.option_id.clone();
+        let Some((_, reply)) = queue.waiting.pop_front() else {
+            return false;
+        };
+        queue.version += 1;
+        drop(queue);
+        reply.select(option)
+    }
+
+    /// Like [`Self::answer`], but only when the queue is still the one the person saw (`version`, from
+    /// [`PermissionAsk::version`]): a request that arrived or left since is not answered with an unseen option.
+    pub fn answer_seen(&self, version: u64, index: usize) -> bool {
+        let mut queue = self.queue();
+        if queue.version != version {
+            return false;
+        }
         let Some((request, _)) = queue.waiting.front() else {
             return false;
         };

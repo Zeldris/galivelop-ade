@@ -104,8 +104,14 @@ pub fn input_key(key: &Key, modifiers: Modifiers, selected: bool, busy: bool) ->
 /// The option a key picks while the agent waits for a permission answer: `1`..`9` pick option 1..9 (index from 0), with no
 /// modifier. An out-of-range digit picks nothing. While a request is pending the input box is disabled, so the digits
 /// go to the request and nowhere else; with none pending this is never asked and the box types its digits.
-pub fn permission_key(key: &Key, modifiers: Modifiers, options: usize) -> Option<usize> {
-    if !modifiers.is_empty() {
+/// Only while the permission box has the focus (`focused`): a digit typed in another field is not an answer.
+pub fn permission_key(
+    key: &Key,
+    modifiers: Modifiers,
+    options: usize,
+    focused: bool,
+) -> Option<usize> {
+    if !focused || !modifiers.is_empty() {
         return None;
     }
     let Key::Character(text) = key else {

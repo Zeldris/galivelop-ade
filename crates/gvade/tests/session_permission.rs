@@ -134,6 +134,15 @@ fn ask(model: &mut Model, desk: &PermissionDesk, title: &str) -> Answers {
     answers
 }
 
+/// What the person does: answers the request they see, by the version it shows.
+fn answer(model: &mut Model, index: usize) -> bool {
+    let version = model
+        .session_view("one")
+        .and_then(|view| view.permission)
+        .map_or(0, |shown| shown.version);
+    model.answer_permission("one", version, index)
+}
+
 fn desk_of(model: &mut Model) -> PermissionDesk {
     PermissionDesk::new(model.requests("one").policy())
 }
@@ -179,7 +188,7 @@ fn choosing_option_n_answers_with_that_option_id() {
     let (mut model, _events, _heard, _dir) = with_session();
     let desk = desk_of(&mut model);
     let answers = ask(&mut model, &desk, "Run ls");
-    assert!(model.answer_permission("one", 1));
+    assert!(answer(&mut model, 1));
     assert_eq!(
         selected(&answers.try_recv().expect("answered")).as_deref(),
         Some("deny")
@@ -198,7 +207,7 @@ fn an_option_out_of_range_answers_nothing() {
     let (mut model, _events, _heard, _dir) = with_session();
     let desk = desk_of(&mut model);
     let answers = ask(&mut model, &desk, "Run ls");
-    assert!(!model.answer_permission("one", 2));
+    assert!(!answer(&mut model, 2));
     assert!(answers.try_recv().is_err());
     assert!(
         model
@@ -208,21 +217,101 @@ fn an_option_out_of_range_answers_nothing() {
             .is_some()
     );
     // Nothing pending: nothing to answer either.
-    assert!(model.answer_permission("one", 0));
-    assert!(!model.answer_permission("one", 0));
+    assert!(answer(&mut model, 0));
+    assert!(!answer(&mut model, 0));
 }
 
 #[test]
-fn closing_the_pane_fails_closed_as_cancelled() {
+fn closing_or_changing_the_pane_keeps_the_request_held() {
     let (mut model, _events, _heard, _dir) = with_session();
     let desk = desk_of(&mut model);
     let answers = ask(&mut model, &desk, "Run ls");
     model.open_session("one");
     model.close_session_pane();
+    assert!(answers.try_recv().is_err(), "Esc answers nothing");
+    assert!(
+        model
+            .session_view("one")
+            .expect("view")
+            .permission
+            .is_some()
+    );
+    assert!(answer(&mut model, 0));
+    assert_eq!(
+        selected(&answers.try_recv().expect("answered")).as_deref(),
+        Some("allow")
+    );
+}
+
+#[test]
+fn stop_answers_cancelled_and_leaves_no_dead_request() {
+    let (mut model, _events, heard, _dir) = with_session();
+    assert_eq!(model.send_prompt("one", "go"), gvade::model::Sent::Sent);
+    let desk = desk_of(&mut model);
+    let answers = ask(&mut model, &desk, "Run ls");
+    assert!(model.cancel_turn("one"));
+    assert_eq!(heard.lock().expect("lock").cancels, 1);
     assert_eq!(
         answers.try_recv().expect("answered"),
         RequestPermissionOutcome::Cancelled
     );
+    assert!(
+        model
+            .session_view("one")
+            .expect("view")
+            .permission
+            .is_none(),
+        "the box goes with the turn"
+    );
+}
+
+#[test]
+fn an_answer_for_a_request_no_longer_in_front_answers_nothing() {
+    let (mut model, _events, _heard, _dir) = with_session();
+    let desk = desk_of(&mut model);
+    let first = ask(&mut model, &desk, "First");
+    let seen = model
+        .session_view("one")
+        .and_then(|view| view.permission)
+        .expect("pending")
+        .version;
+    assert!(model.answer_permission("one", seen, 1));
+    let second = ask(&mut model, &desk, "Second");
+    // A repeat or a late click, made for the first box, must not answer the second.
+    assert!(!model.answer_permission("one", seen, 0));
+    assert!(second.try_recv().is_err());
+    assert!(first.try_recv().is_ok());
+}
+
+#[test]
+fn an_answer_the_agent_no_longer_waits_for_is_reported() {
+    let (mut model, _events, _heard, _dir) = with_session();
+    let desk = desk_of(&mut model);
+    let answers = ask(&mut model, &desk, "Run ls");
+    drop(answers);
+    drop(desk);
+    // The desk is gone: the reply is dead, select says so.
+    let before = model.notices().len();
+    assert!(!answer(&mut model, 0));
+    assert!(model.notices().len() > before);
+}
+
+#[test]
+fn the_queue_of_an_ended_session_is_forgotten() {
+    let (mut model, events, _heard, _dir) = with_session();
+    let desk = desk_of(&mut model);
+    let _answers = ask(&mut model, &desk, "Run ls");
+    events
+        .send(AgentEvent::Ended(ProcessEnd {
+            status: None,
+            killed: true,
+            stderr_tail: String::new(),
+        }))
+        .expect("sent");
+    model.pump_sessions();
+    model.pump_sessions();
+    model.pump_sessions();
+    assert!(model.held_queues() == 0);
 }
 
 #[test]
@@ -277,7 +366,7 @@ fn a_second_request_is_queued_and_shown_after_the_first() {
         .expect("pending");
     assert_eq!((shown.title.as_str(), shown.queued), ("First", 1));
     assert!(second.try_recv().is_err(), "queued, not answered");
-    model.answer_permission("one", 0);
+    answer(&mut model, 0);
     assert_eq!(
         selected(&first.try_recv().expect("answered")).as_deref(),
         Some("allow")
@@ -288,7 +377,7 @@ fn a_second_request_is_queued_and_shown_after_the_first() {
         .permission
         .expect("pending");
     assert_eq!((shown.title.as_str(), shown.queued), ("Second", 0));
-    model.answer_permission("one", 1);
+    answer(&mut model, 1);
     assert_eq!(
         selected(&second.try_recv().expect("answered")).as_deref(),
         Some("deny")
@@ -300,12 +389,23 @@ fn digits_belong_to_the_request_while_pending_and_to_the_box_otherwise() {
     let digit = |n: &str| Key::Character(n.into());
     let none = Modifiers::empty();
     // With a request pending the input box is disabled and 1..n pick the option; others pick nothing.
-    assert_eq!(permission_key(&digit("1"), none, 2), Some(0));
-    assert_eq!(permission_key(&digit("2"), none, 2), Some(1));
-    assert_eq!(permission_key(&digit("3"), none, 2), None);
-    assert_eq!(permission_key(&digit("0"), none, 2), None);
-    assert_eq!(permission_key(&digit("1"), Modifiers::CONTROL, 2), None);
-    assert_eq!(permission_key(&Key::Named(NamedKey::Enter), none, 2), None);
+    assert_eq!(permission_key(&digit("1"), none, 2, true), Some(0));
+    assert_eq!(permission_key(&digit("2"), none, 2, true), Some(1));
+    assert_eq!(permission_key(&digit("3"), none, 2, true), None);
+    assert_eq!(permission_key(&digit("0"), none, 2, true), None);
+    assert_eq!(
+        permission_key(&digit("1"), Modifiers::CONTROL, 2, true),
+        None
+    );
+    assert_eq!(
+        permission_key(&Key::Named(NamedKey::Enter), none, 2, true),
+        None
+    );
     // With none pending the pane never asks; `input_key` leaves the digit to the editor.
     assert_eq!(input_key(&digit("1"), none, false, false), InputKey::Edit);
+    // A digit typed while the box does not have the focus is not an answer.
+    assert_eq!(permission_key(&digit("1"), none, 2, false), None);
+    // Options past the ninth have no key, so their label shows no number.
+    assert_eq!(gvade::strings::permission_option(9, "Nine"), "9 Nine");
+    assert_eq!(gvade::strings::permission_option(10, "Ten"), "Ten");
 }
