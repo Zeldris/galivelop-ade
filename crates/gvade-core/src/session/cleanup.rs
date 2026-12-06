@@ -3,16 +3,21 @@
 //! [`status`] only reads. [`remove`] and [`remove_forced`] take the worktree and the branch, and answer a
 //! refusal as data so the caller can ask the person for the forced one. Worktrees under `.claude/worktrees` that no
 //! record names are listed by [`list_unrecorded`] and removed only by an explicit [`remove_unrecorded`].
+//!
+//! A forced removal keeps what it would lose under `refs/gvade/removed/`, never over an existing ref: `<name>` is
+//! the branch tip, `<name>-head` a worktree `HEAD` that is not the tip, `<name>-wip` a commit of the uncommitted
+//! changes (tracked and untracked, on top of `HEAD`). When `<name>` or one of its companions is taken, the three
+//! names get a `-2`, `-3`… suffix together (`<name>-2`, `<name>-2-wip`).
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::git::{GitCli, GitError, line, path_from};
 
-use super::lock::{UnlockOutcome, unlock_worktree};
+use super::lock::{UnlockOutcome, lock_reason, locked_worktrees, unlock_worktree};
 use super::{SessionRecord, worktrees_dir};
 
-/// Where a forced removal keeps the branch tip, as `refs/gvade/removed/<name>`.
+/// Where a forced removal keeps what it would lose, as `refs/gvade/removed/<name>`.
 const REMOVED: &str = "refs/gvade/removed/";
 
 /// Whether the branch is in its base.
@@ -37,7 +42,7 @@ pub enum Uncommitted {
     Dirty(usize),
     /// The worktree folder is not on the disk.
     WorktreeMissing,
-    /// The folder is there but git cannot read it.
+    /// The folder is there but git cannot read it (no `.git` of its own, or git fails).
     Unreadable,
 }
 
@@ -84,13 +89,22 @@ pub enum Refusal {
         /// How many.
         commits: usize,
     },
+    /// The worktree's own `HEAD` (detached, or on another branch's commits) is reached by no branch.
+    HeadOnNoBranch,
+    /// `git branch -d` would refuse: the branch is in its base but not in its upstream or the workspace's `HEAD`.
+    BranchNotInHead,
     /// The worktree is locked, not by this session: never undone here.
     Locked {
         /// The reason the lock carries, when it has one.
         reason: Option<String>,
     },
-    /// The worktree is not under `.claude/worktrees`.
+    /// The path is not a plain folder under `.claude/worktrees` (a symlink, a `..`, or elsewhere).
     OutsideWorktrees,
+    /// A folder git does not list that is not a worktree of this repository whose gitdir is gone (a clone, a
+    /// worktree of another repository, a folder holding listed worktrees).
+    NotAGoneWorktree,
+    /// A session record names this worktree: it is removed as a session.
+    Recorded,
 }
 
 /// What a removal did.
@@ -117,41 +131,63 @@ fn canon(path: &Path) -> PathBuf {
     }
 }
 
+fn text_of(output: &[u8]) -> String {
+    String::from_utf8_lossy(line(output)).trim().to_owned()
+}
+
 fn branch_tip(git: &GitCli, root: &Path, branch: &str) -> Result<Option<String>, GitError> {
     let spec = format!("refs/heads/{branch}^{{commit}}");
     let out = git.run(root, &["rev-parse", "--verify", "--quiet", &spec])?;
-    Ok(out
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(line(&out.stdout)).trim().to_owned()))
+    Ok(out.status.success().then(|| text_of(&out.stdout)))
 }
 
-fn merged_of(git: &GitCli, record: &SessionRecord) -> Result<Merged, GitError> {
-    let root = &record.workspace_root;
-    let Some(tip) = branch_tip(git, root, &record.branch)? else {
+fn ref_exists(git: &GitCli, root: &Path, reference: &str) -> Result<bool, GitError> {
+    let out = git.run(root, &["rev-parse", "--verify", "--quiet", reference])?;
+    Ok(out.status.success())
+}
+
+fn is_ancestor(git: &GitCli, root: &Path, older: &str, newer: &str) -> Result<bool, GitError> {
+    let args = ["merge-base", "--is-ancestor", older, newer];
+    let out = git.run(root, &args)?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(GitCli::rejected(root, &args, &out)),
+    }
+}
+
+fn merged_of(
+    git: &GitCli,
+    root: &Path,
+    branch: &str,
+    base_branch: Option<&str>,
+) -> Result<Merged, GitError> {
+    let Some(tip) = branch_tip(git, root, branch)? else {
         return Ok(Merged::BranchMissing);
     };
-    let base = match &record.base_branch {
-        Some(branch) => {
-            if branch_tip(git, root, branch)?.is_none() {
+    let base = match base_branch {
+        Some(base) => {
+            if branch_tip(git, root, base)?.is_none() {
                 return Ok(Merged::BaseMissing);
             }
-            format!("refs/heads/{branch}")
+            format!("refs/heads/{base}")
         }
         None => "HEAD".to_owned(),
     };
-    let args = ["merge-base", "--is-ancestor", &tip, &base];
-    let out = git.run(root, &args)?;
-    match out.status.code() {
-        Some(0) => Ok(Merged::Yes),
-        Some(1) => Ok(Merged::No),
-        _ => Err(GitCli::rejected(root, &args, &out)),
-    }
+    Ok(if is_ancestor(git, root, &tip, &base)? {
+        Merged::Yes
+    } else {
+        Merged::No
+    })
 }
 
 fn uncommitted_of(git: &GitCli, worktree: &Path) -> Result<Uncommitted, GitError> {
     if !worktree.is_dir() {
         return Ok(Uncommitted::WorktreeMissing);
+    }
+    // Without a `.git` of its own, git would walk up and answer for the repository above.
+    if !worktree.join(".git").exists() {
+        return Ok(Uncommitted::Unreadable);
     }
     let out = git.run(worktree, &["status", "--porcelain"])?;
     if !out.status.success() {
@@ -169,22 +205,26 @@ fn uncommitted_of(git: &GitCli, worktree: &Path) -> Result<Uncommitted, GitError
     })
 }
 
-fn unpushed_of(git: &GitCli, record: &SessionRecord) -> Result<Unpushed, GitError> {
-    let root = &record.workspace_root;
-    if branch_tip(git, root, &record.branch)?.is_none() {
+fn upstream_of(git: &GitCli, root: &Path, branch: &str) -> Result<Option<String>, GitError> {
+    let upstream = format!("{branch}@{{upstream}}");
+    let out = git.run(root, &["rev-parse", "--verify", "--quiet", &upstream])?;
+    Ok(out.status.success().then_some(upstream))
+}
+
+fn unpushed_of(git: &GitCli, root: &Path, branch: &str) -> Result<Unpushed, GitError> {
+    if branch_tip(git, root, branch)?.is_none() {
         return Ok(Unpushed::BranchMissing);
     }
-    let upstream = format!("{}@{{upstream}}", record.branch);
-    let out = git.run(root, &["rev-parse", "--verify", "--quiet", &upstream])?;
-    if !out.status.success() {
+    let Some(upstream) = upstream_of(git, root, branch)? else {
         return Ok(Unpushed::NoUpstream);
-    }
-    let range = format!("{upstream}..refs/heads/{}", record.branch);
-    let count = git.read(root, &["rev-list", "--count", &range])?;
-    let count: usize = String::from_utf8_lossy(line(&count))
-        .trim()
-        .parse()
-        .unwrap_or(0);
+    };
+    let range = format!("{upstream}..refs/heads/{branch}");
+    let args = ["rev-list", "--count", &range];
+    let out = git.read(root, &args)?;
+    let count: usize = text_of(&out).parse().map_err(|_| GitError::Failed {
+        command: format!("git {}", args.join(" ")),
+        stderr: format!("not a number: {}", text_of(&out)),
+    })?;
     Ok(if count == 0 {
         Unpushed::Synced
     } else {
@@ -194,70 +234,199 @@ fn unpushed_of(git: &GitCli, record: &SessionRecord) -> Result<Unpushed, GitErro
 
 /// What the session leaves behind. A missing worktree or branch is a state; only a git that cannot run is an error.
 pub fn status(git: &GitCli, record: &SessionRecord) -> Result<CleanupStatus, GitError> {
+    let root = &record.workspace_root;
     Ok(CleanupStatus {
-        merged: merged_of(git, record)?,
+        merged: merged_of(git, root, &record.branch, record.base_branch.as_deref())?,
         uncommitted: uncommitted_of(git, &record.worktree)?,
-        unpushed: unpushed_of(git, record)?,
+        unpushed: unpushed_of(git, root, &record.branch)?,
     })
 }
 
-fn refusals(found: &CleanupStatus) -> Vec<Refusal> {
-    let mut reasons = Vec::new();
-    match found.merged {
-        Merged::No => reasons.push(Refusal::NotMerged),
-        Merged::BaseMissing => reasons.push(Refusal::BaseMissing),
-        Merged::Yes | Merged::BranchMissing => {}
+/// What a removal acts on: a session's worktree and branch, or another's.
+struct Subject<'a> {
+    root: &'a Path,
+    worktree: &'a Path,
+    branch: Option<&'a str>,
+    base_branch: Option<&'a str>,
+    /// The name the kept refs start from.
+    name: String,
+    /// The pid and session id whose lock may be undone.
+    ours: Option<(u32, &'a str)>,
+}
+
+/// The worktree's own `HEAD`, when it can be read.
+fn head_of(git: &GitCli, worktree: &Path) -> Result<Option<String>, GitError> {
+    if !worktree.is_dir() || !worktree.join(".git").exists() {
+        return Ok(None);
     }
-    match found.uncommitted {
+    let out = git.run(worktree, &["rev-parse", "--verify", "--quiet", "HEAD"])?;
+    Ok(out.status.success().then(|| text_of(&out.stdout)))
+}
+
+fn on_a_branch(git: &GitCli, root: &Path, commit: &str) -> Result<bool, GitError> {
+    let out = git.read(
+        root,
+        &[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(refname)",
+            "--contains",
+            commit,
+            "refs/heads",
+        ],
+    )?;
+    Ok(!text_of(&out).is_empty())
+}
+
+fn plain_refusals(git: &GitCli, subject: &Subject) -> Result<Vec<Refusal>, GitError> {
+    let root = subject.root;
+    let mut reasons = Vec::new();
+    if let Some(branch) = subject.branch {
+        match merged_of(git, root, branch, subject.base_branch)? {
+            Merged::No => reasons.push(Refusal::NotMerged),
+            Merged::BaseMissing => reasons.push(Refusal::BaseMissing),
+            Merged::Yes | Merged::BranchMissing => {}
+        }
+        // No upstream is not a reason of its own: a branch that is in its base loses nothing.
+        if let Unpushed::Commits(commits) = unpushed_of(git, root, branch)? {
+            reasons.push(Refusal::Unpushed { commits });
+        }
+    }
+    match uncommitted_of(git, subject.worktree)? {
         Uncommitted::Dirty(files) => reasons.push(Refusal::Uncommitted { files }),
         Uncommitted::Unreadable => reasons.push(Refusal::Unreadable),
         Uncommitted::Clean | Uncommitted::WorktreeMissing => {}
     }
-    // No upstream is not a reason of its own: a branch that is in its base loses nothing.
-    if let Unpushed::Commits(commits) = found.unpushed {
-        reasons.push(Refusal::Unpushed { commits });
+    if let Some(head) = head_of(git, subject.worktree)?
+        && !on_a_branch(git, root, &head)?
+    {
+        reasons.push(Refusal::HeadOnNoBranch);
     }
-    reasons
+    if reasons.is_empty()
+        && let Some(branch) = subject.branch
+        && let Some(tip) = branch_tip(git, root, branch)?
+    {
+        // What `git branch -d` will check, asked before anything is removed.
+        let target = upstream_of(git, root, branch)?.unwrap_or_else(|| "HEAD".to_owned());
+        if !is_ancestor(git, root, &tip, &target)? {
+            reasons.push(Refusal::BranchNotInHead);
+        }
+    }
+    Ok(reasons)
 }
 
-fn take_away(
-    git: &GitCli,
-    record: &SessionRecord,
-    pid: u32,
-    forced: bool,
-) -> Result<RemoveOutcome, GitError> {
-    let root = &record.workspace_root;
-    if !forced {
-        let reasons = refusals(&status(git, record)?);
-        if !reasons.is_empty() {
-            return Ok(RemoveOutcome::Refused(reasons));
+/// The first of `<name>`, `<name>-2`… none of whose refs (`-head`, `-wip` too) exist.
+fn free_name(git: &GitCli, root: &Path, name: &str) -> Result<String, GitError> {
+    for number in 1_u32.. {
+        let candidate = if number == 1 {
+            name.to_owned()
+        } else {
+            format!("{name}-{number}")
+        };
+        let mut taken = false;
+        for suffix in ["", "-head", "-wip"] {
+            if ref_exists(git, root, &format!("{REMOVED}{candidate}{suffix}"))? {
+                taken = true;
+            }
+        }
+        if !taken {
+            return Ok(candidate);
         }
     }
-    let tip = branch_tip(git, root, &record.branch)?;
-    if forced && let Some(tip) = &tip {
-        // Before anything goes: when the tip cannot be kept, nothing is removed.
-        keep_tip(git, root, &record.name, tip)?;
-    }
-    // Only a lock that names this process and this session is undone.
-    match unlock_worktree(git, root, &record.worktree, pid, &record.id)? {
-        UnlockOutcome::Unlocked | UnlockOutcome::NotLocked => {}
-        UnlockOutcome::HeldByOther { reason } => {
-            return Ok(RemoveOutcome::Refused(vec![Refusal::Locked { reason }]));
-        }
-    }
-    drop_worktree(git, root, &record.worktree, forced)?;
-    if tip.is_some() {
-        git.read(
-            root,
-            &["branch", if forced { "-D" } else { "-d" }, &record.branch],
+    unreachable!("a free name is found before the numbers run out")
+}
+
+/// A commit of the uncommitted changes (tracked and untracked) on top of `parent`, made through the worktree's own
+/// index, which is put back as it was, so no file and no staged state changes.
+fn wip_commit(git: &GitCli, worktree: &Path, parent: &str, name: &str) -> Result<String, GitError> {
+    let index = git.git_path(worktree, "index")?;
+    let saved = fs::read(&index).ok();
+    let made = (|| {
+        git.read(worktree, &["add", "--all"])?;
+        let tree = text_of(&git.read(worktree, &["write-tree"])?);
+        let message = format!("gvade: uncommitted changes of {name}");
+        let out = git.read(
+            worktree,
+            &[
+                "-c",
+                "user.name=gvade",
+                "-c",
+                "user.email=gvade@localhost",
+                "-c",
+                "commit.gpgsign=false",
+                "commit-tree",
+                &tree,
+                "-p",
+                parent,
+                "-m",
+                &message,
+            ],
         )?;
+        Ok(text_of(&out))
+    })();
+    match saved {
+        Some(bytes) => {
+            let _ = fs::write(&index, bytes);
+        }
+        None => {
+            let _ = fs::remove_file(&index);
+        }
     }
-    Ok(RemoveOutcome::Removed)
+    made
 }
 
-fn keep_tip(git: &GitCli, root: &Path, name: &str, tip: &str) -> Result<(), GitError> {
-    let reference = format!("{REMOVED}{name}");
-    git.read(root, &["update-ref", &reference, tip])?;
+/// Writes what the removal would lose under `refs/gvade/removed/`; fails (and nothing is removed) when a ref cannot be
+/// written.
+fn keep(git: &GitCli, subject: &Subject, tip: Option<&str>) -> Result<(), GitError> {
+    let root = subject.root;
+    let head = head_of(git, subject.worktree)?;
+    let dirty = matches!(
+        uncommitted_of(git, subject.worktree)?,
+        Uncommitted::Dirty(_)
+    );
+    if tip.is_none() && head.is_none() {
+        return Ok(());
+    }
+    let name = free_name(git, root, &subject.name)?;
+    let write = |suffix: &str, commit: &str| -> Result<(), GitError> {
+        let reference = format!("{REMOVED}{name}{suffix}");
+        git.read(root, &["update-ref", &reference, commit])?;
+        Ok(())
+    };
+    if let Some(tip) = tip {
+        write("", tip)?;
+    }
+    if let Some(head) = &head {
+        if Some(head.as_str()) != tip {
+            write("-head", head)?;
+        }
+        if dirty {
+            let wip = wip_commit(git, subject.worktree, head, &subject.name)?;
+            write("-wip", &wip)?;
+        }
+    }
+    Ok(())
+}
+
+/// Forgets git's entry of one missing worktree, and only that one (not `git worktree prune`, which takes every
+/// prunable entry of the repository, other tools' too).
+fn forget_entry(git: &GitCli, root: &Path, worktree: &Path) -> Result<(), GitError> {
+    let admin = git.git_path(root, "worktrees")?;
+    let Ok(read) = fs::read_dir(&admin) else {
+        return Ok(());
+    };
+    let wanted = canon(&worktree.join(".git"));
+    for entry in read.flatten() {
+        let Ok(text) = fs::read(entry.path().join("gitdir")) else {
+            continue;
+        };
+        if canon(&path_from(line(&text))) == wanted {
+            fs::remove_dir_all(entry.path()).map_err(|source| GitError::Spawn {
+                program: entry.path(),
+                source,
+            })?;
+        }
+    }
     Ok(())
 }
 
@@ -270,28 +439,86 @@ fn drop_worktree(git: &GitCli, root: &Path, worktree: &Path, forced: bool) -> Re
         }
         args.push(&path);
         git.read(root, &args)?;
+        Ok(())
     } else {
-        // Only git's record of it is left.
-        git.read(root, &["worktree", "prune"])?;
+        forget_entry(git, root, worktree)
     }
-    Ok(())
+}
+
+fn execute(git: &GitCli, subject: &Subject, forced: bool) -> Result<RemoveOutcome, GitError> {
+    let root = subject.root;
+    if !forced {
+        let reasons = plain_refusals(git, subject)?;
+        if !reasons.is_empty() {
+            return Ok(RemoveOutcome::Refused(reasons));
+        }
+    }
+    // The lock comes before any ref: a refused call writes nothing. Only a lock that names this process and this
+    // session is undone.
+    let mut unlock = None;
+    for lock in locked_worktrees(git, root)? {
+        if !same_path(&lock.worktree, subject.worktree) {
+            continue;
+        }
+        match subject.ours {
+            Some((pid, id)) if lock.reason.as_deref() == Some(lock_reason(pid, id).as_str()) => {
+                unlock = subject.ours;
+            }
+            _ => {
+                return Ok(RemoveOutcome::Refused(vec![Refusal::Locked {
+                    reason: lock.reason,
+                }]));
+            }
+        }
+    }
+    let tip = match subject.branch {
+        Some(branch) => branch_tip(git, root, branch)?,
+        None => None,
+    };
+    if forced {
+        // Before anything goes: when what would be lost cannot be kept, nothing is removed.
+        keep(git, subject, tip.as_deref())?;
+    }
+    if let Some((pid, id)) = unlock
+        && let UnlockOutcome::HeldByOther { reason } =
+            unlock_worktree(git, root, subject.worktree, pid, id)?
+    {
+        return Ok(RemoveOutcome::Refused(vec![Refusal::Locked { reason }]));
+    }
+    drop_worktree(git, root, subject.worktree, forced)?;
+    if let (Some(branch), Some(_)) = (subject.branch, &tip) {
+        git.read(root, &["branch", if forced { "-D" } else { "-d" }, branch])?;
+    }
+    Ok(RemoveOutcome::Removed)
+}
+
+fn session_subject(record: &SessionRecord, pid: u32) -> Subject<'_> {
+    Subject {
+        root: &record.workspace_root,
+        worktree: &record.worktree,
+        branch: Some(&record.branch),
+        base_branch: record.base_branch.as_deref(),
+        name: record.name.clone(),
+        ours: Some((pid, &record.id)),
+    }
 }
 
 /// `git worktree remove` then `git branch -d` for an ended session. A session that is not merged, has uncommitted
-/// changes or commits not pushed is refused, with the reasons. `pid` is this process's: only a lock that names it
-/// and this session is undone.
+/// changes, commits not pushed, or a `HEAD` no branch reaches is refused, with the reasons. `pid` is this
+/// process's: only a lock that names it and this session is undone.
 pub fn remove(git: &GitCli, record: &SessionRecord, pid: u32) -> Result<RemoveOutcome, GitError> {
-    take_away(git, record, pid, false)
+    execute(git, &session_subject(record, pid), false)
 }
 
-/// The forced removal: the branch tip is kept under `refs/gvade/removed/<name>` first (when that fails nothing is
-/// removed), then `git worktree remove --force` and `git branch -D`. Another's lock still refuses.
+/// The forced removal: what would be lost is kept first under `refs/gvade/removed/` (see the module's docs; when
+/// that fails nothing is removed), then `git worktree remove --force` and `git branch -D`. Another's lock still
+/// refuses.
 pub fn remove_forced(
     git: &GitCli,
     record: &SessionRecord,
     pid: u32,
 ) -> Result<RemoveOutcome, GitError> {
-    take_away(git, record, pid, true)
+    execute(git, &session_subject(record, pid), true)
 }
 
 /// Whose a worktree nobody recorded is.
@@ -404,75 +631,144 @@ pub fn list_unrecorded(
         });
     }
     // A folder whose gitdir was deleted is not in git's list any more.
-    if let Ok(read) = fs::read_dir(&dir) {
-        for item in read.flatten() {
-            let path = canon(&item.path());
-            if !path.is_dir() || seen.contains(&path) || recorded(&path) {
-                continue;
+    match fs::read_dir(&dir) {
+        Ok(read) => {
+            for item in read.flatten() {
+                let path = canon(&item.path());
+                if !path.is_dir() || seen.contains(&path) || recorded(&path) {
+                    continue;
+                }
+                found.push(Unrecorded {
+                    name: name_of(&path),
+                    path: item.path(),
+                    branch: None,
+                    kind: UnrecordedKind::Orphan,
+                    listed: false,
+                    prunable: false,
+                    locked: None,
+                });
             }
-            found.push(Unrecorded {
-                name: name_of(&path),
-                path: item.path(),
-                branch: None,
-                kind: UnrecordedKind::Orphan,
-                listed: false,
-                prunable: false,
-                locked: None,
+        }
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
+        Err(source) => {
+            return Err(GitError::Spawn {
+                program: dir,
+                source,
             });
         }
     }
     Ok(found)
 }
 
-/// Removes one worktree [`list_unrecorded`] gave, because the person asked. Plain refuses uncommitted changes (and
-/// a folder git does not know, which only the forced one deletes); forced first keeps a branch's tip under
-/// `refs/gvade/removed/<branch>`. A locked one is never removed here.
+/// Whether `path` is a worktree folder of this repository whose gitdir is gone: its `.git` is a file whose `gitdir:`
+/// points into this repository's `worktrees/` folder, at something that no longer exists.
+fn is_gone_worktree(git: &GitCli, root: &Path, path: &Path) -> Result<bool, GitError> {
+    let Ok(meta) = fs::symlink_metadata(path.join(".git")) else {
+        return Ok(false);
+    };
+    if !meta.is_file() {
+        return Ok(false);
+    }
+    let Ok(text) = fs::read(path.join(".git")) else {
+        return Ok(false);
+    };
+    let text = String::from_utf8_lossy(&text).into_owned();
+    let Some(target) = text.trim().strip_prefix("gitdir:") else {
+        return Ok(false);
+    };
+    let target = path.join(target.trim());
+    let admin = canon(&git.git_path(root, "worktrees")?);
+    Ok(canon(&target).starts_with(&admin) && !target.exists())
+}
+
+fn sanitized(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+/// Removes one worktree [`list_unrecorded`] gave, because the person asked. What it is (listed, locked, branch) is
+/// read again now, not taken from `item`; only its path is. Plain applies the same rules as a session (merged into
+/// the workspace's `HEAD`, uncommitted, unpushed, a `HEAD` no branch reaches); forced keeps what would be lost under
+/// `refs/gvade/removed/` (the branch's name, else the folder's). A locked or recorded one is never removed here. A
+/// folder git no longer lists is deleted, only when forced, if it is a worktree of this repository whose gitdir is
+/// gone; a symlink, a `..` path, a clone or a folder holding listed worktrees is refused.
 pub fn remove_unrecorded(
     git: &GitCli,
     root: &Path,
+    records: &[SessionRecord],
     item: &Unrecorded,
     forced: bool,
 ) -> Result<RemoveOutcome, GitError> {
     let dir = canon(&worktrees_dir(root));
     let path = canon(&item.path);
-    if !path.starts_with(&dir) || path == dir {
+    let plain_folder = fs::symlink_metadata(&item.path)
+        .map(|meta| !meta.file_type().is_symlink())
+        .unwrap_or(true);
+    if item
+        .path
+        .components()
+        .any(|part| part == Component::ParentDir)
+        || !plain_folder
+        || !path.starts_with(&dir)
+        || path == dir
+    {
         return Ok(RemoveOutcome::Refused(vec![Refusal::OutsideWorktrees]));
     }
-    if let Some(reason) = &item.locked {
+    if records.iter().any(|one| same_path(&one.worktree, &path)) {
+        return Ok(RemoveOutcome::Refused(vec![Refusal::Recorded]));
+    }
+    let entries = listing(git, root)?;
+    let Some(entry) = entries.iter().find(|one| same_path(&one.path, &path)) else {
+        return remove_unlisted(git, root, &entries, item, &path, forced);
+    };
+    if let Some(reason) = &entry.locked {
         return Ok(RemoveOutcome::Refused(vec![Refusal::Locked {
             reason: reason.clone(),
         }]));
     }
-    if !item.listed {
-        if !forced {
-            return Ok(RemoveOutcome::Refused(vec![Refusal::Unreadable]));
-        }
-        fs::remove_dir_all(&item.path).map_err(|source| GitError::Spawn {
-            program: item.path.clone(),
-            source,
-        })?;
-        return Ok(RemoveOutcome::Removed);
-    }
-    if !forced
-        && !item.prunable
-        && let Uncommitted::Dirty(files) = uncommitted_of(git, &item.path)?
-    {
-        return Ok(RemoveOutcome::Refused(vec![Refusal::Uncommitted { files }]));
-    }
-    let tip = match &item.branch {
-        Some(branch) => branch_tip(git, root, branch)?,
-        None => None,
+    let name = match &entry.branch {
+        Some(branch) => branch.clone(),
+        None => sanitized(&name_of(&entry.path)),
     };
-    if forced && let (Some(branch), Some(tip)) = (&item.branch, &tip) {
-        keep_tip(git, root, branch, tip)?;
+    let subject = Subject {
+        root,
+        worktree: &entry.path,
+        branch: entry.branch.as_deref(),
+        base_branch: None,
+        name,
+        ours: None,
+    };
+    execute(git, &subject, forced)
+}
+
+fn remove_unlisted(
+    git: &GitCli,
+    root: &Path,
+    entries: &[Entry],
+    item: &Unrecorded,
+    path: &Path,
+    forced: bool,
+) -> Result<RemoveOutcome, GitError> {
+    let holds_listed = entries.iter().any(|one| {
+        let other = canon(&one.path);
+        other != path && other.starts_with(path)
+    });
+    if holds_listed || !is_gone_worktree(git, root, &item.path)? {
+        return Ok(RemoveOutcome::Refused(vec![Refusal::NotAGoneWorktree]));
     }
-    if item.prunable {
-        git.read(root, &["worktree", "prune"])?;
-    } else {
-        drop_worktree(git, root, &item.path, forced)?;
+    if !forced {
+        return Ok(RemoveOutcome::Refused(vec![Refusal::Unreadable]));
     }
-    if let (Some(branch), Some(_)) = (&item.branch, &tip) {
-        git.read(root, &["branch", if forced { "-D" } else { "-d" }, branch])?;
-    }
+    fs::remove_dir_all(&item.path).map_err(|source| GitError::Spawn {
+        program: item.path.clone(),
+        source,
+    })?;
     Ok(RemoveOutcome::Removed)
 }

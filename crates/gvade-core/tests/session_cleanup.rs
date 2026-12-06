@@ -9,8 +9,8 @@ use std::time::SystemTime;
 use common::*;
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{
-    CleanupStatus, Merged, Refusal, RemoveOutcome, Uncommitted, Unpushed, UnrecordedKind,
-    list_unrecorded, remove, remove_forced, remove_unrecorded, status,
+    CleanupStatus, Merged, Refusal, RemoveOutcome, Uncommitted, Unpushed, Unrecorded,
+    UnrecordedKind, list_unrecorded, remove, remove_forced, remove_unrecorded, status,
 };
 use gvade_core::session::lock::{lock_reason, lock_worktree, locked_worktrees};
 use gvade_core::session::{SessionRecord, SessionState, create_session};
@@ -462,7 +462,7 @@ fn listing_removes_nothing_and_remove_unrecorded_takes_only_what_it_is_given() {
         .find(|one| one.name == "other tool")
         .expect("item");
     write(&other, "dirty.txt", "x");
-    let out = remove_unrecorded(&cli(), &root, item, false).expect("answered");
+    let out = remove_unrecorded(&cli(), &root, &[], item, false).expect("answered");
     assert_eq!(
         out,
         RemoveOutcome::Refused(vec![Refusal::Uncommitted { files: 1 }])
@@ -470,7 +470,7 @@ fn listing_removes_nothing_and_remove_unrecorded_takes_only_what_it_is_given() {
     assert!(other.is_dir());
     let old = tip(&root, "tool/x");
     assert_eq!(
-        remove_unrecorded(&cli(), &root, item, true).expect("removed"),
+        remove_unrecorded(&cli(), &root, &[], item, true).expect("removed"),
         RemoveOutcome::Removed
     );
     assert!(!other.exists());
@@ -501,7 +501,7 @@ fn a_foreign_worktree_whose_folder_was_deleted_is_an_orphan_and_pruned_on_reques
     assert_eq!(listed[0].kind, UnrecordedKind::Orphan);
     assert!(listed[0].prunable);
     assert_eq!(
-        remove_unrecorded(&cli(), &root, &listed[0], false).expect("removed"),
+        remove_unrecorded(&cli(), &root, &[], &listed[0], false).expect("removed"),
         RemoveOutcome::Removed
     );
     assert!(
@@ -521,13 +521,394 @@ fn a_folder_git_no_longer_knows_is_deleted_only_when_forced() {
     assert_eq!(listed.len(), 1);
     assert!(!listed[0].listed);
     assert_eq!(
-        remove_unrecorded(&cli(), &root, &listed[0], false).expect("answered"),
+        remove_unrecorded(&cli(), &root, &[], &listed[0], false).expect("answered"),
         RemoveOutcome::Refused(vec![Refusal::Unreadable])
     );
     assert!(lost.worktree.is_dir());
     assert_eq!(
-        remove_unrecorded(&cli(), &root, &listed[0], true).expect("removed"),
+        remove_unrecorded(&cli(), &root, &[], &listed[0], true).expect("removed"),
         RemoveOutcome::Removed
     );
     assert!(!lost.worktree.exists());
+}
+
+fn item(path: &Path) -> Unrecorded {
+    Unrecorded {
+        path: path.to_path_buf(),
+        name: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        branch: None,
+        kind: UnrecordedKind::Orphan,
+        listed: false,
+        prunable: false,
+        locked: None,
+    }
+}
+
+fn refused(out: RemoveOutcome) -> Vec<Refusal> {
+    let RemoveOutcome::Refused(reasons) = out else {
+        panic!("expected a refusal, got {out:?}");
+    };
+    reasons
+}
+
+fn kept(root: &Path) -> String {
+    git(root, &["for-each-ref", "--format=%(refname)", "refs/gvade"])
+}
+
+#[test]
+fn a_forced_remove_keeps_the_uncommitted_changes_as_a_commit_on_the_tip() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    work(&record, "a.txt");
+    write(&record.worktree, "a.txt", "changed\n");
+    write(&record.worktree, "new.txt", "untracked\n");
+    let old = tip(&root, &record.branch);
+    assert_eq!(
+        remove_forced(&cli(), &record, OURS).expect("removed"),
+        RemoveOutcome::Removed
+    );
+    assert_eq!(tip(&root, "refs/gvade/removed/s1"), old);
+    let wip = "refs/gvade/removed/s1-wip";
+    assert_eq!(tip(&root, &format!("{wip}^")), old);
+    assert_eq!(
+        git(&root, &["show", &format!("{wip}:a.txt")]).trim(),
+        "changed"
+    );
+    assert_eq!(
+        git(&root, &["show", &format!("{wip}:new.txt")]).trim(),
+        "untracked"
+    );
+}
+
+#[test]
+fn a_forced_remove_never_overwrites_a_kept_ref() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    work(&record, "a.txt");
+    let older = tip(&root, "HEAD");
+    git(&root, &["update-ref", "refs/gvade/removed/s1", &older]);
+    let old = tip(&root, &record.branch);
+    assert_eq!(
+        remove_forced(&cli(), &record, OURS).expect("removed"),
+        RemoveOutcome::Removed
+    );
+    assert_eq!(tip(&root, "refs/gvade/removed/s1"), older);
+    assert_eq!(tip(&root, "refs/gvade/removed/s1-2"), old);
+}
+
+#[test]
+fn a_forced_call_refused_by_a_lock_writes_no_ref() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    work(&record, "a.txt");
+    git(
+        &root,
+        &[
+            "worktree",
+            "lock",
+            "--reason",
+            "another tool",
+            &record.worktree.to_string_lossy(),
+        ],
+    );
+    let reasons = refused(remove_forced(&cli(), &record, OURS).expect("answered"));
+    assert!(matches!(reasons[0], Refusal::Locked { .. }), "{reasons:?}");
+    assert_eq!(kept(&root), "");
+}
+
+#[test]
+fn a_detached_session_head_is_refused_plain_and_kept_when_forced() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    git(&record.worktree, &["checkout", "--quiet", "--detach"]);
+    work(&record, "a.txt");
+    let head = tip(&record.worktree, "HEAD");
+    assert_eq!(
+        refused(remove(&cli(), &record, OURS).expect("answered")),
+        vec![Refusal::HeadOnNoBranch]
+    );
+    assert!(record.worktree.is_dir());
+    assert_eq!(
+        remove_forced(&cli(), &record, OURS).expect("removed"),
+        RemoveOutcome::Removed
+    );
+    assert_eq!(tip(&root, "refs/gvade/removed/s1-head"), head);
+}
+
+#[test]
+fn an_unrecorded_detached_worktree_with_a_commit_is_kept_when_forced() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let bare_tree = foreign_worktrees(&root).join("bare");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            &bare_tree.to_string_lossy(),
+        ],
+    );
+    write(&bare_tree, "a.txt", "x\n");
+    commit(&bare_tree, "a.txt");
+    let head = tip(&bare_tree, "HEAD");
+    let one = item(&bare_tree);
+    assert_eq!(
+        refused(remove_unrecorded(&cli(), &root, &[], &one, false).expect("answered")),
+        vec![Refusal::HeadOnNoBranch]
+    );
+    assert_eq!(
+        remove_unrecorded(&cli(), &root, &[], &one, true).expect("removed"),
+        RemoveOutcome::Removed
+    );
+    assert_eq!(tip(&root, "refs/gvade/removed/bare-head"), head);
+}
+
+#[test]
+fn removing_one_prunable_worktree_leaves_the_others_entry() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let dir = foreign_worktrees(&root);
+    for name in ["a", "b"] {
+        let at = dir.join(name);
+        git(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "-b",
+                &format!("tool/{name}"),
+                &at.to_string_lossy(),
+            ],
+        );
+        fs::remove_dir_all(&at).expect("deleted");
+    }
+    let listed = list_unrecorded(&cli(), &root, &[]).expect("listed");
+    let one = listed.iter().find(|one| one.name == "a").expect("a");
+    assert_eq!(
+        remove_unrecorded(&cli(), &root, &[], one, false).expect("removed"),
+        RemoveOutcome::Removed
+    );
+    let left = list_unrecorded(&cli(), &root, &[]).expect("listed");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].name, "b");
+    assert!(left[0].prunable);
+}
+
+#[test]
+fn a_merged_branch_that_the_workspace_head_lacks_is_refused_before_anything_goes() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    git(&root, &["checkout", "--quiet", "-b", "version/x"]);
+    let record = made(&root, "s1");
+    work(&record, "a.txt");
+    git(&root, &["checkout", "--quiet", "main"]);
+    git(&root, &["branch", "--force", "version/x", &record.branch]);
+    assert_eq!(state(&record).merged, Merged::Yes);
+    assert_eq!(
+        refused(remove(&cli(), &record, OURS).expect("answered")),
+        vec![Refusal::BranchNotInHead]
+    );
+    assert!(record.worktree.is_dir());
+    assert!(exists(&root, &format!("refs/heads/{}", record.branch)));
+}
+
+#[test]
+fn a_plain_remove_of_an_unrecorded_branch_with_new_commits_is_refused() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let other = foreign_worktrees(&root).join("tool");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "tool/x",
+            &other.to_string_lossy(),
+        ],
+    );
+    write(&other, "a.txt", "x\n");
+    commit(&other, "a.txt");
+    let out = remove_unrecorded(&cli(), &root, &[], &item(&other), false).expect("answered");
+    let reasons = refused(out);
+    assert!(reasons.contains(&Refusal::NotMerged), "{reasons:?}");
+    assert!(other.is_dir());
+}
+
+#[test]
+fn a_folder_that_is_not_a_gone_worktree_of_this_repo_is_never_deleted() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let dir = foreign_worktrees(&root);
+    fs::create_dir_all(&dir).expect("dir");
+    // A clone.
+    let clone = dir.join("clone");
+    git(
+        scratch.path(),
+        &[
+            "clone",
+            "--quiet",
+            &root.to_string_lossy(),
+            &clone.to_string_lossy(),
+        ],
+    );
+    // A folder that looks like ours but holds a listed worktree.
+    let holder = dir.join("holder");
+    fs::create_dir_all(&holder).expect("holder");
+    fs::write(
+        holder.join(".git"),
+        format!("gitdir: {}\n", root.join(".git/worktrees/holder").display()),
+    )
+    .expect("gitfile");
+    let inner = holder.join("inner");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "tool/in",
+            &inner.to_string_lossy(),
+        ],
+    );
+    for path in [&clone, &holder] {
+        let out = remove_unrecorded(&cli(), &root, &[], &item(path), true).expect("answered");
+        assert_eq!(
+            refused(out),
+            vec![Refusal::NotAGoneWorktree],
+            "{}",
+            path.display()
+        );
+        assert!(path.is_dir());
+    }
+    assert!(inner.is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_or_a_dotdot_path_is_outside_the_worktrees() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let dir = foreign_worktrees(&root);
+    fs::create_dir_all(&dir).expect("dir");
+    let outside = scratch.path().join("outside");
+    fs::create_dir_all(&outside).expect("outside");
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&outside, &link).expect("link");
+    let out = remove_unrecorded(&cli(), &root, &[], &item(&link), true).expect("answered");
+    assert_eq!(refused(out), vec![Refusal::OutsideWorktrees]);
+    assert!(outside.is_dir());
+    // A link to a folder that is inside, and a gone worktree of this repository.
+    let lost = made(&root, "lost");
+    fs::remove_dir_all(root.join(".git").join("worktrees")).expect("gitdir deleted");
+    let alias = dir.join("alias");
+    std::os::unix::fs::symlink(&lost.worktree, &alias).expect("alias");
+    let out = remove_unrecorded(&cli(), &root, &[], &item(&alias), true).expect("answered");
+    assert_eq!(refused(out), vec![Refusal::OutsideWorktrees]);
+    assert!(alias.exists() && lost.worktree.is_dir());
+    let inside = dir.join("inside");
+    fs::create_dir_all(&inside).expect("inside");
+    fs::create_dir_all(dir.join("elsewhere")).expect("elsewhere");
+    let dotted = dir.join("elsewhere").join("..").join("inside");
+    let out = remove_unrecorded(&cli(), &root, &[], &item(&dotted), true).expect("answered");
+    assert_eq!(refused(out), vec![Refusal::OutsideWorktrees]);
+    assert!(inside.is_dir());
+}
+
+#[test]
+fn a_stale_item_is_read_again_a_locked_or_recorded_worktree_is_not_removed() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let other = foreign_worktrees(&root).join("tool");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "tool/x",
+            &other.to_string_lossy(),
+        ],
+    );
+    git(
+        &root,
+        &[
+            "worktree",
+            "lock",
+            "--reason",
+            "busy",
+            &other.to_string_lossy(),
+        ],
+    );
+    // The snapshot says unlisted and unlocked.
+    let out = remove_unrecorded(&cli(), &root, &[], &item(&other), true).expect("answered");
+    assert_eq!(
+        refused(out),
+        vec![Refusal::Locked {
+            reason: Some("busy".to_owned())
+        }]
+    );
+    assert!(other.is_dir());
+    let record = made(&root, "s1");
+    let records = std::slice::from_ref(&record);
+    let out =
+        remove_unrecorded(&cli(), &root, records, &item(&record.worktree), true).expect("answered");
+    assert_eq!(refused(out), vec![Refusal::Recorded]);
+    assert!(record.worktree.is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_commit_count_is_an_error_not_synced() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let remote = bare(scratch.path(), "remote.git");
+    git(
+        &root,
+        &["remote", "add", "origin", &remote.to_string_lossy()],
+    );
+    let record = made(&root, "s1");
+    git(
+        &record.worktree,
+        &["push", "--quiet", "-u", "origin", &record.branch],
+    );
+    let script = scratch.path().join("git-wrapper.sh");
+    fs::write(
+        &script,
+        "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = rev-list ]; then echo oops; exit 0; fi\ndone\nexec git \"$@\"\n",
+    )
+    .expect("script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let err = status(&GitCli::with_program(&script), &record).expect_err("not a number");
+    assert!(err.to_string().contains("not a number"), "{err}");
+}
+
+#[test]
+fn a_running_session_is_not_forgotten_and_a_folder_without_git_is_unreadable() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let mut record = made(&root, "s1");
+    assert_eq!(state(&record).uncommitted, Uncommitted::Clean);
+    fs::remove_file(record.worktree.join(".git")).expect("gitfile deleted");
+    assert_eq!(state(&record).uncommitted, Uncommitted::Unreadable);
+    fs::remove_dir_all(&record.worktree).expect("deleted");
+    record.ended = None;
+    let mut app = AppState::default();
+    app.add_session(record.clone());
+    assert!(!app.forget_missing_session(&record.id));
+    assert!(app.session(&record.id).is_some());
 }
