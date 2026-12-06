@@ -339,7 +339,9 @@ impl Component for Entry {
                             OSCURO.superficie,
                             close_focus() == Focus::Keyboard,
                         ))
-                        .on_press(move |_| model.write().close(&root))
+                        .on_press(move |_| {
+                            model.write().request_close(&root);
+                        })
                         .child(line(strings::CLOSE_SIGN, LETRA_90, OSCURO.tinta)),
                 )
         });
@@ -381,7 +383,9 @@ impl Component for Entry {
                     }),
                     on_press: EventHandler::new(move |()| {
                         menu.set(false);
-                        model.write().close(&root);
+                        {
+                            model.write().request_close(&root);
+                        };
                     }),
                 })
         });

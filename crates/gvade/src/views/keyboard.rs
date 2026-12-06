@@ -145,7 +145,9 @@ pub(crate) fn run(
                 .active_workspace()
                 .map(Path::to_path_buf);
             if let Some(root) = active {
-                model.write().close(&root);
+                {
+                    model.write().request_close(&root);
+                };
             }
         }
         Shortcut::ToggleTree if in_workspace => {

@@ -555,3 +555,16 @@ pub fn session_facts(agent: &str, branch: &str, base: &str, cost: &str) -> Strin
         format!("{facts} \u{b7} cost {cost}")
     }
 }
+
+/// The close confirmation: what is running and the two answers (T7 done-when 8 and 17).
+pub fn close_confirm(name: &str, running: usize) -> String {
+    let what = if running == 1 {
+        "a session has a turn running or waits for an answer".to_owned()
+    } else {
+        format!("{running} sessions have a turn running or wait for an answer")
+    };
+    format!("Close {name}? {what}; closing ends it. Worktrees and branches stay.")
+}
+pub const CLOSE_CONFIRM_DIALOG: &str = "Close workspace?";
+pub const CLOSE_YES: &str = "Yes, close";
+pub const CLOSE_NO: &str = "No, keep it";

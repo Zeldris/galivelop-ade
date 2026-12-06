@@ -387,6 +387,17 @@ pub struct Model {
     new_session: Option<NewSession>,
     /// The session whose pane is open, with its worktree's tree.
     opened: Option<OpenedSession>,
+    /// The workspace whose close waits for the person's yes (sessions have a turn running).
+    closing: Option<PathBuf>,
+}
+
+/// What asking to close a workspace came to (T7 done-when 8 and 17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseRequest {
+    /// Nothing is running: it closed at once.
+    Closed,
+    /// Closing would cut a turn short or leave a permission request unanswered: the person is asked first.
+    NeedsConfirm { running: usize },
 }
 
 /// The session whose pane is open (T7 done-when 14): its worktree's tree, read off the UI thread.
@@ -537,6 +548,7 @@ impl Model {
             saved,
             state,
             screen: Screen::Workspace,
+            closing: None,
             sessions: BTreeMap::new(),
             presences: BTreeMap::new(),
             listings: BTreeMap::new(),
@@ -730,10 +742,89 @@ impl Model {
         }
     }
 
-    /// Closes the workspace at `root`; closing the last one shows the welcome screen.
+    /// How many sessions of the workspace at `root` have a turn running or a permission request held.
+    pub fn sessions_in_the_way(&self, root: &Path) -> usize {
+        let mut ids = self.live.would_interrupt(Some(root));
+        for record in self.state.sessions() {
+            let held = self
+                .requests
+                .get(&record.id)
+                .is_some_and(|r| r.front().is_some());
+            if record.workspace_root == root && held && self.live.get(&record.id).is_some() {
+                ids.push(record.id.clone());
+            }
+        }
+        ids.sort();
+        ids.dedup();
+        ids.len()
+    }
+
+    /// The decision to close the workspace at `root`, without doing anything.
+    pub fn close_workspace_request(&self, root: &Path) -> CloseRequest {
+        match self.sessions_in_the_way(root) {
+            0 => CloseRequest::Closed,
+            running => CloseRequest::NeedsConfirm { running },
+        }
+    }
+
+    /// Closes the workspace at `root` when nothing is in the way; else keeps everything and waits for
+    /// [`Self::confirm_close`] or [`Self::cancel_close`].
+    pub fn request_close(&mut self, root: &Path) -> CloseRequest {
+        self.pump_sessions();
+        let request = self.close_workspace_request(root);
+        match request {
+            CloseRequest::Closed => self.close(root),
+            CloseRequest::NeedsConfirm { .. } => self.closing = Some(root.to_path_buf()),
+        }
+        request
+    }
+
+    /// The workspace waiting for a yes to close, with how many sessions are in the way.
+    pub fn pending_close(&self) -> Option<(&Path, usize)> {
+        let root = self.closing.as_deref()?;
+        self.sessions
+            .contains_key(root)
+            .then(|| (root, self.sessions_in_the_way(root)))
+    }
+
+    /// The person said yes: the workspace closes and its sessions end.
+    pub fn confirm_close(&mut self) {
+        if let Some(root) = self.closing.take() {
+            self.close(&root);
+        }
+    }
+
+    /// The person said no: everything stays as it was.
+    pub fn cancel_close(&mut self) {
+        self.closing = None;
+    }
+
+    /// Closes the workspace at `root` for good, ending its sessions (their worktrees and branches stay); closing
+    /// the last workspace shows the welcome screen. The interface asks through [`Self::request_close`].
     pub fn close(&mut self, root: &Path) {
         if self.sessions.remove(root).is_none() {
             return;
+        }
+        let ids: Vec<String> = self
+            .state
+            .sessions()
+            .iter()
+            .filter(|one| one.workspace_root == root)
+            .map(|one| one.id.clone())
+            .collect();
+        self.live.close_workspace(
+            root,
+            &GitCli::default(),
+            std::process::id(),
+            &mut self.state,
+            SystemTime::now(),
+        );
+        for id in &ids {
+            self.cancel_permissions(id);
+            self.requests.remove(id);
+        }
+        if self.closing.as_deref() == Some(root) {
+            self.closing = None;
         }
         self.state.close_workspace(root);
         self.drop_stale_dialog();

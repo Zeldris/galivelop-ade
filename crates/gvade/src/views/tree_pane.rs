@@ -202,7 +202,10 @@ impl Component for Unavailable {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
         let (closed, forgotten) = (self.root.clone(), self.root.clone());
-        let close = action(strings::CLOSE, move || model.write().close(&closed)).wide();
+        let close = action(strings::CLOSE, move || {
+            model.write().request_close(&closed);
+        })
+        .wide();
         let remove = self.recent.then(|| {
             action(strings::REMOVE_FROM_RECENT, move || {
                 model.write().remove_recent(&forgotten)

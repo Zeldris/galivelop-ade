@@ -149,6 +149,13 @@ fn app_in(
                     && model.read().new_session().is_some())
                 .then_some(views::new_session::NewSessionDialog),
             )
+            .maybe_child(
+                model
+                    .read()
+                    .pending_close()
+                    .is_some()
+                    .then_some(views::close_confirm::CloseConfirm),
+            )
             .into_element()
     }
 }
