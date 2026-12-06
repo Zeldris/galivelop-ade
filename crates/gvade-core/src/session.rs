@@ -18,10 +18,12 @@ pub mod closing;
 pub mod lock;
 mod record;
 pub mod states;
+pub mod transcript;
 
 pub use closing::{CloseReport, LiveSession, OpenSessions};
 pub use record::{SessionRecord, SessionState};
 pub use states::StateTracker;
+pub use transcript::Transcript;
 
 /// Where the worktrees of sessions go, relative to the workspace root.
 const WORKTREES: [&str; 2] = [".claude", "worktrees"];

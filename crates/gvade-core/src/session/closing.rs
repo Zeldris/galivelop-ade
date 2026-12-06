@@ -13,6 +13,7 @@ use crate::state::AppState;
 use super::SessionState;
 use super::lock::{UnlockOutcome, unlock_worktree};
 use super::states::StateTracker;
+use super::transcript::Transcript;
 
 /// A session whose agent is running in this process: its agent, its events and its followed state.
 pub struct LiveSession {
@@ -22,6 +23,7 @@ pub struct LiveSession {
     agent: Box<dyn Agent>,
     events: Receiver<AgentEvent>,
     tracker: StateTracker,
+    transcript: Transcript,
     closed: bool,
     desk: Option<PermissionDesk>,
     owner: Option<(GitCli, u32)>,
@@ -59,6 +61,7 @@ impl LiveSession {
             agent,
             events,
             tracker: StateTracker::new(),
+            transcript: Transcript::new(),
             closed: false,
             desk,
             owner: None,
@@ -117,9 +120,20 @@ impl LiveSession {
         }
     }
 
+    /// What the session said and did so far.
+    pub fn transcript(&self) -> &Transcript {
+        &self.transcript
+    }
+
+    /// Records what the person sent in the transcript.
+    pub fn note_user(&mut self, text: &str) {
+        self.transcript.push_user(text);
+    }
+
     /// Reads every event waiting and records the state it leads to in `app`. Returns the state now.
     pub fn pump(&mut self, app: &mut AppState, now: SystemTime) -> Option<SessionState> {
         while let Ok(event) = self.events.try_recv() {
+            self.transcript.apply(&event);
             let changed = self.tracker.event(&event);
             self.record(app, now, changed);
         }
@@ -222,6 +236,11 @@ impl OpenSessions {
     /// Adds a running session.
     pub fn add(&mut self, session: LiveSession) {
         self.sessions.push(session);
+    }
+
+    /// The session with this ADE id, to read.
+    pub fn get(&self, id: &str) -> Option<&LiveSession> {
+        self.sessions.iter().find(|one| one.id == id)
     }
 
     /// The session with this ADE id.
