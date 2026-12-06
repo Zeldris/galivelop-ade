@@ -484,6 +484,21 @@ pub const FOLLOW_END: &str = "Jump to the end";
 pub const SESSION_INPUT: &str = "Message to the agent";
 pub const SEND: &str = "Send";
 pub const STOP: &str = "Stop";
+/// The permission box: its name for assistive technology and the line saying what the agent asks.
+pub const PERMISSION_BOX: &str = "Permission request";
+
+/// What the permission box says: the request and how many wait behind it.
+pub fn permission_ask(title: &str, queued: usize) -> String {
+    match queued {
+        0 => format!("The agent asks: {title}"),
+        more => format!("The agent asks: {title} ({more} more waiting)"),
+    }
+}
+
+/// One option of the permission box, with the key that picks it.
+pub fn permission_option(number: usize, name: &str) -> String {
+    format!("{number} {name}")
+}
 pub const TURN_RUNNING: &str = "Working; Send waits for the turn to end";
 
 /// The neutral tag of a tool call's kind.

@@ -2,14 +2,15 @@
 //! views read of them. Starting a session can block (the worktree, the lock, and the agent's own version check,
 //! which for Claude Code waits up to 10 s), so [`start_blocking`] only runs inside a model [`Job`](crate::model::Job).
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gvade_core::agent::permission::PermissionReply;
+use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
 use gvade_core::agent::{Agent, AgentError, acp};
 use gvade_core::git::GitCli;
 use gvade_core::session::lock::{
@@ -75,10 +76,125 @@ pub struct Started {
     pub(crate) record: SessionRecord,
     pub(crate) live: LiveSession,
     pub(crate) prompt: Option<String>,
+    pub(crate) requests: Requests,
+}
+
+/// One permission request as the pane shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionAsk {
+    /// What the agent wants to do: the tool call's title, or its id when it has none.
+    pub title: String,
+    /// The options the agent offered, as `(id, name)`, in its order; the keys 1..n pick them.
+    pub options: Vec<(String, String)>,
+    /// How many more requests wait behind this one.
+    pub queued: usize,
+}
+
+type Held = (acp::RequestPermissionRequest, PermissionReply);
+
+#[derive(Default)]
+struct Queue {
+    waiting: VecDeque<Held>,
+    version: u64,
+}
+
+impl Drop for Queue {
+    /// Fail closed: a request nobody answered is answered `cancelled` when its session goes away.
+    fn drop(&mut self) {
+        for (_, reply) in self.waiting.drain(..) {
+            reply.cancel();
+        }
+    }
+}
+
+/// The permission requests of one session, held until the person answers (Q-174, Q-189). A second request while one
+/// is pending is queued and shown after it, in order. Clones share the queue.
+#[derive(Clone, Default)]
+pub struct Requests(Arc<Mutex<Queue>>);
+
+impl Requests {
+    fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The policy to start the agent with: it only holds each request, it answers none.
+    pub fn policy(&self) -> Arc<dyn PermissionPolicy> {
+        let requests = self.clone();
+        Arc::new(
+            move |request: &acp::RequestPermissionRequest, reply: PermissionReply| {
+                let mut queue = requests.queue();
+                queue.waiting.push_back((request.clone(), reply));
+                queue.version += 1;
+            },
+        )
+    }
+
+    /// The request in front, if any.
+    pub fn front(&self) -> Option<PermissionAsk> {
+        let queue = self.queue();
+        let (request, _) = queue.waiting.front()?;
+        Some(PermissionAsk {
+            title: request
+                .tool_call
+                .fields
+                .title
+                .clone()
+                .unwrap_or_else(|| request.tool_call.tool_call_id.to_string()),
+            options: request
+                .options
+                .iter()
+                .map(|one| (one.option_id.to_string(), one.name.clone()))
+                .collect(),
+            queued: queue.waiting.len() - 1,
+        })
+    }
+
+    /// Answers the request in front with its option number `index` (from 0). Nothing is answered, and false is
+    /// returned, when there is no request or no such option.
+    pub fn answer(&self, index: usize) -> bool {
+        let mut queue = self.queue();
+        let Some((request, _)) = queue.waiting.front() else {
+            return false;
+        };
+        let Some(option) = request.options.get(index) else {
+            return false;
+        };
+        let option = option.option_id.clone();
+        let Some((_, reply)) = queue.waiting.pop_front() else {
+            return false;
+        };
+        queue.version += 1;
+        drop(queue);
+        reply.select(option)
+    }
+
+    /// Answers every held request `cancelled`.
+    pub fn cancel_all(&self) {
+        let held: Vec<Held> = {
+            let mut queue = self.queue();
+            if !queue.waiting.is_empty() {
+                queue.version += 1;
+            }
+            queue.waiting.drain(..).collect()
+        };
+        for (_, reply) in held {
+            reply.cancel();
+        }
+    }
+
+    /// Changes each time a request arrives or leaves.
+    pub fn version(&self) -> u64 {
+        self.queue().version
+    }
+
+    /// Whether any request waits.
+    pub fn pending(&self) -> bool {
+        !self.queue().waiting.is_empty()
+    }
 }
 
 /// Starts a session: its branch and worktree, the worktree locked for this process, then the agent in it. Blocks.
-/// Permission requests are answered `cancelled` until the permission box exists (fail closed, Q-189).
+/// Permission requests are held in the returned [`Requests`] until the person answers them (Q-189).
 pub fn start_blocking(
     id: &str,
     request: StartRequest,
@@ -97,12 +213,8 @@ pub fn start_blocking(
     lock_worktree(&git, &root, &created.worktree, pid, id)
         .map_err(|error| StartError::Lock(error.to_string()))?;
     let mut agent_box = make_agent();
-    let policy = Arc::new(
-        |_: &acp::RequestPermissionRequest, reply: PermissionReply| {
-            reply.cancel();
-        },
-    );
-    let events = match agent_box.start_session(&created.worktree, policy) {
+    let requests = Requests::default();
+    let events = match agent_box.start_session(&created.worktree, requests.policy()) {
         Ok(events) => events,
         Err(error) => {
             let _ = unlock_worktree(&git, &root, &created.worktree, pid, id);
@@ -129,6 +241,7 @@ pub fn start_blocking(
         record,
         live,
         prompt,
+        requests,
     })
 }
 

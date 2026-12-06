@@ -13,7 +13,8 @@ use std::time::SystemTime;
 use gvade_core::agent::offered::{Offered, offered};
 use gvade_core::git::GitCli;
 use gvade_core::session::{
-    LiveSession, OpenSessions, Preview, SessionRecord, Transcript, preview, suggested_name,
+    LiveSession, OpenSessions, Preview, SessionRecord, SessionState, Transcript, preview,
+    suggested_name,
 };
 
 use gvade_core::content::{self, Content};
@@ -26,7 +27,7 @@ use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
 use gvade_core::workspace::Workspace;
 
-use crate::sessions::{self, Shown, StartRequest, Started};
+use crate::sessions::{self, PermissionAsk, Requests, Shown, StartRequest, Started};
 use crate::strings;
 
 /// Git as the model and its jobs share it.
@@ -373,6 +374,9 @@ pub struct Model {
     live: OpenSessions,
     /// The ids in `live`.
     live_ids: BTreeSet<String>,
+    /// The permission requests held for each running session until answered.
+    requests: BTreeMap<String, Requests>,
+    requests_seen: u64,
     /// The number of the last session start asked for.
     start_tickets: u64,
     /// How each start asked for went; a start is absent until its job answers.
@@ -405,6 +409,8 @@ pub struct SessionView {
     pub live: bool,
     /// Whether a turn runs: Send waits until it ends.
     pub turn_running: bool,
+    /// The permission request in front, when the agent waits for an answer (T7 done-when 16).
+    pub permission: Option<PermissionAsk>,
 }
 
 /// What sending a prompt from the pane came to.
@@ -541,6 +547,8 @@ impl Model {
             round: 0,
             live: OpenSessions::new(),
             live_ids: BTreeSet::new(),
+            requests: BTreeMap::new(),
+            requests_seen: 0,
             start_tickets: 0,
             starts: BTreeMap::new(),
             agents: offered(),
@@ -1172,8 +1180,10 @@ impl Model {
                     record,
                     live,
                     prompt,
+                    requests,
                 } = *started;
                 let id = record.id.clone();
+                self.requests.insert(id.clone(), requests);
                 self.add_live_session(record, live);
                 if let Some(text) = prompt
                     && let Some(live) = self.live.get_mut(&id)
@@ -1228,8 +1238,30 @@ impl Model {
     }
 
     /// Closes the pane: the file view and the workspace's tree come back (Esc).
+    /// A request still unanswered fails closed: it is answered `cancelled`.
     pub fn close_session_pane(&mut self) {
-        self.opened = None;
+        if let Some(open) = self.opened.take() {
+            self.cancel_permissions(&open.id);
+        }
+    }
+
+    /// The requests of a session, to start its agent with the policy that holds them. A session added with
+    /// [`Self::add_live_session`] has them from the first call.
+    pub fn requests(&mut self, id: &str) -> Requests {
+        self.requests.entry(id.to_owned()).or_default().clone()
+    }
+
+    /// Answers the request in front of a session with its option number `index` (from 0), the key `index + 1`.
+    /// An option that does not exist answers nothing.
+    pub fn answer_permission(&mut self, id: &str, index: usize) -> bool {
+        self.requests.get(id).is_some_and(|held| held.answer(index))
+    }
+
+    /// Answers every request of a session `cancelled`.
+    pub fn cancel_permissions(&mut self, id: &str) {
+        if let Some(held) = self.requests.get(id) {
+            held.cancel_all();
+        }
     }
 
     /// The session whose pane is open.
@@ -1260,6 +1292,7 @@ impl Model {
                 .unwrap_or_default(),
             live: live.is_some(),
             turn_running: live.is_some_and(LiveSession::would_interrupt),
+            permission: live.and(self.requests.get(id)).and_then(Requests::front),
             worktree: record.worktree.clone(),
             record,
         })
@@ -1269,10 +1302,31 @@ impl Model {
     ///
     /// Says whether anything changed: a tick that found nothing must not notify, or the pane redraws for nothing.
     pub fn pump_sessions(&mut self) -> bool {
-        if !self.has_live_sessions() {
-            return false;
+        // A session that ended (its agent is gone) leaves no request waiting: fail closed. The pump answers nothing
+        // else; a request is the person's to answer.
+        let ended: Vec<String> = self
+            .requests
+            .keys()
+            .filter(|id| {
+                self.state.session(id).is_none_or(|record| {
+                    record.ended.is_some()
+                        || matches!(
+                            record.state,
+                            Some(SessionState::Ended | SessionState::Failed)
+                        )
+                })
+            })
+            .cloned()
+            .collect();
+        for id in ended {
+            self.cancel_permissions(&id);
         }
-        let changed = self.live.pump(&mut self.state, SystemTime::now());
+        let seen: u64 = self.requests.values().map(Requests::version).sum();
+        let arrived = std::mem::replace(&mut self.requests_seen, seen) != seen;
+        if !self.has_live_sessions() {
+            return arrived;
+        }
+        let changed = self.live.pump(&mut self.state, SystemTime::now()) || arrived;
         if changed {
             self.save();
         }
@@ -1400,5 +1454,15 @@ fn row_of(record: &SessionRecord) -> SessionRow {
         name: record.name.clone(),
         agent: record.agent.clone(),
         shown: Shown::of(record),
+    }
+}
+
+impl Drop for Model {
+    /// The app is going: no request is left unanswered (the agent holds the policy too, so the queue alone would
+    /// outlive the model).
+    fn drop(&mut self) {
+        for held in self.requests.values() {
+            held.cancel_all();
+        }
     }
 }

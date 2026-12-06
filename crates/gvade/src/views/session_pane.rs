@@ -8,8 +8,10 @@ use gvade_core::tokens::{
     ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, LETRA_100, OSCURO, Rgba,
 };
 
+use super::keyboard::permission_key;
 use super::widgets::{action, field, scrollbar};
 use crate::model::{Model, Sent, SessionView};
+use crate::sessions::PermissionAsk;
 use crate::{strings, theme};
 
 fn text(content: String, size: f32, ink: Rgba) -> Label {
@@ -56,7 +58,13 @@ impl Component for SessionPane {
         let input = SessionInput {
             id: view.record.id.clone(),
             running: view.turn_running,
+            // The digits belong to the permission box while it asks: the input box does not type them.
+            locked: view.permission.is_some(),
         };
+        let permission = view.permission.clone().map(|ask| PermissionBox {
+            id: view.record.id.clone(),
+            ask,
+        });
         let rows: Vec<Element> = view.transcript.entries().iter().map(entry).collect();
         let jump =
             (!*following.read()).then(|| action(strings::FOLLOW_END, move || following.set(true)));
@@ -80,6 +88,7 @@ impl Component for SessionPane {
             .expanded()
             .a11y_alt(strings::SESSION_PANE)
             .child(log)
+            .maybe_child(permission)
             .child(
                 rect()
                     .width(Size::fill())
@@ -94,6 +103,8 @@ impl Component for SessionPane {
 struct SessionInput {
     id: String,
     running: bool,
+    /// A permission request is pending: the box is not writable.
+    locked: bool,
 }
 
 impl Component for SessionInput {
@@ -134,7 +145,66 @@ impl Component for SessionInput {
             .width(Size::fill())
             .padding(ESPACIO_8)
             .spacing(ESPACIO_4)
-            .child(field(strings::SESSION_INPUT, value, on_enter).multiline(running, on_interrupt))
+            .child(
+                field(strings::SESSION_INPUT, value, on_enter)
+                    .multiline(running, on_interrupt)
+                    .disabled(self.locked),
+            )
+            .child(buttons)
+    }
+}
+
+/// The permission box (T7 done-when 16): amber border, what the agent asks and one button per option it offered; the
+/// keys 1..n pick them. Without an answer the request fails closed (`cancelled`, in the model).
+#[derive(PartialEq)]
+struct PermissionBox {
+    id: String,
+    ask: PermissionAsk,
+}
+
+impl Component for PermissionBox {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let count = self.ask.options.len();
+        let id = self.id.clone();
+        let mut buttons = rect().horizontal().spacing(ESPACIO_8);
+        for (index, (_, name)) in self.ask.options.iter().enumerate() {
+            let id = id.clone();
+            let line = strings::permission_option(index + 1, name);
+            buttons = buttons.child(
+                rect()
+                    .a11y_focusable(true)
+                    .a11y_role(AccessibilityRole::Button)
+                    .a11y_alt(line.clone())
+                    .padding((ESPACIO_4, ESPACIO_12))
+                    .background(theme::color(OSCURO.superficie_2))
+                    .on_press(move |_| {
+                        model.write().answer_permission(&id, index);
+                    })
+                    .child(text(line, LETRA_85, OSCURO.tinta).width(Size::auto())),
+            );
+        }
+        rect()
+            .width(Size::fill())
+            .margin(ESPACIO_8)
+            .padding(ESPACIO_8)
+            .spacing(ESPACIO_4)
+            .a11y_alt(strings::PERMISSION_BOX)
+            .border(
+                Border::new()
+                    .fill(theme::color(OSCURO.estado.esperando))
+                    .width(1.),
+            )
+            .on_global_key_down(move |event: Event<KeyboardEventData>| {
+                if let Some(index) = permission_key(&event.key, event.modifiers, count) {
+                    model.write().answer_permission(&id, index);
+                }
+            })
+            .child(text(
+                strings::permission_ask(&self.ask.title, self.ask.queued),
+                LETRA_85,
+                OSCURO.tinta,
+            ))
             .child(buttons)
     }
 }
