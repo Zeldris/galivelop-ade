@@ -222,17 +222,25 @@ pub fn process_alive(pid: u32) -> bool {
         if Path::new("/proc/self").exists() {
             return Path::new("/proc").join(pid.to_string()).exists();
         }
-        let output = Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stdin(Stdio::null())
-            .output();
-        match output {
-            Ok(output) if output.status.success() => true,
-            // Another user's process exists but cannot be signalled.
-            Ok(output) => String::from_utf8_lossy(&output.stderr)
-                .to_lowercase()
-                .contains("not permitted"),
-            Err(_) => true,
-        }
+        signal_probe(Path::new("kill"), pid)
+    }
+}
+
+/// `kill -0 <pid>` with the program `kill`: whether the process exists. The message is read only in the C locale,
+/// which `LC_ALL=C` forces, so a translated `kill` cannot make a live process owned by another user look dead.
+#[cfg(not(windows))]
+pub fn signal_probe(kill: &Path, pid: u32) -> bool {
+    let output = Command::new(kill)
+        .args(["-0", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output();
+    match output {
+        Ok(output) if output.status.success() => true,
+        // Another user's process exists but cannot be signalled.
+        Ok(output) => String::from_utf8_lossy(&output.stderr)
+            .to_lowercase()
+            .contains("not permitted"),
+        Err(_) => true,
     }
 }

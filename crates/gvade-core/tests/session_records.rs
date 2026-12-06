@@ -163,9 +163,6 @@ fn record_json() -> serde_json::Value {
 fn a_corrupt_record_sets_the_file_aside_with_the_reason() {
     corrupt(r#"[{"id":"x"}]"#, "missing field");
     corrupt("7", "invalid type");
-    let mut unknown_state = record_json();
-    unknown_state["state"] = "sleeping".into();
-    corrupt(&format!("[{unknown_state}]"), "sleeping");
     let mut bad_time = record_json();
     bad_time["created"] = u64::MAX.into();
     corrupt(&format!("[{bad_time}]"), "time");
@@ -233,4 +230,64 @@ fn adding_a_record_with_a_known_id_replaces_it() {
     });
     assert_eq!(state.sessions().len(), 1);
     assert_eq!(state.session("a").unwrap().branch, "agent/other");
+}
+
+#[test]
+fn an_unknown_state_reads_as_none_and_the_file_is_not_set_aside() {
+    let scratch = scratch();
+    let mut json = record_json();
+    json["state"] = "sleeping".into();
+    write(
+        scratch.path(),
+        "recent.json",
+        &format!(
+            r#"{{"schema":"gvade.recent/2","recent":[],"repos_folders":[],"open_workspaces":[],"active_workspace":null,"sessions":[{json}]}}"#
+        ),
+    );
+    let loaded = file_in(scratch.path()).load().expect("loads");
+    assert!(loaded.set_aside.is_none());
+    assert_eq!(loaded.state.sessions().len(), 1);
+    assert_eq!(loaded.state.sessions()[0].state, None);
+    assert_eq!(loaded.state.sessions()[0].id, "one");
+}
+
+#[test]
+fn a_schema_one_file_with_a_stray_sessions_value_is_not_set_aside() {
+    for stray in ["7", r#""text""#, r#"[{"id":"x"}]"#, "null"] {
+        let scratch = scratch();
+        write(
+            scratch.path(),
+            "recent.json",
+            &format!(
+                r#"{{"schema":"gvade.recent/1","recent":[],"repos_folders":[],"open_workspaces":[],"active_workspace":null,"sessions":{stray}}}"#
+            ),
+        );
+        let loaded = file_in(scratch.path()).load().expect("loads");
+        assert!(loaded.set_aside.is_none(), "{stray}");
+        assert!(loaded.state.sessions().is_empty(), "{stray}");
+    }
+}
+
+#[test]
+fn ending_a_failed_session_keeps_the_failure() {
+    let mut state = AppState::default();
+    for id in ["a", "b"] {
+        state.add_session(SessionRecord {
+            ended: None,
+            state: Some(SessionState::Failed),
+            ..record(id)
+        });
+    }
+    assert!(state.end_session("a", at(5)));
+    assert_eq!(state.session("a").unwrap().ended, Some(at(5)));
+    assert_eq!(
+        state.session("a").unwrap().state,
+        Some(SessionState::Failed)
+    );
+    assert_eq!(state.end_unfinished_sessions(at(6)), 1);
+    assert_eq!(state.session("b").unwrap().ended, Some(at(6)));
+    assert_eq!(
+        state.session("b").unwrap().state,
+        Some(SessionState::Failed)
+    );
 }

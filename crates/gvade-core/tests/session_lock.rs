@@ -235,3 +235,50 @@ fn the_process_check_knows_this_process_and_a_finished_one() {
     child.wait().expect("finished");
     assert!(!process_alive(pid));
 }
+
+/// A `kill` that answers in Spanish unless it is told `LC_ALL=C`, as a translated procps one does.
+#[cfg(unix)]
+#[test]
+fn the_signal_probe_reads_the_message_in_the_c_locale_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = scratch();
+    let fake = scratch.path().join("kill");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nif [ \"$LC_ALL\" = C ]; then echo 'Operation not permitted' >&2; else echo 'Operacion no permitida' >&2; fi\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    exec_ready(&fake);
+    // Exists, owned by someone else: alive.
+    assert!(gvade_core::session::lock::signal_probe(&fake, 1));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_signal_probe_calls_a_missing_process_dead_and_an_unrunnable_program_alive() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = scratch();
+    let fake = scratch.path().join("kill");
+    std::fs::write(&fake, "#!/bin/sh\necho 'No such process' >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    exec_ready(&fake);
+    assert!(!gvade_core::session::lock::signal_probe(&fake, 1));
+    assert!(gvade_core::session::lock::signal_probe(
+        &scratch.path().join("absent"),
+        1
+    ));
+}
+
+/// A script just written can be "text file busy" while another test's fork still holds its write handle.
+#[cfg(unix)]
+fn exec_ready(program: &Path) {
+    for _ in 0..200 {
+        match std::process::Command::new(program).output() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
+}
