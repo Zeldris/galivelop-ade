@@ -1831,21 +1831,27 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-204
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-06
 - Question: T7 retro P3: open T40 in 0.2, a session-model sweep of crates/gvade/src/model.rs? a) the ten T7 minors b) also the six T4 ones c) no
 - Recommendation: a: yes, the ten T7 minors of model.rs (pending lines 120, 124, 131, 140, 150, 160, 161, 167, 172, 173); the T4 ones stay
+- Answer: a
+- Answered: 2026-12-06
 
 ## Q-205
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-06
 - Question: T7 retro P4: add a REVIEW.md rule 'no blocking I/O (child stdin, git, fs) under model.write() on the UI thread; it goes in a job' (found twice in T7 only as a minor)? a) yes b) no
 - Recommendation: a: yes, one bullet under Project rules
+- Answer: a
+- Answered: 2026-12-06
 
 ## Q-206
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-06
 - Question: T7 retro P5: send the worker call cap (a hook that stops a worker past ~35 calls) and the chunk size rule to the workflow? a) yes b) no
 - Recommendation: a: yes, move pending 178-179 into the retro's For Galivelop-workflow section
+- Answer: a
+- Answered: 2026-12-06

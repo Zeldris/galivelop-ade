@@ -175,5 +175,3 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## Workflow (for the workflow repo)
 
-- The ~30 tool-call cap of the `gw-orchestrate-dealer` brief is only a line in the brief and nothing enforces it: the T7 C4a worker reached 43 calls (563 changed lines) before stopping. Add a counter or hook that stops a subagent at the cap.
-- Missing rule in `gw-orchestrate-dealer` (the cause behind the overrun above): the split step says "chunks one subagent can close in one go" but gives no size limit. Add one checkable rule: one done-when per chunk, at most ~3 files plus their test, about 300 changed lines; a chunk that needs more is split before dealing, and the brief carries the limit. The call cap then works as a net and not as the only guard. T7 C4a (two done-whens, 6 files, 563 lines, 43 calls) is the example; C4b was split into C4b1 and C4b2 for this.

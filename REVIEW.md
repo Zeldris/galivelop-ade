@@ -115,3 +115,5 @@ once it exists.
 
 - A test reads only what it creates: a path in a recording is moved into the test's folder, never read on the host.
   (judgement)
+- No blocking I/O under `model.write()` on the UI thread (the agent's stdin, git, the disk): it goes in a job, and a
+  finding of it is serious, not minor (T7 retro, Q-205). (judgement)
