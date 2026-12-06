@@ -18,6 +18,11 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
 ## Chunks and context
 
 - **One done-when group per chunk**, so that a worker ends near the ~30-call cap; three T6 chunks ran to 33-43 calls
-  (T6 retro, Q-160).
+  (T6 retro, Q-160). **Size each chunk for 35 calls or fewer** (one done-when group, about three files touched): T7
+  chunks still ran to 50-80 calls (C2: 80 calls at 87.7k average context, 7.0M, 23 % of the subagent spend), because
+  the cap is only a brief line; a hook that enforces it is proposed to the workflow (T7 retro).
+- **Workers wait without polling:** each brief says "run `check.sh` and `tests-for` in the foreground with a `timeout`
+  of 600000 when they fit; otherwise one `Monitor` with an `until` loop; never an empty wait (`sleep 1; echo
+  waiting`)". T7 workers made 89 `Monitor` calls, each paying the whole context (about 5M; T7 retro).
 - **After a chunk is merged and pushed, with the context past 80k, ask for a `/clear`** (log first) instead of letting
   the session compact (T6 retro, Q-158).
