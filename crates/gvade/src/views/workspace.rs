@@ -8,6 +8,7 @@ use gvade_core::tokens::{
 
 use super::file_view::FileView;
 use super::header::Header;
+use super::session_pane::{SessionHeader, SessionPane};
 use super::sidebar::Sidebar;
 use super::tree_handle::TreeHandle;
 use super::tree_pane::TreePane;
@@ -46,10 +47,14 @@ impl Component for Workspace {
             .width(Size::px(sidebar_width))
             .height(Size::fill())
             .child(Sidebar { folded });
+        let opened = model.read().opened_session().map(|open| open.id.clone());
         let header = region(strings::HEADER, OSCURO.superficie)
             .width(Size::fill())
             .height(Size::px(ESPACIO_56))
-            .child(Header);
+            .child(match &opened {
+                Some(id) => SessionHeader { id: id.clone() }.into_element(),
+                None => Header.into_element(),
+            });
         let band = show_band.then(|| {
             region(strings::WORKFLOW_BAND, OSCURO.superficie_2)
                 .width(Size::fill())
@@ -64,7 +69,10 @@ impl Component for Workspace {
         });
         let view = region(strings::FILE_VIEW, OSCURO.fondo)
             .expanded()
-            .child(FileView);
+            .child(match opened {
+                Some(_) => SessionPane.into_element(),
+                None => FileView.into_element(),
+            });
         // The handle lies over the view, so that the tree and its scrollbar keep their whole width. The keys keep the
         // view as it is when the tree beside it comes and goes.
         let view_and_handle =

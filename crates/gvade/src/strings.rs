@@ -460,3 +460,62 @@ pub fn session_base(base: &str) -> String {
 pub fn session_agent(name: &str) -> String {
     format!("Agent: {name}")
 }
+
+/// The running cost of a session in the header, or that the agent did not say.
+pub fn session_cost(cost: Option<(f64, &str)>) -> String {
+    match cost {
+        Some((amount, currency)) => format!("{amount:.2} {currency}"),
+        None => COST_UNKNOWN.to_owned(),
+    }
+}
+
+pub const COST_UNKNOWN: &str = "unknown";
+pub const SESSION_PANE: &str = "Session";
+pub const THOUGHT: &str = "thinking";
+pub const PLAN: &str = "Plan";
+pub const FOLLOW_END: &str = "Jump to the end";
+
+/// The neutral tag of a tool call's kind.
+pub const fn tool_kind(kind: gvade_core::agent::acp::ToolKind) -> &'static str {
+    use gvade_core::agent::acp::ToolKind;
+    match kind {
+        ToolKind::Read => "read",
+        ToolKind::Edit => "edit",
+        ToolKind::Delete => "delete",
+        ToolKind::Move => "move",
+        ToolKind::Search => "search",
+        ToolKind::Execute => "run",
+        ToolKind::Think => "think",
+        ToolKind::Fetch => "fetch",
+        ToolKind::SwitchMode => "mode",
+        _ => "tool",
+    }
+}
+
+/// The icon and the word of a tool call's state.
+pub const fn tool_status(
+    status: gvade_core::agent::acp::ToolCallStatus,
+) -> (&'static str, &'static str) {
+    use gvade_core::agent::acp::ToolCallStatus;
+    match status {
+        ToolCallStatus::Pending => ("\u{25cb}", "pending"),
+        ToolCallStatus::InProgress => ("\u{25cf}", "running"),
+        ToolCallStatus::Completed => ("\u{2713}", "done"),
+        ToolCallStatus::Failed => ("\u{2717}", "failed"),
+        _ => ("\u{25cb}", "pending"),
+    }
+}
+
+/// The box of a plan item: done, or not yet.
+pub const fn plan_box(status: &gvade_core::agent::acp::PlanEntryStatus) -> &'static str {
+    use gvade_core::agent::acp::PlanEntryStatus;
+    match status {
+        PlanEntryStatus::Completed => "\u{2611}",
+        _ => "\u{2610}",
+    }
+}
+
+/// The header line of a session: agent, branch, base and running cost.
+pub fn session_facts(agent: &str, branch: &str, base: &str, cost: &str) -> String {
+    format!("{agent} \u{b7} {branch} \u{b7} base {base} \u{b7} cost {cost}")
+}

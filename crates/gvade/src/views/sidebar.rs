@@ -192,8 +192,11 @@ impl Component for SessionLine {
     }
 
     fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let id = self.id.clone();
         let glyph = self.shown.glyph().unwrap_or("");
         rect()
+            .on_press(move |_| model.write().open_session(&id))
             .width(Size::fill())
             .height(Size::px(ESPACIO_32))
             .horizontal()

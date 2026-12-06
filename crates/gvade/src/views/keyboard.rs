@@ -30,12 +30,15 @@ pub enum Shortcut {
     ToggleWorkflowBand,
     /// Ctrl+N: the new-session dialog of the active workspace.
     NewSession,
+    /// Esc: closes the open session's pane.
+    CloseSessionPane,
 }
 
 /// The shortcut that `key` with `modifiers` is, if any. The letters are held with Ctrl (Cmd on macOS) and neither Alt
 /// nor Shift: on Windows AltGr arrives as Ctrl+Alt, and what it types is not a shortcut.
 pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     match key {
+        Key::Named(NamedKey::Escape) if modifiers.is_empty() => Some(Shortcut::CloseSessionPane),
         Key::Named(NamedKey::F5) if modifiers.is_empty() => Some(Shortcut::Refresh),
         Key::Named(NamedKey::Tab)
             if modifiers.contains(Modifiers::CONTROL)
@@ -111,6 +114,7 @@ pub(crate) fn run(
                 model.write().open_new_session(&root);
             }
         }
+        Shortcut::CloseSessionPane => model.write().close_session_pane(),
         Shortcut::CloseWorkspace
         | Shortcut::ToggleTree
         | Shortcut::ToggleWorkflowBand

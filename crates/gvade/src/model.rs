@@ -12,7 +12,9 @@ use std::time::SystemTime;
 
 use gvade_core::agent::offered::{Offered, offered};
 use gvade_core::git::GitCli;
-use gvade_core::session::{OpenSessions, Preview, SessionRecord, preview, suggested_name};
+use gvade_core::session::{
+    LiveSession, OpenSessions, Preview, SessionRecord, Transcript, preview, suggested_name,
+};
 
 use gvade_core::content::{self, Content};
 use gvade_core::git::{Git, Head};
@@ -178,6 +180,12 @@ enum Work {
         ticket: u64,
         request: StartRequest,
     },
+    /// Reads the files of an open session's worktree.
+    SessionTree {
+        id: String,
+        root: PathBuf,
+        ticket: u64,
+    },
     /// Reads what the new-session dialog shows: the suggested name, the base and the notices.
     Preview {
         root: PathBuf,
@@ -218,6 +226,11 @@ enum Answer {
     Started {
         ticket: u64,
         result: Result<Box<Started>, String>,
+    },
+    SessionTree {
+        id: String,
+        ticket: u64,
+        tree: Result<Tree, String>,
     },
     Previewed {
         root: PathBuf,
@@ -282,6 +295,14 @@ impl Job {
                 result: sessions::start_blocking(&id, request, SystemTime::now())
                     .map(Box::new)
                     .map_err(|error| error.to_string()),
+            },
+            Work::SessionTree { id, root, ticket } => Answer::SessionTree {
+                tree: git
+                    .files(&root)
+                    .map(|files| Tree::new(tree::entries(&root, &files)))
+                    .map_err(|error| strings::git_error(&error)),
+                id,
+                ticket,
             },
             Work::Preview { root, ticket } => {
                 let git = GitCli::default();
@@ -360,6 +381,47 @@ pub struct Model {
     agents: Vec<Offered>,
     /// The new-session dialog, while it is open.
     new_session: Option<NewSession>,
+    /// The session whose pane is open, with its worktree's tree.
+    opened: Option<OpenedSession>,
+}
+
+/// The session whose pane is open (T7 done-when 14): its worktree's tree, read off the UI thread.
+#[derive(Debug)]
+pub struct OpenedSession {
+    pub id: String,
+    pub tree: TreeState,
+    pub tree_error: Option<String>,
+    ticket: u64,
+}
+
+/// What the pane and the header of a session show.
+#[derive(Debug, Clone)]
+pub struct SessionView {
+    pub record: SessionRecord,
+    pub shown: Shown,
+    pub transcript: Transcript,
+    pub worktree: PathBuf,
+}
+
+impl SessionView {
+    /// The base the session was cut from: its branch when it had one, and the short hash.
+    pub fn base(&self) -> String {
+        let hash: String = self.record.base_commit.chars().take(7).collect();
+        match &self.record.base_branch {
+            Some(branch) => format!("{branch} {hash}"),
+            None => hash,
+        }
+    }
+
+    /// The running cost as the agent last reported it, or "unknown".
+    pub fn cost(&self) -> String {
+        strings::session_cost(
+            self.transcript
+                .spend()
+                .and_then(|spend| spend.cost.as_ref())
+                .map(|cost| (cost.amount, cost.currency.as_str())),
+        )
+    }
 }
 
 /// The new-session dialog (T7 done-when 13): what the model knows for it; the name and the prompt are the view's.
@@ -456,6 +518,7 @@ impl Model {
             starts: BTreeMap::new(),
             agents: offered(),
             new_session: None,
+            opened: None,
         };
         // The active one is scanned first.
         let active = model.state.active_workspace().map(Path::to_path_buf);
@@ -552,6 +615,20 @@ impl Model {
                 written,
             } => self.answered(&root, ticket, number, written),
             Answer::Started { ticket, result } => self.started(ticket, result),
+            Answer::SessionTree { id, ticket, tree } => {
+                if let Some(open) = self.opened.as_mut()
+                    && open.id == id
+                    && open.ticket == ticket
+                {
+                    match tree {
+                        Ok(tree) => {
+                            open.tree.refresh(tree);
+                            open.tree_error = None;
+                        }
+                        Err(why) => open.tree_error = Some(why),
+                    }
+                }
+            }
             Answer::Previewed {
                 root,
                 ticket,
@@ -1065,15 +1142,16 @@ impl Model {
                     prompt,
                 } = *started;
                 let id = record.id.clone();
-                self.state.add_session(record);
-                self.live.add(live);
-                self.live_ids.insert(id.clone());
+                self.add_live_session(record, live);
                 if let Some(text) = prompt
                     && let Some(live) = self.live.get_mut(&id)
-                    && let Err(error) = live.prompt(&text, &mut self.state, SystemTime::now())
                 {
-                    self.notices
-                        .push(format!("The first prompt was not sent: {error:?}"));
+                    match live.prompt(&text, &mut self.state, SystemTime::now()) {
+                        Ok(()) => live.note_user(&text),
+                        Err(error) => self
+                            .notices
+                            .push(format!("The first prompt was not sent: {error:?}")),
+                    }
                 }
                 self.starts.insert(ticket, StartState::Started(id));
                 self.save();
@@ -1082,6 +1160,62 @@ impl Model {
                 self.starts.insert(ticket, StartState::Failed(reason));
             }
         }
+    }
+
+    /// Adds a session whose agent runs in this process.
+    pub fn add_live_session(&mut self, record: SessionRecord, live: LiveSession) {
+        self.live_ids.insert(record.id.clone());
+        self.state.add_session(record);
+        self.live.add(live);
+    }
+
+    /// Opens the pane of a session: it takes the file view's place and the tree shows its worktree.
+    pub fn open_session(&mut self, id: &str) {
+        let Some(record) = self.state.session(id) else {
+            return;
+        };
+        let (root, worktree) = (record.workspace_root.clone(), record.worktree.clone());
+        if self.state.active_workspace() != Some(root.as_path()) {
+            return;
+        }
+        self.tickets += 1;
+        let ticket = self.tickets;
+        self.opened = Some(OpenedSession {
+            id: id.to_owned(),
+            tree: TreeState::default(),
+            tree_error: None,
+            ticket,
+        });
+        self.queue(Work::SessionTree {
+            id: id.to_owned(),
+            root: worktree,
+            ticket,
+        });
+    }
+
+    /// Closes the pane: the file view and the workspace's tree come back (Esc).
+    pub fn close_session_pane(&mut self) {
+        self.opened = None;
+    }
+
+    /// The session whose pane is open.
+    pub fn opened_session(&self) -> Option<&OpenedSession> {
+        self.opened.as_ref()
+    }
+
+    /// What the pane and the header show of the session with this id.
+    pub fn session_view(&self, id: &str) -> Option<SessionView> {
+        let record = self.state.session(id)?.clone();
+        Some(SessionView {
+            shown: Shown::of(&record),
+            transcript: self
+                .live
+                .get(id)
+                .map(|live| live.transcript().clone())
+                .unwrap_or_default(),
+            worktree: record.worktree.clone(),
+            record,
+        })
     }
 
     /// Reads what the running sessions sent and records their states; the interface calls it a few times a second.
