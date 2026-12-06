@@ -72,6 +72,10 @@ pub(crate) fn run(
     picker: &FolderPicker,
     mut tree_hidden: State<bool>,
 ) {
+    // The new-session dialog is modal: Escape (its own) is the only key that acts while it is open.
+    if model.peek().new_session().is_some() {
+        return;
+    }
     let in_workspace = model.peek().screen() == Screen::Workspace;
     match wanted {
         Shortcut::OpenFolder => welcome::open_folder(model, picker),

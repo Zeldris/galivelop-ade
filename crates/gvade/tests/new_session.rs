@@ -78,6 +78,7 @@ fn the_dialog_shows_the_suggested_name_the_base_and_the_notices_of_creation() {
     git(&root, &["config", "core.hooksPath", "/elsewhere/hooks"]);
     let mut model = loaded(&root);
     model.open_new_session(&root);
+    settle(&mut model);
     let dialog = model.new_session().expect("open");
     let short = git(&root, &["rev-parse", "--short=7", "HEAD"]);
     assert_eq!(dialog.suggested, "s1");
@@ -94,6 +95,7 @@ fn a_refused_name_says_why_and_leaves_the_dialog_open() {
     let root = place.open("project");
     let mut model = loaded(&root);
     model.open_new_session(&root);
+    settle(&mut model);
     model.submit_new_session("bad name?", "claude", "");
     assert!(model.new_session().expect("open").starting());
     settle(&mut model);
@@ -109,6 +111,7 @@ fn a_start_that_fails_at_the_agent_says_so_and_does_not_block() {
     let root = place.open("project");
     let mut model = loaded(&root);
     model.open_new_session(&root);
+    settle(&mut model);
     model.submit_new_session("fine", "claude", "hello");
     // Asked, not answered: the job has not run.
     assert!(model.new_session().expect("open").starting());
@@ -119,6 +122,79 @@ fn a_start_that_fails_at_the_agent_says_so_and_does_not_block() {
         .and_then(|dialog| dialog.error.clone())
         .expect("a reason");
     assert!(reason.contains("agent did not start"), "{reason}");
+}
+
+#[test]
+fn the_dialog_opens_at_once_and_waits_for_its_preview_off_the_ui_thread() {
+    let place = place();
+    let root = place.open("project");
+    let mut model = loaded(&root);
+    model.open_new_session(&root);
+    let dialog = model.new_session().expect("open at once");
+    assert!(dialog.pending(), "the preview is a job");
+    assert!(model.has_jobs());
+    // Create waits for the preview.
+    model.submit_new_session("fine", "claude", "");
+    assert!(!model.new_session().expect("open").starting());
+    settle(&mut model);
+    let dialog = model.new_session().expect("open");
+    assert!(!dialog.pending());
+    assert_eq!(dialog.suggested, "s1");
+    assert!(!dialog.base.is_empty());
+}
+
+#[test]
+fn escape_while_starting_keeps_the_dialog_for_the_failure() {
+    let place = place();
+    let root = place.open("project");
+    let mut model = loaded(&root);
+    model.open_new_session(&root);
+    settle(&mut model);
+    model.submit_new_session("fine", "claude", "");
+    model.close_new_session();
+    assert!(model.new_session().is_some(), "closed while starting");
+    settle(&mut model);
+    let reason = model.new_session().and_then(|d| d.error.clone());
+    assert!(reason.is_some_and(|r| r.contains("agent did not start")));
+}
+
+#[test]
+fn a_failure_with_the_dialog_gone_is_a_notice() {
+    let place = place();
+    let root = place.open("project");
+    let mut model = loaded(&root);
+    model.open_new_session(&root);
+    settle(&mut model);
+    model.submit_new_session("fine", "claude", "");
+    model.close(&root);
+    assert!(model.new_session().is_none());
+    settle(&mut model);
+    let notices = model.notices().join("\n");
+    assert!(notices.contains("agent did not start"), "{notices}");
+}
+
+#[test]
+fn the_dialog_does_not_outlive_its_workspace() {
+    let place = place();
+    let root = place.open("project");
+    let other = place.open("other");
+    let mut model = loaded(&root);
+    model.open(&other).expect("opens");
+    settle(&mut model);
+    model.switch(&root);
+    model.open_new_session(&root);
+    model.switch(&other);
+    assert!(model.new_session().is_none(), "kept on another workspace");
+    model.open_new_session(&other);
+    model.activate_next();
+    assert!(model.new_session().is_none(), "kept after Ctrl+Tab");
+    model.switch(&other);
+    model.open_new_session(&other);
+    model.close(&other);
+    assert!(model.new_session().is_none(), "kept for a closed workspace");
+    model.switch(&root);
+    model.open_new_session(&root);
+    assert!(model.new_session().is_some(), "Ctrl+N blocked");
 }
 
 #[test]

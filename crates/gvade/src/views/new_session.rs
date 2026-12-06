@@ -17,7 +17,13 @@ impl Component for NewSessionDialog {
         let Some(dialog) = model.read().new_session().cloned() else {
             return rect().into_element();
         };
-        let name = use_state(|| dialog.suggested.clone());
+        let mut name = use_state(String::new);
+        // The suggestion arrives with the preview; the person's own typing is not overwritten.
+        let mut seeded = use_state(|| false);
+        if !dialog.pending() && !*seeded.peek() {
+            name.set(dialog.suggested.clone());
+            seeded.set(true);
+        }
         let prompt = use_state(String::new);
         let mut chosen = use_state(|| 0usize);
         let a11y_id = use_a11y();
@@ -95,7 +101,10 @@ impl Component for NewSessionDialog {
             rect()
                 .horizontal()
                 .spacing(ESPACIO_8)
-                .child(action(strings::CREATE_SESSION, on_create).disabled(dialog.starting()))
+                .child(
+                    action(strings::CREATE_SESSION, on_create)
+                        .disabled(dialog.starting() || dialog.pending()),
+                )
                 .child(action(strings::CANCEL, move || {
                     model.write().close_new_session()
                 })),

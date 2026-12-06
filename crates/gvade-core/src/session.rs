@@ -386,11 +386,7 @@ pub fn create_session(
     let mut notices = Vec::new();
 
     // Before the worktree exists, so that it is not counted among the changes.
-    let status = git.read(root, &["status", "--porcelain", "--untracked-files=normal"])?;
-    if status
-        .split(|byte| *byte == b'\n')
-        .any(|row| !row.is_empty())
-    {
+    if has_changes(git, root)? {
         notices.push(SessionNotice::UncommittedChangesNotCarried);
     }
 
@@ -429,6 +425,59 @@ pub fn create_session(
         copied,
         notices,
     })
+}
+
+/// Whether the workspace has uncommitted changes, tracked or untracked.
+fn has_changes(git: &GitCli, root: &Path) -> Result<bool, GitError> {
+    let status = git.read(root, &["status", "--porcelain", "--untracked-files=normal"])?;
+    Ok(status
+        .split(|byte| *byte == b'\n')
+        .any(|row| !row.is_empty()))
+}
+
+/// What the new-session dialog shows before the session exists: the base and the notices creation will give that
+/// can be known now. Whatever git cannot answer is left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    /// The branch `HEAD` is on; `None` when detached.
+    pub branch: Option<String>,
+    /// The short hash of `HEAD`; `None` when there is no commit yet.
+    pub hash: Option<String>,
+    pub notices: Vec<SessionNotice>,
+}
+
+/// The base and notices a session created now would have, read the way [`create_session`] reads them.
+pub fn preview(git: &GitCli, root: &Path) -> Preview {
+    let branch = match git.head(root) {
+        Ok(Head::Branch(branch)) => Some(branch),
+        _ => None,
+    };
+    let hash = git
+        .run(
+            root,
+            &[
+                "rev-parse",
+                "--short=7",
+                "--verify",
+                "--quiet",
+                "HEAD^{commit}",
+            ],
+        )
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(line(&output.stdout)).into_owned());
+    let mut notices = Vec::new();
+    if has_changes(git, root).unwrap_or(false) {
+        notices.push(SessionNotice::UncommittedChangesNotCarried);
+    }
+    if let Some(value) = absolute_hooks_path(git, root) {
+        notices.push(SessionNotice::AbsoluteHooksPath { value });
+    }
+    Preview {
+        branch,
+        hash,
+        notices,
+    }
 }
 
 /// Removes the worktree and the branch a failed `worktree add` may have left; both are new, as the name was free.

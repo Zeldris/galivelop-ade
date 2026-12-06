@@ -12,7 +12,7 @@ use std::time::SystemTime;
 
 use gvade_core::agent::offered::{Offered, offered};
 use gvade_core::git::GitCli;
-use gvade_core::session::{OpenSessions, SessionRecord, suggested_name};
+use gvade_core::session::{OpenSessions, Preview, SessionRecord, preview, suggested_name};
 
 use gvade_core::content::{self, Content};
 use gvade_core::git::{Git, Head};
@@ -178,6 +178,11 @@ enum Work {
         ticket: u64,
         request: StartRequest,
     },
+    /// Reads what the new-session dialog shows: the suggested name, the base and the notices.
+    Preview {
+        root: PathBuf,
+        ticket: u64,
+    },
 }
 
 /// The answer of a [`Job`].
@@ -213,6 +218,12 @@ enum Answer {
     Started {
         ticket: u64,
         result: Result<Box<Started>, String>,
+    },
+    Previewed {
+        root: PathBuf,
+        ticket: u64,
+        suggested: String,
+        preview: Box<Preview>,
     },
 }
 
@@ -272,6 +283,15 @@ impl Job {
                     .map(Box::new)
                     .map_err(|error| error.to_string()),
             },
+            Work::Preview { root, ticket } => {
+                let git = GitCli::default();
+                Answer::Previewed {
+                    suggested: suggested_name(&git, &root),
+                    preview: Box::new(preview(&git, &root)),
+                    root,
+                    ticket,
+                }
+            }
         })
     }
 }
@@ -346,7 +366,7 @@ pub struct Model {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewSession {
     pub root: PathBuf,
-    /// The name it starts with (done-when 2).
+    /// The name it starts with (done-when 2); empty while the preview is [pending](Self::pending).
     pub suggested: String,
     /// The base the session is cut from: the branch HEAD is on and its short hash.
     pub base: String,
@@ -354,6 +374,8 @@ pub struct NewSession {
     pub notices: Vec<String>,
     /// The agents offered: id and name.
     pub agents: Vec<(String, &'static str)>,
+    /// The preview job's ticket, while it has not answered.
+    preview_ticket: Option<u64>,
     /// The start asked for, while it has not answered.
     ticket: Option<u64>,
     /// Why the last start was refused or failed.
@@ -361,6 +383,11 @@ pub struct NewSession {
 }
 
 impl NewSession {
+    /// Whether the name, the base and the notices are still being read.
+    pub fn pending(&self) -> bool {
+        self.preview_ticket.is_some()
+    }
+
     /// Whether a start is waiting for its answer.
     pub fn starting(&self) -> bool {
         self.ticket.is_some()
@@ -525,6 +552,12 @@ impl Model {
                 written,
             } => self.answered(&root, ticket, number, written),
             Answer::Started { ticket, result } => self.started(ticket, result),
+            Answer::Previewed {
+                root,
+                ticket,
+                suggested,
+                preview,
+            } => self.previewed(&root, ticket, suggested, &preview),
             Answer::Card { root, ticket, card } => {
                 if let Some(session) = self.sessions.get_mut(&root)
                     && session.card_ticket == ticket
@@ -590,6 +623,7 @@ impl Model {
             return;
         }
         self.state.close_workspace(root);
+        self.drop_stale_dialog();
         if self.sessions.is_empty() {
             self.show_welcome();
         }
@@ -600,6 +634,7 @@ impl Model {
     pub fn switch(&mut self, root: &Path) {
         if self.sessions.contains_key(root) {
             self.state.activate(root);
+            self.drop_stale_dialog();
             self.show_active();
         }
     }
@@ -607,12 +642,14 @@ impl Model {
     /// Shows the next open workspace (Ctrl+Tab).
     pub fn activate_next(&mut self) {
         self.state.activate_next();
+        self.drop_stale_dialog();
         self.show_active();
     }
 
     /// Shows the previous open workspace (Ctrl+Shift+Tab).
     pub fn activate_previous(&mut self) {
         self.state.activate_previous();
+        self.drop_stale_dialog();
         self.show_active();
     }
 
@@ -906,25 +943,64 @@ impl Model {
         if !ready || self.new_session.is_some() {
             return;
         }
-        let git = GitCli::default();
-        let (base, notices) = preview(root);
+        self.tickets += 1;
+        let ticket = self.tickets;
         self.new_session = Some(NewSession {
             root: root.to_path_buf(),
-            suggested: suggested_name(&git, root),
-            base,
-            notices,
+            suggested: String::new(),
+            base: String::new(),
+            notices: Vec::new(),
             agents: self
                 .agents
                 .iter()
                 .map(|agent| (agent.id.to_owned(), agent.name))
                 .collect(),
+            preview_ticket: Some(ticket),
             ticket: None,
             error: None,
         });
+        self.queue(Work::Preview {
+            root: root.to_path_buf(),
+            ticket,
+        });
     }
 
-    /// Closes the dialog; a start already asked for goes on and adds its session.
+    fn previewed(&mut self, root: &Path, ticket: u64, suggested: String, seen: &Preview) {
+        let Some(dialog) = self
+            .new_session
+            .as_mut()
+            .filter(|dialog| dialog.preview_ticket == Some(ticket) && dialog.root == root)
+        else {
+            return;
+        };
+        dialog.preview_ticket = None;
+        dialog.suggested = suggested;
+        dialog.base = match (&seen.branch, &seen.hash) {
+            (Some(branch), Some(hash)) => format!("{branch} ({hash})"),
+            (None, Some(hash)) => format!("detached ({hash})"),
+            (Some(branch), None) => branch.clone(),
+            (None, None) => String::new(),
+        };
+        dialog.notices = seen.notices.iter().map(ToString::to_string).collect();
+    }
+
+    /// Drops the dialog when the workspace it is for is not the one shown.
+    fn drop_stale_dialog(&mut self) {
+        let shown = self.state.active_workspace();
+        if self
+            .new_session
+            .as_ref()
+            .is_some_and(|dialog| shown != Some(dialog.root.as_path()))
+        {
+            self.new_session = None;
+        }
+    }
+
+    /// Closes the dialog; nothing while a start waits, so its refusal or failure is seen.
     pub fn close_new_session(&mut self) {
+        if self.new_session.as_ref().is_some_and(NewSession::starting) {
+            return;
+        }
         self.new_session = None;
     }
 
@@ -934,10 +1010,14 @@ impl Model {
         let Some(dialog) = self
             .new_session
             .as_mut()
-            .filter(|dialog| !dialog.starting())
+            .filter(|dialog| !dialog.starting() && !dialog.pending())
         else {
             return;
         };
+        if !self.sessions.contains_key(&dialog.root) {
+            self.new_session = None;
+            return;
+        }
         let Some(offered) = self.agents.iter().find(|one| one.id == agent).cloned() else {
             dialog.error = Some(strings::NO_AGENT.to_owned());
             return;
@@ -963,18 +1043,19 @@ impl Model {
     }
 
     fn started(&mut self, ticket: u64, result: Result<Box<Started>, String>) {
-        if let Some(dialog) = self
+        let shown = self
             .new_session
             .as_mut()
-            .filter(|d| d.ticket == Some(ticket))
-        {
-            match &result {
-                Ok(_) => self.new_session = None,
-                Err(reason) => {
-                    dialog.ticket = None;
-                    dialog.error = Some(reason.clone());
-                }
+            .filter(|d| d.ticket == Some(ticket));
+        match (shown, &result) {
+            (Some(_), Ok(_)) => self.new_session = None,
+            (Some(dialog), Err(reason)) => {
+                dialog.ticket = None;
+                dialog.error = Some(reason.clone());
             }
+            // The dialog is gone (its workspace closed): the failure is told as a notice.
+            (None, Err(reason)) => self.notices.push(reason.clone()),
+            (None, Ok(_)) => {}
         }
         match result {
             Ok(started) => {
@@ -1081,53 +1162,4 @@ fn row_of(record: &SessionRecord) -> SessionRow {
         agent: record.agent.clone(),
         shown: Shown::of(record),
     }
-}
-
-/// What the new-session dialog shows before the session exists (done-when 13): the base, as the branch HEAD is on
-/// and its short hash, and the notices creation will give (3 and 4) that can be known now.
-fn preview(root: &Path) -> (String, Vec<String>) {
-    let text = |args: &[&str]| git_text(root, args);
-    let hash = text(&["rev-parse", "--short=7", "--verify", "HEAD"]);
-    let branch = text(&["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    let base = match (branch, hash) {
-        (Some(branch), Some(hash)) => format!("{branch} ({hash})"),
-        (None, Some(hash)) => format!("detached ({hash})"),
-        (Some(branch), None) => branch,
-        (None, None) => String::new(),
-    };
-    let mut notices = Vec::new();
-    let dirty =
-        text(&["status", "--porcelain", "--untracked-files=normal"]).is_some_and(|s| !s.is_empty());
-    if dirty {
-        notices.push(gvade_core::session::SessionNotice::UncommittedChangesNotCarried.to_string());
-    }
-    if let Some(value) = text(&["config", "--get", "core.hooksPath"])
-        && (Path::new(&value).is_absolute() || value.starts_with('~'))
-    {
-        notices.push(gvade_core::session::SessionNotice::AbsoluteHooksPath { value }.to_string());
-    }
-    (base, notices)
-}
-
-/// What `git <args>` prints in `root`, trimmed, when it succeeds. As the core runs git: no fsmonitor program, no lazy
-/// fetch, no console window.
-fn git_text(root: &Path, args: &[&str]) -> Option<String> {
-    let mut command = std::process::Command::new("git");
-    command
-        .env("LC_ALL", "C")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .env("GIT_ALLOW_PROTOCOL", "")
-        .args(["-c", "core.fsmonitor=false", "-C"])
-        .arg(root)
-        .args(args)
-        .stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: a windowed app must not flash a console on every call.
-        // brand: allowed, a Windows process creation flag, not a colour
-        command.creation_flags(0x0800_0000);
-    }
-    let output = command.output().ok().filter(|out| out.status.success())?;
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }

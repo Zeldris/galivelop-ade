@@ -109,3 +109,12 @@ What is still open; the log only points here. Add and remove items in this file.
 - A start that fails at `lock_worktree` or at the agent leaves branch and worktree unrecorded and the name taken, and the message does not name the leftover; `lock_worktree`'s `AlreadyLocked` is ignored (a foreign lock then runs unowned and is never released): treat it as `StartError::Lock`.
 - `pump_sessions` runs on the UI thread each tick and `LiveSession::pump` spawns `git worktree unlock` when a session ends; unlock as a job.
 - `OpenSessions::close_workspace` and `close_all` are not called by anything yet; the ask-before-closing with a turn running (T7 done-when 8 and 17) belongs to chunk C4.
+
+## T7 C2 (minor, from the review)
+
+- `crates/gvade/src/model.rs` preview job: `GitCli::default()` is built inside the job, bypassing the injected `SharedGit`, so a test's fake git does not reach `suggested_name` or `preview`; let both take the `Git` trait (`head` is on it, `run` and `read` are not).
+- "detached" and the `branch (hash)` layout are literals in `Model::previewed`; an unborn HEAD gives `Base: ` with nothing, and the refusal (`NoCommits`) only comes after Create. Move to `strings::base_detached` and `base_unborn`, and disable Create with a note when there is no commit.
+- `crates/gvade/src/views/new_session.rs`: `return rect()` comes before `use_state` and `use_a11y`, so the hook count changes by render; it works only because `lib.rs` mounts the dialog when it is `Some`. Take the hooks first or pass `dialog` as a prop.
+- `crates/gvade/src/views/new_session.rs`: with no agent offered, Create stays enabled, `submit("", "", "")` runs and `NO_AGENT` shows twice; disable Create and show the text once.
+- `crates/gvade/src/views/new_session.rs`: the card is not modal for the pointer (the sidebar behind it still takes presses); add a backdrop that takes pointer events. Esc is global to the window, not to the dialog.
+- Observations (C2): Ctrl+N without an active or Ready workspace does nothing and says nothing; the `agent` buttons have no mark beyond the "Agent: X" line; a start that fails after its dialog was dropped is shown as a notice with the raw reason.

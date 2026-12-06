@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use gvade_core::git::GitCli;
-use gvade_core::session::{NameRefusal, SessionError, SessionNotice, create_session};
+use gvade_core::session::{NameRefusal, SessionError, SessionNotice, create_session, preview};
 
 fn cli() -> GitCli {
     GitCli::default()
@@ -455,4 +455,22 @@ fn a_re_included_folder_is_told_once_and_the_line_is_not_repeated() {
         "{}",
         exclude(&root)
     );
+}
+
+#[test]
+fn the_preview_tells_the_base_and_the_notices_creation_will_give() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    // A tag with the branch's name: a short ref would answer `heads/main`.
+    git(&root, &["tag", "main"]);
+    write(&root, "loose.txt", "not committed");
+    git(&root, &["config", "core.hooksPath", "/elsewhere/hooks"]);
+    let seen = preview(&cli(), &root);
+    assert_eq!(seen.branch.as_deref(), Some("main"));
+    assert_eq!(
+        seen.hash.as_deref(),
+        Some(git(&root, &["rev-parse", "--short=7", "HEAD"]).as_str())
+    );
+    let made = create_session(&cli(), &root, "s1").expect("created");
+    assert_eq!(seen.notices, made.notices);
 }
