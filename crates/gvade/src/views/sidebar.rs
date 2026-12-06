@@ -9,13 +9,14 @@ use std::time::{Duration, Instant};
 
 use freya::prelude::*;
 use gvade_core::tokens::{
-    ACENTO_VIVO, BARRA_LATERAL_ANCHO, ESPACIO_1, ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_56,
-    LETRA_75, LETRA_85, LETRA_90, OBJETIVO_TACTIL, OSCURO, Rgba,
+    ACENTO_VIVO, BARRA_LATERAL_ANCHO, ESPACIO_1, ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_32,
+    ESPACIO_56, LETRA_75, LETRA_85, LETRA_90, OBJETIVO_TACTIL, OSCURO, Rgba,
 };
 use gvade_core::workspace::initials;
 
 use super::widgets::{ringed, scroll};
 use crate::model::Model;
+use crate::sessions::Shown;
 use crate::{strings, theme};
 
 /// How long a finger stays on an entry for its release to open the context menu instead of switching.
@@ -35,18 +36,43 @@ impl Component for Sidebar {
             let read = model.read();
             let active = read.active().map(|open| open.root.clone());
             read.workspaces()
-                .map(|open| Entry {
-                    active: active.as_ref() == Some(&open.root),
-                    root: open.root.clone(),
-                    name: open.name.clone(),
-                    head: super::head_or_status(&open.status),
-                    folded,
+                .map(|open| {
+                    let running = read.running_sessions(&open.root);
+                    let head = super::head_or_status(&open.status);
+                    Entry {
+                        active: active.as_ref() == Some(&open.root),
+                        root: open.root.clone(),
+                        name: open.name.clone(),
+                        head: if running == 0 {
+                            head
+                        } else {
+                            format!("{head} \u{b7} {}", strings::running_sessions(running))
+                        },
+                        folded,
+                    }
                 })
                 .collect()
         };
         let mut list = rect().width(Size::fill());
         for entry in entries {
+            let lines: Vec<SessionLine> = if folded {
+                Vec::new()
+            } else {
+                model
+                    .read()
+                    .session_rows(&entry.root)
+                    .into_iter()
+                    .map(|row| SessionLine {
+                        id: row.id,
+                        name: row.name,
+                        shown: row.shown,
+                    })
+                    .collect()
+            };
             list = list.child(entry);
+            for line in lines {
+                list = list.child(line);
+            }
         }
 
         let title = (!folded).then(|| {
@@ -101,6 +127,44 @@ impl Component for OpenEntry {
             focus() == Focus::Keyboard,
         )
         .child(line(strings::OPEN, size, OSCURO.tinta))
+    }
+}
+
+/// One session under its workspace: the state's icon in the state's colour (none once it ended), and its name.
+#[derive(PartialEq)]
+struct SessionLine {
+    id: String,
+    name: String,
+    shown: Shown,
+}
+
+impl Component for SessionLine {
+    fn render_key(&self) -> DiffKey {
+        let mut hasher = DefaultHasher::new();
+        self.id.hash(&mut hasher);
+        DiffKey::U64(hasher.finish())
+    }
+
+    fn render(&self) -> impl IntoElement {
+        let glyph = self.shown.glyph().unwrap_or("");
+        rect()
+            .width(Size::fill())
+            .height(Size::px(ESPACIO_32))
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .padding((0., ESPACIO_12))
+            .spacing(ESPACIO_8)
+            .a11y_alt(format!(
+                "{}, {}",
+                self.name,
+                strings::session_state(self.shown)
+            ))
+            .child(rect().width(Size::px(ESPACIO_12)).child(line(
+                glyph,
+                LETRA_75,
+                self.shown.color(),
+            )))
+            .child(line(self.name.clone(), LETRA_85, OSCURO.tinta_2))
     }
 }
 

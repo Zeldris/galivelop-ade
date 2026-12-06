@@ -16,6 +16,7 @@ use views::welcome::Welcome;
 use views::workspace::Workspace;
 
 pub mod model;
+pub mod sessions;
 pub mod strings;
 mod theme;
 pub mod views;
@@ -26,7 +27,25 @@ pub fn use_model(git: &SharedGit, state_file: Option<&StateFile>) -> State<Model
     let model = use_state(|| Model::load(git.clone(), state_file.cloned()));
     use_provide_context(move || model);
     use_side_effect(move || run_jobs(model));
+    use_session_ticks(model);
     model
+}
+
+/// How often the events of the running sessions are read into the model.
+const SESSION_TICK: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn use_session_ticks(mut model: State<Model>) {
+    use_hook(move || {
+        spawn_in_window(async move {
+            loop {
+                blocking::unblock(|| std::thread::sleep(SESSION_TICK)).await;
+                // Peeking does not subscribe: only a tick that finds sessions writes.
+                if model.peek().has_live_sessions() {
+                    model.write().pump_sessions();
+                }
+            }
+        });
+    });
 }
 
 fn run_jobs(mut model: State<Model>) {
@@ -43,9 +62,17 @@ fn run_jobs(mut model: State<Model>) {
     }
 }
 
+/// Keeps the window's title as the model says: it counts the sessions that need input.
+fn use_window_title(model: State<Model>) {
+    use_side_effect(move || {
+        let title = model.read().window_title();
+        Platform::get().set_window_title(Platform::window_id(), title);
+    });
+}
+
 /// The root component of the window, over the `git` and the state file it is given.
 pub fn app(git: SharedGit, state_file: Option<StateFile>) -> impl Fn() -> Element + 'static {
-    app_with(git, state_file, FolderPicker::native())
+    app_in(git, state_file, FolderPicker::native(), false)
 }
 
 /// [`app`] with the folder dialog it is given.
@@ -54,6 +81,16 @@ pub fn app_with(
     state_file: Option<StateFile>,
     picker: FolderPicker,
 ) -> impl Fn() -> Element + 'static {
+    app_in(git, state_file, picker, false)
+}
+
+/// `retitle` keeps the title of a real window as the model says; a headless run has no window to retitle.
+fn app_in(
+    git: SharedGit,
+    state_file: Option<StateFile>,
+    picker: FolderPicker,
+    retitle: bool,
+) -> impl Fn() -> Element + 'static {
     move || {
         use_provide_context(|| picker.clone());
         let model = use_model(&git, state_file.as_ref());
@@ -61,6 +98,9 @@ pub fn app_with(
         let tree_width = use_state(|| ARBOL_ANCHO);
         let tree_hidden = use_state(|| false);
         keyboard::use_refresh_on_focus(model);
+        if retitle {
+            use_window_title(model);
+        }
         let picker = picker.clone();
         let on_key = move |event: Event<KeyboardEventData>| {
             if let Some(wanted) = keyboard::shortcut(&event.key, event.modifiers) {
@@ -90,16 +130,21 @@ pub fn app_with(
 
 /// The main window: opens at the design size and does not shrink below the minimum (Q-100).
 pub fn window() -> WindowConfig {
-    WindowConfig::new(app(Arc::new(GitCli::default()), StateFile::in_config_dir()))
-        .with_title(gvade_core::app_name())
-        .with_size(
-            f64::from(VENTANA_DISENO_ANCHO),
-            f64::from(VENTANA_DISENO_ALTO),
-        )
-        .with_min_size(
-            f64::from(VENTANA_MINIMA_ANCHO),
-            f64::from(VENTANA_MINIMA_ALTO),
-        )
+    WindowConfig::new(app_in(
+        Arc::new(GitCli::default()),
+        StateFile::in_config_dir(),
+        FolderPicker::native(),
+        true,
+    ))
+    .with_title(gvade_core::app_name())
+    .with_size(
+        f64::from(VENTANA_DISENO_ANCHO),
+        f64::from(VENTANA_DISENO_ALTO),
+    )
+    .with_min_size(
+        f64::from(VENTANA_MINIMA_ANCHO),
+        f64::from(VENTANA_MINIMA_ALTO),
+    )
 }
 
 #[cfg(test)]

@@ -5,10 +5,12 @@
 //! them over, [`Job::run`] may run on any thread and [`Model::apply`] takes the answer back (Q-92). An answer that a
 //! newer question or a close has overtaken is dropped.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
+
+use gvade_core::session::{OpenSessions, SessionRecord};
 
 use gvade_core::content::{self, Content};
 use gvade_core::git::{Git, Head};
@@ -20,6 +22,7 @@ use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
 use gvade_core::workspace::Workspace;
 
+use crate::sessions::{self, Carried, Shown, StartRequest, Started};
 use crate::strings;
 
 /// Git as the model and its jobs share it.
@@ -167,6 +170,12 @@ enum Work {
         state: AppState,
         round: u64,
     },
+    /// Starts a session: its worktree, its lock and its agent, which may block for seconds.
+    StartSession {
+        id: String,
+        ticket: u64,
+        request: StartRequest,
+    },
 }
 
 /// The answer of a [`Job`].
@@ -198,6 +207,10 @@ enum Answer {
     Presences {
         found: BTreeMap<PathBuf, Presence>,
         round: u64,
+    },
+    Started {
+        ticket: u64,
+        result: Result<Box<Started>, String>,
     },
 }
 
@@ -246,6 +259,16 @@ impl Job {
             Work::Presences { state, round } => Answer::Presences {
                 found: state.presences(git),
                 round,
+            },
+            Work::StartSession {
+                id,
+                ticket,
+                request,
+            } => Answer::Started {
+                ticket,
+                result: sessions::start_blocking(&id, request, SystemTime::now())
+                    .map(Box::new)
+                    .map_err(|error| error.to_string()),
             },
         })
     }
@@ -303,6 +326,34 @@ pub struct Model {
     tickets: u64,
     /// The number of the current showing of the welcome screen.
     round: u64,
+    /// The sessions whose agent runs in this process.
+    live: OpenSessions,
+    /// The ids in `live`.
+    live_ids: BTreeSet<String>,
+    /// The number of the last session start asked for.
+    start_tickets: u64,
+    /// How each start asked for went; a start is absent until its job answers.
+    starts: BTreeMap<u64, StartState>,
+}
+
+/// How a session start went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartState {
+    /// Its job has not answered.
+    Starting,
+    /// Started, with the session's id.
+    Started(String),
+    /// Refused or failed: the reason, for the dialog to show.
+    Failed(String),
+}
+
+/// A session as the sidebar lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRow {
+    pub id: String,
+    pub name: String,
+    pub agent: String,
+    pub shown: Shown,
 }
 
 impl Model {
@@ -310,7 +361,7 @@ impl Model {
     /// scanned, or on the welcome screen. With no `state_file` nothing is remembered.
     pub fn load(git: SharedGit, state_file: Option<StateFile>) -> Self {
         let mut notices = Vec::new();
-        let state = match state_file.as_ref().map(StateFile::load) {
+        let mut state = match state_file.as_ref().map(StateFile::load) {
             Some(Ok(loaded)) => {
                 notices.extend(loaded.set_aside.as_ref().map(strings::state_set_aside));
                 loaded.state
@@ -324,10 +375,13 @@ impl Model {
                 AppState::default()
             }
         };
+        // No agent survives a restart (T7 done-when 6); what the file holds is written at the next save.
+        let saved = state.clone();
+        sessions::end_unfinished(&mut state, SystemTime::now());
         let mut model = Self {
             git,
             state_file,
-            saved: state.clone(),
+            saved,
             state,
             screen: Screen::Workspace,
             sessions: BTreeMap::new(),
@@ -338,6 +392,10 @@ impl Model {
             jobs: Vec::new(),
             tickets: 0,
             round: 0,
+            live: OpenSessions::new(),
+            live_ids: BTreeSet::new(),
+            start_tickets: 0,
+            starts: BTreeMap::new(),
         };
         // The active one is scanned first.
         let active = model.state.active_workspace().map(Path::to_path_buf);
@@ -350,6 +408,8 @@ impl Model {
         if model.sessions.is_empty() {
             model.show_welcome();
         }
+        // The sessions ended above are written now, not at the next change.
+        model.save();
         model
     }
 
@@ -431,6 +491,7 @@ impl Model {
                 number,
                 written,
             } => self.answered(&root, ticket, number, written),
+            Answer::Started { ticket, result } => self.started(ticket, result),
             Answer::Card { root, ticket, card } => {
                 if let Some(session) = self.sessions.get_mut(&root)
                     && session.card_ticket == ticket
@@ -778,6 +839,105 @@ impl Model {
         }
     }
 
+    /// Starts a session off the UI thread: the job that [`Self::take_jobs`] hands over does the blocking work, and
+    /// its answer adds the session. Returns the ticket to read the outcome with, [`Self::start_state`].
+    pub fn start_session(&mut self, request: StartRequest) -> u64 {
+        self.start_tickets += 1;
+        let ticket = self.start_tickets;
+        self.starts.insert(ticket, StartState::Starting);
+        let id = sessions::new_session_id(SystemTime::now());
+        self.queue(Work::StartSession {
+            id,
+            ticket,
+            request,
+        });
+        ticket
+    }
+
+    /// How the start with this ticket stands.
+    pub fn start_state(&self, ticket: u64) -> Option<&StartState> {
+        self.starts.get(&ticket)
+    }
+
+    fn started(&mut self, ticket: u64, result: Result<Box<Started>, String>) {
+        match result {
+            Ok(started) => {
+                let Started {
+                    record,
+                    live,
+                    prompt,
+                } = *started;
+                let Carried(live) = live;
+                let id = record.id.clone();
+                self.state.add_session(record);
+                self.live.add(live);
+                self.live_ids.insert(id.clone());
+                if let Some(text) = prompt
+                    && let Some(live) = self.live.get_mut(&id)
+                    && let Err(error) = live.prompt(&text, &mut self.state, SystemTime::now())
+                {
+                    self.notices
+                        .push(format!("The first prompt was not sent: {error:?}"));
+                }
+                self.starts.insert(ticket, StartState::Started(id));
+                self.save();
+            }
+            Err(reason) => {
+                self.starts.insert(ticket, StartState::Failed(reason));
+            }
+        }
+    }
+
+    /// Reads what the running sessions sent and records their states; the interface calls it a few times a second.
+    pub fn pump_sessions(&mut self) {
+        if !self.has_live_sessions() {
+            return;
+        }
+        self.live.pump(&mut self.state, SystemTime::now());
+        self.save();
+    }
+
+    /// Whether some session's agent runs in this process.
+    pub fn has_live_sessions(&self) -> bool {
+        self.state
+            .sessions()
+            .iter()
+            .any(|one| one.ended.is_none() && self.live_ids.contains(&one.id))
+    }
+
+    /// The sessions of the workspace at `root`, oldest first.
+    pub fn session_rows(&self, root: &Path) -> Vec<SessionRow> {
+        self.state
+            .sessions()
+            .iter()
+            .filter(|one| one.workspace_root == root)
+            .map(row_of)
+            .collect()
+    }
+
+    /// How many sessions of the workspace at `root` have not ended.
+    pub fn running_sessions(&self, root: &Path) -> usize {
+        self.state
+            .sessions()
+            .iter()
+            .filter(|one| one.workspace_root == root && Shown::of(one).running())
+            .count()
+    }
+
+    /// How many sessions, in any workspace, wait for the person.
+    pub fn needing_input(&self) -> usize {
+        self.state
+            .sessions()
+            .iter()
+            .filter(|one| Shown::of(one) == Shown::NeedsInput)
+            .count()
+    }
+
+    /// The window's title: the app's name, with how many sessions need input when some do.
+    pub fn window_title(&self) -> String {
+        strings::window_title(gvade_core::app_name(), self.needing_input())
+    }
+
     /// Writes the state if it differs from what was last written; a failure is told, and the next change tries again.
     fn save(&mut self) {
         let Some(file) = &self.state_file else { return };
@@ -796,5 +956,14 @@ impl Model {
         {
             self.notices.push(notice);
         }
+    }
+}
+
+fn row_of(record: &SessionRecord) -> SessionRow {
+    SessionRow {
+        id: record.id.clone(),
+        name: record.name.clone(),
+        agent: record.agent.clone(),
+        shown: Shown::of(record),
     }
 }

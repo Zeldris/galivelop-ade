@@ -410,3 +410,29 @@ pub fn workflow_notice(notice: &Notice, path: &str) -> String {
     };
     format!("{source} {path}: {problem}")
 }
+
+/// The window's title: the app's name, and how many sessions wait for the person when some do.
+pub fn window_title(app: &str, needing_input: usize) -> String {
+    if needing_input == 0 {
+        app.to_owned()
+    } else {
+        format!("({needing_input}) {app}")
+    }
+}
+
+/// The accessible name of a session's state in the sidebar; the icon is never the only sign.
+pub const fn session_state(shown: crate::sessions::Shown) -> &'static str {
+    use crate::sessions::Shown;
+    match shown {
+        Shown::Working => "working",
+        Shown::NeedsInput => "needs input",
+        Shown::Idle => "idle",
+        Shown::Ended => "ended",
+        Shown::Failed => "failed",
+    }
+}
+
+/// How many sessions of a workspace run.
+pub fn running_sessions(count: usize) -> String {
+    format!("{count} running")
+}
