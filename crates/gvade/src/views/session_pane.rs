@@ -80,7 +80,12 @@ impl Component for SessionPane {
             .expanded()
             .a11y_alt(strings::SESSION_PANE)
             .child(log)
-            .child(input)
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .key(view.record.id.clone())
+                    .child(input),
+            )
     }
 }
 

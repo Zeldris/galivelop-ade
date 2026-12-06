@@ -125,3 +125,15 @@ What is still open; the log only points here. Add and remove items in this file.
 - T7 chunk C3, `model.rs`: `note_user` after `prompt` and the `UserMessageChunk` arm both push User entries, so an adapter that echoes the prompt (ACP replay) shows it twice; check the adapters and keep one path.
 - T7 chunk C3, `strings.rs` `session_cost`: `{amount:.2} {currency}` shows 0.00 for under half a cent and uses the agent's unit raw; show more decimals for small amounts.
 - Observations (T7 C3): no rendered UI test for the pane (follow-the-end and Esc untested in a window); Windows: tree names use `file_name()` so `\` is fine, the pending Windows clippy item still applies; theme: no hard-coded colours.
+
+## T7 C4a (minor, from the review)
+
+- `views/session_pane.rs`: after Stop the tracker stays Working until the agent's `TurnEnded`, so Stop stays shown and each click sends another interrupt; if the agent never ends the turn, Send stays disabled. Add a "Stopping" state with Stop disabled.
+- `model.rs` `send_prompt` and `cancel_turn` run under `model.write()` on the UI thread and `claude.rs` writes the stdin line synchronously: a stuck child or a very large prompt can freeze the window. A Job cannot hold the `LiveSession` today; give the agent a send queue.
+- `views/widgets.rs` `Field::render`: the box-follows-model clear writes the editor during render when `value` is empty and the editor holds text; a paste or IME commit that bypasses `value.set_if_modified` would be wiped. Drive the clear from the `Sent` result.
+- `views/keyboard.rs`: Ctrl+C with no selection and no turn is swallowed; Enter with Ctrl or Alt also sends (only Shift is checked).
+- Observation (T7 C4a): the input has no rendered UI test (multiline height, wrapping, emptying after Send are untried by hand).
+
+## Workflow (for the workflow repo)
+
+- The ~30 tool-call cap of the `gw-orchestrate-dealer` brief is only a line in the brief and nothing enforces it: the T7 C4a worker reached 43 calls (563 changed lines) before stopping. Add a counter or hook that stops a subagent at the cap.
