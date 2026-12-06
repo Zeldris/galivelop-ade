@@ -1,14 +1,34 @@
 #!/usr/bin/env bash
 # Runs cargo: on the host when it has one, otherwise inside the gvade-build distrobox box.
+# A test run gets its own TMPDIR under ~/.cache, removed on exit: /tmp has a per-user quota shared with other sessions.
 set -euo pipefail
 
+own_tmp=
+if [ "${1:-}" = test ]; then
+    mkdir -p "$HOME/.cache"
+    own_tmp=$(mktemp -d "$HOME/.cache/gvade-test.XXXXXX")
+    trap 'rm -rf "$own_tmp"' EXIT
+    export TMPDIR="$own_tmp"
+fi
+
+# Becomes the command, unless there is a folder to remove after it.
+run() {
+    if [ -z "$own_tmp" ]; then
+        exec "$@"
+    fi
+    "$@"
+    exit
+}
+
 if command -v cargo >/dev/null 2>&1; then
-    exec cargo "$@"
+    run cargo "$@"
 fi
 
 if command -v distrobox >/dev/null 2>&1 && distrobox list 2>/dev/null | grep -qE '\|[[:space:]]*gvade-build[[:space:]]*\|'; then
     quoted=$(printf '%q ' "$@")
-    exec distrobox enter gvade-build -- bash -lc "cd $(printf '%q' "$PWD") && cargo ${quoted}"
+    # The box does not inherit TMPDIR from here.
+    tmp=${own_tmp:+"export TMPDIR=$(printf '%q' "$own_tmp") && "}
+    run distrobox enter gvade-build -- bash -lc "${tmp}cd $(printf '%q' "$PWD") && cargo ${quoted}"
 fi
 
 echo "cargo is missing: install Rust or set up the gvade-build box, see docs/build.md" >&2

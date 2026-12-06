@@ -5,10 +5,24 @@
 //! them over, [`Job::run`] may run on any thread and [`Model::apply`] takes the answer back (Q-92). An answer that a
 //! newer question or a close has overtaken is dropped.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
+
+use gvade_core::agent::offered::{Offered, offered};
+use gvade_core::git::GitCli;
+use gvade_core::session::cleanup::{
+    CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
+    remove, remove_forced, status,
+};
+use gvade_core::session::lock::{
+    StaleLock, UnlockOutcome, lock_reason, locked_worktrees, stale_locks, unlock_stale,
+};
+use gvade_core::session::{
+    LiveSession, OpenSessions, Preview, SessionRecord, SessionState, Transcript, preview,
+    suggested_name,
+};
 
 use gvade_core::content::{self, Content};
 use gvade_core::git::{Git, Head};
@@ -20,6 +34,7 @@ use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
 use gvade_core::workspace::Workspace;
 
+use crate::sessions::{self, PermissionAsk, Requests, Shown, StartRequest, Started};
 use crate::strings;
 
 /// Git as the model and its jobs share it.
@@ -167,6 +182,92 @@ enum Work {
         state: AppState,
         round: u64,
     },
+    /// Starts a session: its worktree, its lock and its agent, which may block for seconds.
+    StartSession {
+        id: String,
+        ticket: u64,
+        request: StartRequest,
+    },
+    /// Reads the files of an open session's worktree.
+    SessionTree {
+        id: String,
+        root: PathBuf,
+        ticket: u64,
+    },
+    /// Reads what the new-session dialog shows: the suggested name, the base and the notices.
+    Preview {
+        root: PathBuf,
+        ticket: u64,
+    },
+    /// Reads the cleanup state of the ended sessions and the worktrees nobody recorded.
+    Cleanup {
+        root: PathBuf,
+        ticket: u64,
+        records: Vec<SessionRecord>,
+    },
+    /// Removes an ended session's worktree and branch; `forced` only after the person confirmed it.
+    Remove {
+        record: Box<SessionRecord>,
+        forced: bool,
+        ticket: u64,
+    },
+    /// Drops git's entry of an ended session whose worktree folder is gone (the record goes after it).
+    Forget {
+        record: Box<SessionRecord>,
+        ticket: u64,
+    },
+    /// Undoes a lock that names a `gvade` pid no longer running, after the person asked.
+    Unlock {
+        root: PathBuf,
+        lock: StaleLock,
+        /// When the session the lock names was made, when it is recorded.
+        created: Option<SystemTime>,
+        ticket: u64,
+    },
+}
+
+/// The second confirmation of a removal that was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupConfirm {
+    /// The session it is for.
+    pub id: String,
+    /// What would be lost and where it is kept.
+    pub text: String,
+}
+
+/// What the cleanup view shows of one ended session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupRow {
+    pub id: String,
+    pub name: String,
+    pub branch: String,
+    /// The base branch, or the short commit it started at.
+    pub base: String,
+    /// The three states, or why git could not tell.
+    pub status: Result<CleanupStatus, String>,
+    /// Its worktree is gone from the disk: the record can be forgotten.
+    pub gone: bool,
+}
+
+/// The cleanup view of one workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cleanup {
+    pub root: PathBuf,
+    /// The ended sessions of the workspace.
+    pub rows: Vec<CleanupRow>,
+    /// The foreign and orphan worktrees.
+    pub unrecorded: Vec<Unrecorded>,
+    /// Whether the job has not answered.
+    pub loading: bool,
+    /// Why the worktrees could not be listed.
+    pub error: Option<String>,
+    /// The forced removal waiting for the person.
+    pub confirm: Option<CleanupConfirm>,
+    /// Why the last removal did not happen, when it cannot be forced.
+    pub refused: Option<String>,
+    /// The locks that name a `gvade` pid no longer running: unlocked only when the person asks.
+    pub stale: Vec<StaleLock>,
+    ticket: u64,
 }
 
 /// The answer of a [`Job`].
@@ -198,6 +299,44 @@ enum Answer {
     Presences {
         found: BTreeMap<PathBuf, Presence>,
         round: u64,
+    },
+    Started {
+        ticket: u64,
+        result: Result<Box<Started>, String>,
+    },
+    SessionTree {
+        id: String,
+        ticket: u64,
+        tree: Result<Tree, String>,
+    },
+    Previewed {
+        root: PathBuf,
+        ticket: u64,
+        suggested: String,
+        preview: Box<Preview>,
+    },
+    Cleaned {
+        root: PathBuf,
+        ticket: u64,
+        rows: Vec<CleanupRow>,
+        unrecorded: Result<Vec<Unrecorded>, String>,
+        stale: Result<Vec<StaleLock>, String>,
+    },
+    Removal {
+        record: Box<SessionRecord>,
+        forced: bool,
+        ticket: u64,
+        result: Result<RemoveOutcome, String>,
+    },
+    Unlocked {
+        root: PathBuf,
+        ticket: u64,
+        result: Result<UnlockOutcome, String>,
+    },
+    Forgotten {
+        record: Box<SessionRecord>,
+        ticket: u64,
+        result: Result<ForgetOutcome, String>,
     },
 }
 
@@ -247,6 +386,89 @@ impl Job {
                 found: state.presences(git),
                 round,
             },
+            Work::StartSession {
+                id,
+                ticket,
+                request,
+            } => Answer::Started {
+                ticket,
+                result: sessions::start_blocking(&id, request, SystemTime::now())
+                    .map(Box::new)
+                    .map_err(|error| error.to_string()),
+            },
+            Work::SessionTree { id, root, ticket } => Answer::SessionTree {
+                tree: git
+                    .files(&root)
+                    .map(|files| Tree::new(tree::entries(&root, &files)))
+                    .map_err(|error| strings::git_error(&error)),
+                id,
+                ticket,
+            },
+            Work::Cleanup {
+                root,
+                ticket,
+                records,
+            } => {
+                let git = GitCli::default();
+                let rows = records
+                    .iter()
+                    .filter(|record| record.ended.is_some())
+                    .map(|record| CleanupRow {
+                        id: record.id.clone(),
+                        name: record.name.clone(),
+                        branch: record.branch.clone(),
+                        base: record
+                            .base_branch
+                            .clone()
+                            .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
+                        status: status(&git, record).map_err(|error| strings::git_error(&error)),
+                        gone: matches!(record.worktree.try_exists(), Ok(false)),
+                    })
+                    .collect();
+                Answer::Cleaned {
+                    unrecorded: list_unrecorded(&git, &root, &records)
+                        .map_err(|error| strings::git_error(&error)),
+                    stale: stale_held(&git, &root, &records),
+                    rows,
+                    root,
+                    ticket,
+                }
+            }
+            Work::Remove {
+                record,
+                forced,
+                ticket,
+            } => Answer::Removal {
+                result: removal(&record, forced),
+                record,
+                forced,
+                ticket,
+            },
+            Work::Forget { record, ticket } => Answer::Forgotten {
+                result: forget(&GitCli::default(), &record)
+                    .map_err(|error| strings::git_error(&error)),
+                record,
+                ticket,
+            },
+            Work::Unlock {
+                root,
+                lock,
+                created,
+                ticket,
+            } => Answer::Unlocked {
+                result: unlocking(&root, &lock, created),
+                root,
+                ticket,
+            },
+            Work::Preview { root, ticket } => {
+                let git = GitCli::default();
+                Answer::Previewed {
+                    suggested: suggested_name(&git, &root),
+                    preview: Box::new(preview(&git, &root)),
+                    root,
+                    ticket,
+                }
+            }
         })
     }
 }
@@ -303,6 +525,173 @@ pub struct Model {
     tickets: u64,
     /// The number of the current showing of the welcome screen.
     round: u64,
+    /// The sessions whose agent runs in this process.
+    live: OpenSessions,
+    /// The ids in `live`.
+    live_ids: BTreeSet<String>,
+    /// The permission requests held for each running session until answered.
+    requests: BTreeMap<String, Requests>,
+    requests_seen: u64,
+    /// The number of the last session start asked for.
+    start_tickets: u64,
+    /// How each start asked for went; a start is absent until its job answers.
+    starts: BTreeMap<u64, StartState>,
+    /// The agents whose program was found, for the new-session dialog.
+    agents: Vec<Offered>,
+    /// The new-session dialog, while it is open.
+    new_session: Option<NewSession>,
+    /// The session whose pane is open, with its worktree's tree.
+    opened: Option<OpenedSession>,
+    /// The cleanup view, while it is open.
+    cleanup: Option<Cleanup>,
+    /// The session being removed: one removal at a time, whatever happens to the view.
+    removing: Option<String>,
+    /// Whether a stale lock is being undone: one at a time.
+    unlocking: bool,
+    /// The workspace whose close waits for the person's yes (sessions have a turn running).
+    closing: Option<PathBuf>,
+    /// The app's exit waits for the person's yes (sessions have a turn running).
+    exiting: bool,
+    /// Every session ended for the app's exit: the window may close now.
+    exit_ready: bool,
+}
+
+/// What asking to close a workspace came to (T7 done-when 8 and 17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseRequest {
+    /// Nothing is running: it closed at once.
+    Closed,
+    /// Closing would cut a turn short or leave a permission request unanswered: the person is asked first.
+    NeedsConfirm { running: usize },
+}
+
+/// What asking to exit the app came to (T7 done-when 8 and 17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitRequest {
+    /// Nothing was running: every session ended and the app may exit.
+    Exit,
+    /// Exiting would cut a turn short or leave a permission request unanswered: the person is asked first.
+    NeedsConfirm { running: usize },
+}
+
+/// The session whose pane is open (T7 done-when 14): its worktree's tree, read off the UI thread.
+#[derive(Debug)]
+pub struct OpenedSession {
+    pub id: String,
+    pub tree: TreeState,
+    pub tree_error: Option<String>,
+    ticket: u64,
+}
+
+/// What the pane and the header of a session show.
+#[derive(Debug, Clone)]
+pub struct SessionView {
+    pub record: SessionRecord,
+    pub shown: Shown,
+    pub transcript: Transcript,
+    pub worktree: PathBuf,
+    /// Whether the session's agent runs in this process; a session of an earlier run keeps no transcript.
+    pub live: bool,
+    /// Whether a turn runs: Send waits until it ends.
+    pub turn_running: bool,
+    /// The permission request in front, when the agent waits for an answer (T7 done-when 16).
+    pub permission: Option<PermissionAsk>,
+}
+
+/// What sending a prompt from the pane came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    Sent,
+    /// A turn is running: nothing was sent and nothing is queued (the box keeps its text).
+    Busy,
+    /// Nothing but blank space was typed.
+    Empty,
+    /// The session does not run in this process.
+    NotRunning,
+    /// The agent refused it; a notice says why.
+    Failed,
+}
+
+impl SessionView {
+    /// The base the session was cut from: its branch when it had one, and the short hash.
+    pub fn base(&self) -> String {
+        let hash: String = self.record.base_commit.chars().take(7).collect();
+        match &self.record.base_branch {
+            Some(branch) => format!("{branch} {hash}"),
+            None => hash,
+        }
+    }
+
+    /// What the pane says instead of a transcript, for a session that does not run here.
+    pub fn note(&self) -> Option<&'static str> {
+        (!self.live).then_some(strings::SESSION_NOT_RUNNING)
+    }
+
+    /// The running cost as the agent last reported it, or "unknown"; empty for a session that does not run here, as
+    /// nothing is known of what it cost.
+    pub fn cost(&self) -> String {
+        if !self.live {
+            return String::new();
+        }
+        strings::session_cost(
+            self.transcript
+                .spend()
+                .and_then(|spend| spend.cost.as_ref())
+                .map(|cost| (cost.amount, cost.currency.as_str())),
+        )
+    }
+}
+
+/// The new-session dialog (T7 done-when 13): what the model knows for it; the name and the prompt are the view's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSession {
+    pub root: PathBuf,
+    /// The name it starts with (done-when 2); empty while the preview is [pending](Self::pending).
+    pub suggested: String,
+    /// The base the session is cut from: the branch HEAD is on and its short hash.
+    pub base: String,
+    /// What the person should know before creating (done-when 3 and 4).
+    pub notices: Vec<String>,
+    /// The agents offered: id and name.
+    pub agents: Vec<(String, &'static str)>,
+    /// The preview job's ticket, while it has not answered.
+    preview_ticket: Option<u64>,
+    /// The start asked for, while it has not answered.
+    ticket: Option<u64>,
+    /// Why the last start was refused or failed.
+    pub error: Option<String>,
+}
+
+impl NewSession {
+    /// Whether the name, the base and the notices are still being read.
+    pub fn pending(&self) -> bool {
+        self.preview_ticket.is_some()
+    }
+
+    /// Whether a start is waiting for its answer.
+    pub fn starting(&self) -> bool {
+        self.ticket.is_some()
+    }
+}
+
+/// How a session start went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartState {
+    /// Its job has not answered.
+    Starting,
+    /// Started, with the session's id.
+    Started(String),
+    /// Refused or failed: the reason, for the dialog to show.
+    Failed(String),
+}
+
+/// A session as the sidebar lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRow {
+    pub id: String,
+    pub name: String,
+    pub agent: String,
+    pub shown: Shown,
 }
 
 impl Model {
@@ -310,7 +699,7 @@ impl Model {
     /// scanned, or on the welcome screen. With no `state_file` nothing is remembered.
     pub fn load(git: SharedGit, state_file: Option<StateFile>) -> Self {
         let mut notices = Vec::new();
-        let state = match state_file.as_ref().map(StateFile::load) {
+        let mut state = match state_file.as_ref().map(StateFile::load) {
             Some(Ok(loaded)) => {
                 notices.extend(loaded.set_aside.as_ref().map(strings::state_set_aside));
                 loaded.state
@@ -324,12 +713,18 @@ impl Model {
                 AppState::default()
             }
         };
+        // No agent survives a restart (T7 done-when 6); what the file holds is written at the next save.
+        let saved = state.clone();
+        sessions::end_unfinished(&mut state, SystemTime::now());
         let mut model = Self {
             git,
             state_file,
-            saved: state.clone(),
+            saved,
             state,
             screen: Screen::Workspace,
+            closing: None,
+            exiting: false,
+            exit_ready: false,
             sessions: BTreeMap::new(),
             presences: BTreeMap::new(),
             listings: BTreeMap::new(),
@@ -338,6 +733,18 @@ impl Model {
             jobs: Vec::new(),
             tickets: 0,
             round: 0,
+            live: OpenSessions::new(),
+            live_ids: BTreeSet::new(),
+            requests: BTreeMap::new(),
+            requests_seen: 0,
+            start_tickets: 0,
+            starts: BTreeMap::new(),
+            agents: offered(),
+            new_session: None,
+            cleanup: None,
+            removing: None,
+            unlocking: false,
+            opened: None,
         };
         // The active one is scanned first.
         let active = model.state.active_workspace().map(Path::to_path_buf);
@@ -350,6 +757,8 @@ impl Model {
         if model.sessions.is_empty() {
             model.show_welcome();
         }
+        // The sessions ended above are written now, not at the next change.
+        model.save();
         model
     }
 
@@ -431,6 +840,70 @@ impl Model {
                 number,
                 written,
             } => self.answered(&root, ticket, number, written),
+            Answer::Started { ticket, result } => self.started(ticket, result),
+            Answer::SessionTree { id, ticket, tree } => {
+                if let Some(open) = self.opened.as_mut()
+                    && open.id == id
+                    && open.ticket == ticket
+                {
+                    match tree {
+                        Ok(tree) => {
+                            open.tree.refresh(tree);
+                            open.tree_error = None;
+                        }
+                        Err(why) => open.tree_error = Some(why),
+                    }
+                }
+            }
+            Answer::Previewed {
+                root,
+                ticket,
+                suggested,
+                preview,
+            } => self.previewed(&root, ticket, suggested, &preview),
+            Answer::Cleaned {
+                root,
+                ticket,
+                rows,
+                unrecorded,
+                stale,
+            } => {
+                if let Some(view) = self
+                    .cleanup
+                    .as_mut()
+                    .filter(|view| view.ticket == ticket && view.root == root)
+                {
+                    view.loading = false;
+                    view.rows = rows;
+                    match unrecorded {
+                        Ok(found) => view.unrecorded = found,
+                        Err(error) => view.error = Some(error),
+                    }
+                    match stale {
+                        Ok(found) => view.stale = found,
+                        Err(error) => {
+                            view.stale = Vec::new();
+                            view.error.get_or_insert(error);
+                        }
+                    }
+                }
+            }
+            Answer::Removal {
+                record,
+                forced,
+                ticket,
+                result,
+            } => self.removed(&record, forced, ticket, result),
+            Answer::Unlocked {
+                root,
+                ticket,
+                result,
+            } => self.unlocked(&root, ticket, result),
+            Answer::Forgotten {
+                record,
+                ticket,
+                result,
+            } => self.forgotten(&record, ticket, result),
             Answer::Card { root, ticket, card } => {
                 if let Some(session) = self.sessions.get_mut(&root)
                     && session.card_ticket == ticket
@@ -468,6 +941,9 @@ impl Model {
         let root = workspace.root.clone();
         self.state.remember(&workspace, SystemTime::now());
         self.state.open_workspace(root.clone());
+        self.cleanup = None;
+        self.drop_stale_dialog();
+        self.drop_stale_pane();
         let status = Status::Ready(workspace);
         match self.sessions.get_mut(&root) {
             Some(session) => session.status = status,
@@ -490,12 +966,161 @@ impl Model {
         }
     }
 
-    /// Closes the workspace at `root`; closing the last one shows the welcome screen.
+    /// How many sessions of the workspace at `root` have a turn running or a permission request held.
+    pub fn sessions_in_the_way(&self, root: &Path) -> usize {
+        let mut ids = self.live.would_interrupt(Some(root));
+        for record in self.state.sessions() {
+            let held = self
+                .requests
+                .get(&record.id)
+                .is_some_and(|r| r.front().is_some());
+            if record.workspace_root == root && held && self.live.get(&record.id).is_some() {
+                ids.push(record.id.clone());
+            }
+        }
+        ids.sort();
+        ids.dedup();
+        ids.len()
+    }
+
+    /// The decision to close the workspace at `root`, without doing anything.
+    pub fn close_workspace_request(&self, root: &Path) -> CloseRequest {
+        match self.sessions_in_the_way(root) {
+            0 => CloseRequest::Closed,
+            running => CloseRequest::NeedsConfirm { running },
+        }
+    }
+
+    /// Closes the workspace at `root` when nothing is in the way; else keeps everything and waits for
+    /// [`Self::confirm_close`] or [`Self::cancel_close`].
+    pub fn request_close(&mut self, root: &Path) -> CloseRequest {
+        self.pump_sessions();
+        let request = self.close_workspace_request(root);
+        match request {
+            CloseRequest::Closed => self.close(root),
+            CloseRequest::NeedsConfirm { .. } => self.closing = Some(root.to_path_buf()),
+        }
+        request
+    }
+
+    /// The workspace waiting for a yes to close, with how many sessions are in the way.
+    pub fn pending_close(&self) -> Option<(&Path, usize)> {
+        let root = self.closing.as_deref()?;
+        self.sessions
+            .contains_key(root)
+            .then(|| (root, self.sessions_in_the_way(root)))
+    }
+
+    /// The person said yes: the workspace closes and its sessions end.
+    pub fn confirm_close(&mut self) {
+        if let Some(root) = self.closing.take() {
+            self.close(&root);
+        }
+    }
+
+    /// The person said no: everything stays as it was.
+    pub fn cancel_close(&mut self) {
+        self.closing = None;
+    }
+
+    /// How many sessions of any workspace have a turn running or a permission request held.
+    fn sessions_in_the_way_anywhere(&self) -> usize {
+        let roots: Vec<PathBuf> = self.sessions.keys().cloned().collect();
+        roots
+            .iter()
+            .map(|root| self.sessions_in_the_way(root))
+            .sum()
+    }
+
+    /// Ends every session for the app's exit when nothing is in the way; else waits for [`Self::confirm_exit`] or
+    /// [`Self::cancel_exit`]. Exiting is not closing: the open workspaces are remembered for the next start.
+    pub fn request_exit(&mut self) -> ExitRequest {
+        self.pump_events();
+        match self.sessions_in_the_way_anywhere() {
+            0 => {
+                self.end_all();
+                ExitRequest::Exit
+            }
+            running => {
+                self.exiting = true;
+                ExitRequest::NeedsConfirm { running }
+            }
+        }
+    }
+
+    /// The exit waiting for a yes, with how many sessions are in the way.
+    pub fn pending_exit(&self) -> Option<usize> {
+        self.exiting.then(|| self.sessions_in_the_way_anywhere())
+    }
+
+    /// The person said yes: every session ends and the app may exit.
+    pub fn confirm_exit(&mut self) {
+        if std::mem::take(&mut self.exiting) {
+            self.end_all();
+        }
+    }
+
+    /// The person said no: everything stays as it was.
+    pub fn cancel_exit(&mut self) {
+        self.exiting = false;
+    }
+
+    /// Whether every session ended for the exit: the interface closes the window.
+    pub fn exit_ready(&self) -> bool {
+        self.exit_ready
+    }
+
+    fn end_all(&mut self) {
+        let ids: Vec<String> = self.requests.keys().cloned().collect();
+        // Held requests are answered `cancelled` while the agent is still alive to hear it.
+        for id in &ids {
+            self.cancel_permissions(id);
+        }
+        self.live.close_all(
+            &GitCli::default(),
+            std::process::id(),
+            &mut self.state,
+            SystemTime::now(),
+        );
+        self.requests.clear();
+        self.exiting = false;
+        self.exit_ready = true;
+        self.save();
+    }
+
+    /// Closes the workspace at `root` for good, ending its sessions (their worktrees and branches stay); closing
+    /// the last workspace shows the welcome screen. The interface asks through [`Self::request_close`].
     pub fn close(&mut self, root: &Path) {
         if self.sessions.remove(root).is_none() {
             return;
         }
+        let ids: Vec<String> = self
+            .state
+            .sessions()
+            .iter()
+            .filter(|one| one.workspace_root == root)
+            .map(|one| one.id.clone())
+            .collect();
+        // Held requests are answered `cancelled` while the agent is still alive to hear it.
+        for id in &ids {
+            self.cancel_permissions(id);
+        }
+        self.live.close_workspace(
+            root,
+            &GitCli::default(),
+            std::process::id(),
+            &mut self.state,
+            SystemTime::now(),
+        );
+        for id in &ids {
+            self.requests.remove(id);
+        }
+        if self.closing.as_deref() == Some(root) {
+            self.closing = None;
+        }
         self.state.close_workspace(root);
+        self.drop_stale_dialog();
+        self.drop_stale_pane();
         if self.sessions.is_empty() {
             self.show_welcome();
         }
@@ -506,6 +1131,8 @@ impl Model {
     pub fn switch(&mut self, root: &Path) {
         if self.sessions.contains_key(root) {
             self.state.activate(root);
+            self.drop_stale_dialog();
+            self.drop_stale_pane();
             self.show_active();
         }
     }
@@ -513,12 +1140,16 @@ impl Model {
     /// Shows the next open workspace (Ctrl+Tab).
     pub fn activate_next(&mut self) {
         self.state.activate_next();
+        self.drop_stale_dialog();
+        self.drop_stale_pane();
         self.show_active();
     }
 
     /// Shows the previous open workspace (Ctrl+Shift+Tab).
     pub fn activate_previous(&mut self) {
         self.state.activate_previous();
+        self.drop_stale_dialog();
+        self.drop_stale_pane();
         self.show_active();
     }
 
@@ -532,6 +1163,7 @@ impl Model {
     /// Shows the welcome screen; each time, the repos folders are listed again and the recent list looked at (Q-92).
     pub fn show_welcome(&mut self) {
         self.screen = Screen::Welcome;
+        self.cleanup = None;
         self.round += 1;
         self.listings.clear();
         self.folder_errors.clear();
@@ -778,6 +1410,749 @@ impl Model {
         }
     }
 
+    /// Starts a session off the UI thread: the job that [`Self::take_jobs`] hands over does the blocking work, and
+    /// its answer adds the session. Returns the ticket to read the outcome with, [`Self::start_state`].
+    pub fn start_session(&mut self, request: StartRequest) -> u64 {
+        self.start_tickets += 1;
+        let ticket = self.start_tickets;
+        self.starts.insert(ticket, StartState::Starting);
+        let id = sessions::new_session_id(SystemTime::now());
+        self.queue(Work::StartSession {
+            id,
+            ticket,
+            request,
+        });
+        ticket
+    }
+
+    /// Replaces the agents the dialog offers.
+    pub fn set_agents(&mut self, agents: Vec<Offered>) {
+        self.agents = agents;
+    }
+
+    /// The new-session dialog, when open.
+    pub fn new_session(&self) -> Option<&NewSession> {
+        self.new_session.as_ref()
+    }
+
+    /// Opens the dialog for the workspace at `root`; nothing when it is not a usable workspace or one is open.
+    pub fn open_new_session(&mut self, root: &Path) {
+        let ready = self
+            .sessions
+            .get(root)
+            .is_some_and(|open| matches!(open.status, Status::Ready(_)));
+        if !ready || self.new_session.is_some() {
+            return;
+        }
+        self.tickets += 1;
+        let ticket = self.tickets;
+        self.new_session = Some(NewSession {
+            root: root.to_path_buf(),
+            suggested: String::new(),
+            base: String::new(),
+            notices: Vec::new(),
+            agents: self
+                .agents
+                .iter()
+                .map(|agent| (agent.id.to_owned(), agent.name))
+                .collect(),
+            preview_ticket: Some(ticket),
+            ticket: None,
+            error: None,
+        });
+        self.queue(Work::Preview {
+            root: root.to_path_buf(),
+            ticket,
+        });
+    }
+
+    fn previewed(&mut self, root: &Path, ticket: u64, suggested: String, seen: &Preview) {
+        let Some(dialog) = self
+            .new_session
+            .as_mut()
+            .filter(|dialog| dialog.preview_ticket == Some(ticket) && dialog.root == root)
+        else {
+            return;
+        };
+        dialog.preview_ticket = None;
+        dialog.suggested = suggested;
+        dialog.base = match (&seen.branch, &seen.hash) {
+            (Some(branch), Some(hash)) => format!("{branch} ({hash})"),
+            (None, Some(hash)) => format!("detached ({hash})"),
+            (Some(branch), None) => branch.clone(),
+            (None, None) => String::new(),
+        };
+        dialog.notices = seen.notices.iter().map(ToString::to_string).collect();
+    }
+
+    /// The cleanup view, when open.
+    pub fn cleanup(&self) -> Option<&Cleanup> {
+        self.cleanup.as_ref()
+    }
+
+    /// Shows the workspace at `root`, opens its cleanup view and reads its ended sessions in a job; nothing when it is
+    /// not a usable workspace. Opened again, it reads again.
+    pub fn open_cleanup(&mut self, root: &Path) {
+        let ready = self
+            .sessions
+            .get(root)
+            .is_some_and(|open| matches!(open.status, Status::Ready(_)));
+        if !ready {
+            return;
+        }
+        self.switch(root);
+        self.cleanup = Some(Cleanup {
+            root: root.to_path_buf(),
+            rows: Vec::new(),
+            unrecorded: Vec::new(),
+            loading: true,
+            error: None,
+            confirm: None,
+            refused: None,
+            stale: Vec::new(),
+            ticket: 0,
+        });
+        self.load_cleanup();
+    }
+
+    /// Reads (again) what the open cleanup view shows; an older read in flight is then ignored.
+    fn load_cleanup(&mut self) {
+        let Some(view) = self.cleanup.as_mut() else {
+            return;
+        };
+        self.tickets += 1;
+        let ticket = self.tickets;
+        view.ticket = ticket;
+        view.loading = true;
+        view.error = None;
+        let root = view.root.clone();
+        let records: Vec<SessionRecord> = self
+            .state
+            .sessions()
+            .iter()
+            .filter(|record| record.workspace_root == root)
+            .cloned()
+            .collect();
+        self.queue(Work::Cleanup {
+            root,
+            ticket,
+            records,
+        });
+    }
+
+    /// Closes the cleanup view.
+    pub fn close_cleanup(&mut self) {
+        self.cleanup = None;
+    }
+
+    /// Esc: drops the pending confirmation, else closes the view.
+    pub fn escape_cleanup(&mut self) {
+        match self.cleanup.as_mut() {
+            Some(view) if view.confirm.is_some() => view.confirm = None,
+            _ => self.cleanup = None,
+        }
+    }
+
+    /// Whether a removal is running.
+    pub fn removing(&self) -> bool {
+        self.removing.is_some()
+    }
+
+    /// Whether an unlock is running.
+    pub fn unlocking(&self) -> bool {
+        self.unlocking
+    }
+
+    /// Forgets the listed session with this id when its worktree is gone: git's entry off the UI thread, then the
+    /// record; one at a time, with removals. A worktree that came back is told.
+    pub fn forget_session(&mut self, id: &str) {
+        let (None, Some(view)) = (
+            &self.removing,
+            self.cleanup.as_mut().filter(|view| view.confirm.is_none()),
+        ) else {
+            return;
+        };
+        if !view.rows.iter().any(|row| row.id == id && row.gone) {
+            return;
+        }
+        let Some(record) = self.state.session(id).filter(|one| one.ended.is_some()) else {
+            return;
+        };
+        view.refused = None;
+        let ticket = view.ticket;
+        let record = Box::new(record.clone());
+        self.removing = Some(id.to_owned());
+        self.queue(Work::Forget { record, ticket });
+    }
+
+    /// The record goes only after git's entry is gone (or was never there); a refusal or an error keeps it.
+    fn forgotten(
+        &mut self,
+        record: &SessionRecord,
+        ticket: u64,
+        result: Result<ForgetOutcome, String>,
+    ) {
+        self.removing = None;
+        let root = &record.workspace_root;
+        let told = match result {
+            Ok(ForgetOutcome::Forgotten) if self.state.forget_missing_session(&record.id) => {
+                self.save();
+                self.drop_stale_pane();
+                if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
+                    view.rows.retain(|row| row.id != record.id);
+                }
+                None
+            }
+            // A refusal reaches only the view that asked for it; an error, the view of that workspace.
+            Ok(ForgetOutcome::Locked { reason }) => {
+                let stale = self.cleanup.as_ref().is_some_and(|view| {
+                    view.stale
+                        .iter()
+                        .any(|lock| same_worktree(&lock.worktree, &record.worktree))
+                });
+                Some((
+                    strings::cleanup_forget_locked(&record.name, reason.as_deref(), stale),
+                    true,
+                ))
+            }
+            Ok(_) => Some((strings::cleanup_not_forgotten(&record.name), true)),
+            Err(error) => Some((error, false)),
+        };
+        match self.cleanup.as_mut().filter(|view| &view.root == root) {
+            Some(view) => {
+                if let Some((text, refusal)) = told
+                    && (!refusal || view.ticket == ticket)
+                {
+                    view.refused = Some(text);
+                }
+                self.load_cleanup();
+            }
+            None => self
+                .notices
+                .extend(told.filter(|(_, refusal)| !refusal).map(|(text, _)| text)),
+        }
+    }
+
+    /// Unlocks the stale lock listed for this worktree, off the UI thread; one at a time.
+    pub fn unlock_stale_lock(&mut self, worktree: &Path) {
+        if self.unlocking {
+            return;
+        }
+        let Some(view) = self.cleanup.as_mut().filter(|view| view.confirm.is_none()) else {
+            return;
+        };
+        let Some(lock) = view
+            .stale
+            .iter()
+            .find(|lock| lock.worktree == worktree)
+            .cloned()
+        else {
+            return;
+        };
+        view.refused = None;
+        let (root, ticket) = (view.root.clone(), view.ticket);
+        self.unlocking = true;
+        let created = self.state.session(&lock.session_id).map(|one| one.created);
+        self.queue(Work::Unlock {
+            root,
+            lock,
+            created,
+            ticket,
+        });
+    }
+
+    /// An unlock's answer reaches only the view that asked for it; the list is read again either way.
+    fn unlocked(&mut self, root: &Path, ticket: u64, result: Result<UnlockOutcome, String>) {
+        self.unlocking = false;
+        let Some(view) = self
+            .cleanup
+            .as_mut()
+            .filter(|view| view.ticket == ticket && view.root == root)
+        else {
+            return;
+        };
+        match result {
+            Ok(UnlockOutcome::Unlocked | UnlockOutcome::NotLocked) => {}
+            Ok(UnlockOutcome::HeldByOther { reason }) => {
+                view.refused = Some(strings::cleanup_unlock_refused(reason.as_deref()));
+            }
+            Err(error) => view.refused = Some(error),
+        }
+        self.load_cleanup();
+    }
+
+    /// Removes the listed session with this id; refused, the view asks before forcing it.
+    pub fn remove_session(&mut self, id: &str) {
+        let listed = self
+            .cleanup
+            .as_ref()
+            .is_some_and(|view| view.confirm.is_none() && view.rows.iter().any(|row| row.id == id));
+        if listed {
+            self.queue_removal(id, false);
+        }
+    }
+
+    /// The forced removal, only of the session the confirmation on screen names.
+    pub fn confirm_removal(&mut self, id: &str) {
+        let asked = self
+            .cleanup
+            .as_ref()
+            .and_then(|view| view.confirm.as_ref())
+            .is_some_and(|ask| ask.id == id);
+        if asked {
+            self.queue_removal(id, true);
+        }
+    }
+
+    fn queue_removal(&mut self, id: &str, forced: bool) {
+        let (None, Some(view)) = (&self.removing, self.cleanup.as_mut()) else {
+            return;
+        };
+        let Some(record) = self.state.session(id).filter(|one| one.ended.is_some()) else {
+            return;
+        };
+        view.confirm = None;
+        view.refused = None;
+        let ticket = view.ticket;
+        let record = Box::new(record.clone());
+        self.removing = Some(id.to_owned());
+        self.queue(Work::Remove {
+            record,
+            forced,
+            ticket,
+        });
+    }
+
+    /// A done removal always reaches the records; a refusal only the view that asked for it.
+    fn removed(
+        &mut self,
+        record: &SessionRecord,
+        forced: bool,
+        ticket: u64,
+        result: Result<RemoveOutcome, String>,
+    ) {
+        self.removing = None;
+        let root = &record.workspace_root;
+        match result {
+            Ok(RemoveOutcome::Removed) => {
+                self.state.forget_missing_session(&record.id);
+                self.save();
+                self.drop_stale_pane();
+                if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
+                    view.rows.retain(|row| row.id != record.id);
+                    self.load_cleanup();
+                }
+            }
+            Ok(RemoveOutcome::Refused(reasons)) => {
+                let Some(view) = self.cleanup.as_mut().filter(|view| view.ticket == ticket) else {
+                    return;
+                };
+                let locked = reasons
+                    .iter()
+                    .any(|one| matches!(one, Refusal::Locked { .. }));
+                if forced || locked {
+                    view.refused = Some(strings::cleanup_refused(&record.name, &reasons));
+                } else {
+                    view.confirm = Some(CleanupConfirm {
+                        id: record.id.clone(),
+                        text: strings::cleanup_confirm(&record.name, &reasons),
+                    });
+                }
+            }
+            // It may have stopped half way: the list is read again.
+            Err(error) => match self.cleanup.as_mut().filter(|view| &view.root == root) {
+                Some(view) => {
+                    view.refused = Some(error);
+                    self.load_cleanup();
+                }
+                None => self.notices.push(error),
+            },
+        }
+    }
+
+    /// Drops the dialog when the workspace it is for is not the one shown.
+    fn drop_stale_dialog(&mut self) {
+        let shown = self.state.active_workspace();
+        if self
+            .cleanup
+            .as_ref()
+            .is_some_and(|view| shown != Some(view.root.as_path()))
+        {
+            self.cleanup = None;
+        }
+        if self
+            .new_session
+            .as_ref()
+            .is_some_and(|dialog| shown != Some(dialog.root.as_path()))
+        {
+            self.new_session = None;
+        }
+    }
+
+    /// Closes the dialog; nothing while a start waits, so its refusal or failure is seen.
+    pub fn close_new_session(&mut self) {
+        if self.new_session.as_ref().is_some_and(NewSession::starting) {
+            return;
+        }
+        self.new_session = None;
+    }
+
+    /// Asks to start the session the dialog describes; nothing while a start waits. A refusal comes back in the
+    /// dialog's `error`, and the dialog closes when the session has started.
+    pub fn submit_new_session(&mut self, name: &str, agent: &str, prompt: &str) {
+        let Some(dialog) = self
+            .new_session
+            .as_mut()
+            .filter(|dialog| !dialog.starting() && !dialog.pending())
+        else {
+            return;
+        };
+        if !self.sessions.contains_key(&dialog.root) {
+            self.new_session = None;
+            return;
+        }
+        let Some(offered) = self.agents.iter().find(|one| one.id == agent).cloned() else {
+            dialog.error = Some(strings::NO_AGENT.to_owned());
+            return;
+        };
+        dialog.error = None;
+        let root = dialog.root.clone();
+        let request = StartRequest {
+            root,
+            name: name.trim().to_owned(),
+            agent: offered.id.to_owned(),
+            make_agent: Box::new(move || offered.agent()),
+            prompt: Some(prompt.trim().to_owned()).filter(|text| !text.is_empty()),
+        };
+        let ticket = self.start_session(request);
+        if let Some(dialog) = self.new_session.as_mut() {
+            dialog.ticket = Some(ticket);
+        }
+    }
+
+    /// How the start with this ticket stands.
+    pub fn start_state(&self, ticket: u64) -> Option<&StartState> {
+        self.starts.get(&ticket)
+    }
+
+    fn started(&mut self, ticket: u64, result: Result<Box<Started>, String>) {
+        let shown = self
+            .new_session
+            .as_mut()
+            .filter(|d| d.ticket == Some(ticket));
+        match (shown, &result) {
+            (Some(_), Ok(_)) => self.new_session = None,
+            (Some(dialog), Err(reason)) => {
+                dialog.ticket = None;
+                dialog.error = Some(reason.clone());
+            }
+            // The dialog is gone (its workspace closed): the failure is told as a notice.
+            (None, Err(reason)) => self.notices.push(reason.clone()),
+            (None, Ok(_)) => {}
+        }
+        match result {
+            Ok(started) => {
+                let Started {
+                    record,
+                    live,
+                    prompt,
+                    requests,
+                } = *started;
+                let id = record.id.clone();
+                self.requests.insert(id.clone(), requests);
+                self.add_live_session(record, live);
+                if let Some(text) = prompt
+                    && let Some(live) = self.live.get_mut(&id)
+                {
+                    match live.prompt(&text, &mut self.state, SystemTime::now()) {
+                        Ok(()) => live.note_user(&text),
+                        Err(error) => self
+                            .notices
+                            .push(format!("The first prompt was not sent: {error:?}")),
+                    }
+                }
+                self.starts.insert(ticket, StartState::Started(id));
+                self.save();
+            }
+            Err(reason) => {
+                self.starts.insert(ticket, StartState::Failed(reason));
+            }
+        }
+    }
+
+    /// Adds a session whose agent runs in this process.
+    pub fn add_live_session(&mut self, record: SessionRecord, live: LiveSession) {
+        self.live_ids.insert(record.id.clone());
+        self.state.add_session(record);
+        self.live.add(live);
+        // The pump saves only when it changed something: the new record is written now.
+        self.save();
+    }
+
+    /// Opens the pane of a session: it takes the file view's place and the tree shows its worktree.
+    pub fn open_session(&mut self, id: &str) {
+        let Some(record) = self.state.session(id) else {
+            return;
+        };
+        let (root, worktree) = (record.workspace_root.clone(), record.worktree.clone());
+        if self.state.active_workspace() != Some(root.as_path()) {
+            return;
+        }
+        self.tickets += 1;
+        let ticket = self.tickets;
+        self.opened = Some(OpenedSession {
+            id: id.to_owned(),
+            tree: TreeState::default(),
+            tree_error: None,
+            ticket,
+        });
+        self.queue(Work::SessionTree {
+            id: id.to_owned(),
+            root: worktree,
+            ticket,
+        });
+    }
+
+    /// Closes the pane: the file view and the workspace's tree come back (Esc).
+    /// A request still unanswered stays held (the sidebar shows the session needs input): it is cancelled only by
+    /// Stop ([`Self::cancel_turn`]) or when the session ends, never by the pane changing.
+    pub fn close_session_pane(&mut self) {
+        self.opened = None;
+    }
+
+    /// The requests of a session, to start its agent with the policy that holds them. A session added with
+    /// [`Self::add_live_session`] has them from the first call.
+    pub fn requests(&mut self, id: &str) -> Requests {
+        self.requests.entry(id.to_owned()).or_default().clone()
+    }
+
+    /// Answers the request the person saw (`ask_version`, from [`PermissionAsk::version`]) with its option number
+    /// `index` (from 0), the key `index + 1`. An option that does not exist, a request that changed since, or one
+    /// the agent no longer waits for answers nothing: false, and a notice for the last.
+    pub fn answer_permission(&mut self, id: &str, ask_version: u64, index: usize) -> bool {
+        let Some(held) = self.requests.get(id) else {
+            return false;
+        };
+        let before = held.version();
+        let delivered = held.answer_seen(ask_version, index);
+        if !delivered && held.version() != before {
+            // The request left the queue but the agent had stopped waiting for it.
+            self.notices
+                .push("The answer was not delivered: the agent no longer waits for it".to_owned());
+        }
+        delivered
+    }
+
+    /// [`Self::answer_permission`] for a digit key: nothing while a dialog or the cleanup view covers the box.
+    pub fn answer_permission_key(&mut self, id: &str, ask_version: u64, index: usize) -> bool {
+        if self.cleanup.is_some()
+            || self.new_session.is_some()
+            || self.closing.is_some()
+            || self.exiting
+        {
+            return false;
+        }
+        self.answer_permission(id, ask_version, index)
+    }
+
+    /// How many sessions hold a request queue (an ended session's goes once the pump saw it end).
+    pub fn held_queues(&self) -> usize {
+        self.requests.len()
+    }
+
+    /// Answers every request of a session `cancelled`.
+    pub fn cancel_permissions(&mut self, id: &str) {
+        if let Some(held) = self.requests.get(id) {
+            held.cancel_all();
+        }
+    }
+
+    /// The session whose pane is open.
+    pub fn opened_session(&self) -> Option<&OpenedSession> {
+        // Only a session of the active workspace that still exists: the pane never outlives either.
+        self.opened.as_ref().filter(|open| {
+            self.state.session(&open.id).is_some_and(|record| {
+                self.state.active_workspace() == Some(record.workspace_root.as_path())
+            })
+        })
+    }
+
+    /// Forgets the open pane when its session or workspace is not the one shown.
+    fn drop_stale_pane(&mut self) {
+        if self.opened_session().is_none() {
+            self.opened = None;
+        }
+    }
+
+    /// What the pane and the header show of the session with this id.
+    pub fn session_view(&self, id: &str) -> Option<SessionView> {
+        let record = self.state.session(id)?.clone();
+        let live = self.live.get(id);
+        Some(SessionView {
+            shown: Shown::of(&record),
+            transcript: live
+                .map(|live| live.transcript().clone())
+                .unwrap_or_default(),
+            live: live.is_some(),
+            turn_running: live.is_some_and(LiveSession::would_interrupt),
+            permission: live.and(self.requests.get(id)).and_then(Requests::front),
+            worktree: record.worktree.clone(),
+            record,
+        })
+    }
+
+    /// Reads what the running sessions sent and records their states; the interface calls it a few times a second.
+    ///
+    /// Says whether anything changed: a tick that found nothing must not notify, or the pane redraws for nothing.
+    pub fn pump_sessions(&mut self) -> bool {
+        let changed = self.pump_events();
+        // The dialog asked because something was in the way; when that ends (the turn finished, the request was
+        // answered) there is nothing left to confirm: the workspace closes as the person asked.
+        let waiting = self
+            .closing
+            .clone()
+            .filter(|root| self.sessions.contains_key(root) && self.sessions_in_the_way(root) == 0);
+        if let Some(root) = &waiting {
+            self.close(root);
+        }
+        // Not `else`: a close that ended the last live sessions must not leave a pending exit with no tick left.
+        if self.exiting && self.sessions_in_the_way_anywhere() == 0 {
+            self.end_all();
+            return true;
+        }
+        changed || waiting.is_some()
+    }
+
+    fn pump_events(&mut self) -> bool {
+        // A session that ended (its agent is gone) leaves no request waiting: fail closed. The pump answers nothing
+        // else; a request is the person's to answer.
+        let ended: Vec<String> = self
+            .requests
+            .keys()
+            .filter(|id| {
+                self.state.session(id).is_none_or(|record| {
+                    record.ended.is_some()
+                        || matches!(
+                            record.state,
+                            Some(SessionState::Ended | SessionState::Failed)
+                        )
+                })
+            })
+            .cloned()
+            .collect();
+        for id in ended {
+            self.cancel_permissions(&id);
+            // Nothing more can arrive: the empty queue goes too.
+            self.requests.remove(&id);
+        }
+        let seen: u64 = self.requests.values().map(Requests::version).sum();
+        let arrived = std::mem::replace(&mut self.requests_seen, seen) != seen;
+        if !self.has_live_sessions() {
+            return arrived;
+        }
+        let changed = self.live.pump(&mut self.state, SystemTime::now()) || arrived;
+        if changed {
+            self.save();
+        }
+        changed
+    }
+
+    /// Sends what the person typed, as typed, to a running session (T7 done-when 15, 18). Never while a turn runs.
+    pub fn send_prompt(&mut self, id: &str, text: &str) -> Sent {
+        let now = SystemTime::now();
+        let Some(live) = self.live.get_mut(id) else {
+            return Sent::NotRunning;
+        };
+        if text.trim().is_empty() {
+            return Sent::Empty;
+        }
+        // The turn's last events first, so a turn that already ended does not make Send wait.
+        live.pump(&mut self.state, now);
+        if live.would_interrupt() {
+            return Sent::Busy;
+        }
+        // The agent's prompt call returns at once (the turn ends with an event), so it does not block the UI thread.
+        // Only the person's own words are sent, with no wrapper (Q-190); the transcript notes them here because no
+        // adapter echoes the user's message in a live turn.
+        let result = live.prompt(text, &mut self.state, now);
+        let sent = match result {
+            Ok(()) => {
+                live.note_user(text);
+                Sent::Sent
+            }
+            Err(error) => {
+                self.notices
+                    .push(format!("The prompt was not sent: {error:?}"));
+                Sent::Failed
+            }
+        };
+        self.save();
+        sent
+    }
+
+    /// Cancels the turn of a session; false when there is none to cancel.
+    pub fn cancel_turn(&mut self, id: &str) -> bool {
+        let now = SystemTime::now();
+        let Some(live) = self.live.get_mut(id) else {
+            return false;
+        };
+        live.pump(&mut self.state, now);
+        if !live.would_interrupt() {
+            return false;
+        }
+        let result = live.cancel(&mut self.state, now);
+        if let Err(error) = result {
+            self.notices
+                .push(format!("The turn was not cancelled: {error:?}"));
+            return false;
+        }
+        // The agent is told `cancelled` for what it asked: no dead request stays in the box.
+        self.cancel_permissions(id);
+        self.save();
+        true
+    }
+
+    /// Whether some session's agent runs in this process.
+    pub fn has_live_sessions(&self) -> bool {
+        self.state
+            .sessions()
+            .iter()
+            .any(|one| one.ended.is_none() && self.live_ids.contains(&one.id))
+    }
+
+    /// The sessions of the workspace at `root`, oldest first.
+    pub fn session_rows(&self, root: &Path) -> Vec<SessionRow> {
+        self.state
+            .sessions()
+            .iter()
+            .filter(|one| one.workspace_root == root)
+            .map(row_of)
+            .collect()
+    }
+
+    /// How many sessions of the workspace at `root` have not ended.
+    pub fn running_sessions(&self, root: &Path) -> usize {
+        self.state
+            .sessions()
+            .iter()
+            .filter(|one| one.workspace_root == root && Shown::of(one).running())
+            .count()
+    }
+
+    /// How many sessions, in any workspace, wait for the person.
+    pub fn needing_input(&self) -> usize {
+        self.state
+            .sessions()
+            .iter()
+            .filter(|one| Shown::of(one) == Shown::NeedsInput)
+            .count()
+    }
+
+    /// The window's title: the app's name, with how many sessions need input when some do.
+    pub fn window_title(&self) -> String {
+        strings::window_title(gvade_core::app_name(), self.needing_input())
+    }
+
     /// Writes the state if it differs from what was last written; a failure is told, and the next change tries again.
     fn save(&mut self) {
         let Some(file) = &self.state_file else { return };
@@ -795,6 +2170,101 @@ impl Model {
             && !self.notices.contains(&notice)
         {
             self.notices.push(notice);
+        }
+    }
+}
+
+/// Runs the removal. Core looks at the lock only after the plain refusals, so another's lock is looked for here too:
+/// a locked worktree is never offered to force.
+fn removal(record: &SessionRecord, forced: bool) -> Result<RemoveOutcome, String> {
+    let git = GitCli::default();
+    let pid = std::process::id();
+    let told = |error| strings::git_error(&error);
+    if forced {
+        return remove_forced(&git, record, pid).map_err(told);
+    }
+    let outcome = remove(&git, record, pid).map_err(told)?;
+    if outcome == RemoveOutcome::Removed {
+        return Ok(outcome);
+    }
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let ours = lock_reason(pid, &record.id);
+    let theirs = locked_worktrees(&git, &record.workspace_root)
+        .map_err(told)?
+        .into_iter()
+        .find(|lock| {
+            real(&lock.worktree) == real(&record.worktree)
+                && lock.reason.as_deref() != Some(ours.as_str())
+        });
+    Ok(match theirs {
+        Some(lock) => RemoveOutcome::Refused(vec![Refusal::Locked {
+            reason: lock.reason,
+        }]),
+        None => outcome,
+    })
+}
+
+/// The locks that name a `gvade` that no longer holds them: its pid is not running, or a process that started after
+/// the session has it (the same judgement as the start's, `sessions::lock_holder_running`).
+fn stale_held(
+    git: &GitCli,
+    root: &Path,
+    records: &[SessionRecord],
+) -> Result<Vec<StaleLock>, String> {
+    let all = stale_locks(git, root, &|_| false).map_err(|error| strings::git_error(&error))?;
+    Ok(all
+        .into_iter()
+        .filter(|lock| {
+            let created = records
+                .iter()
+                .find(|one| one.id == lock.session_id)
+                .map(|one| one.created);
+            !sessions::lock_holder_running(lock.pid, created)
+        })
+        .collect())
+}
+
+/// Undoes a stale lock: its holder is judged again first, so a `gvade` that runs again keeps its lock, and core
+/// undoes only the very lock that was listed.
+/// The same worktree whatever form git or the record print it in.
+fn same_worktree(left: &Path, right: &Path) -> bool {
+    // The folder may be gone: its parent is made canonical and the leaf joined back.
+    let real = |path: &Path| match (path.parent(), path.file_name()) {
+        (Some(parent), Some(leaf)) => parent
+            .canonicalize()
+            .map(|parent| parent.join(leaf))
+            .unwrap_or_else(|_| path.to_path_buf()),
+        _ => path.to_path_buf(),
+    };
+    left == right || real(left) == real(right)
+}
+
+fn unlocking(
+    root: &Path,
+    lock: &StaleLock,
+    created: Option<SystemTime>,
+) -> Result<UnlockOutcome, String> {
+    if sessions::lock_holder_running(lock.pid, created) {
+        return Err(strings::cleanup_holder_running(lock.pid));
+    }
+    unlock_stale(&GitCli::default(), root, lock).map_err(|error| strings::git_error(&error))
+}
+
+fn row_of(record: &SessionRecord) -> SessionRow {
+    SessionRow {
+        id: record.id.clone(),
+        name: record.name.clone(),
+        agent: record.agent.clone(),
+        shown: Shown::of(record),
+    }
+}
+
+impl Drop for Model {
+    /// The app is going: no request is left unanswered (the agent holds the policy too, so the queue alone would
+    /// outlive the model).
+    fn drop(&mut self) {
+        for held in self.requests.values() {
+            held.cancel_all();
         }
     }
 }

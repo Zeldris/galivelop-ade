@@ -18,7 +18,7 @@ use super::acp::{
     PromptResponse, Request, RequestPermissionRequest, RequestPermissionResponse, SessionId,
     SessionNotification, SessionUpdate,
 };
-use super::jsonrpc::{RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
+use super::jsonrpc::{MalformedLine, RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
 use super::permission::{PermissionDesk, PermissionPolicy};
 use super::process::ProcessEnd;
 use super::{Agent, AgentError, AgentEvent, Spend, check_session_folder};
@@ -98,13 +98,15 @@ impl Agent for AcpAgent {
         self.session.as_ref().map(|session| session.id.clone())
     }
 
+    fn permission_desk(&self) -> Option<PermissionDesk> {
+        self.session.as_ref().map(|session| session.desk.clone())
+    }
+
     fn prompt(&mut self, text: &str) -> Result<(), AgentError> {
         let session = self.session()?;
         {
             let mut state = session.shared.lock();
-            if let Some(end) = &state.ended {
-                return Err(AgentError::Ended(end.clone()));
-            }
+            state.usable()?;
             if state.in_turn {
                 return Err(AgentError::TurnInProgress);
             }
@@ -126,9 +128,7 @@ impl Agent for AcpAgent {
         let session = self.session()?;
         {
             let state = session.shared.lock();
-            if let Some(end) = &state.ended {
-                return Err(AgentError::Ended(end.clone()));
-            }
+            state.usable()?;
             if !state.in_turn {
                 return Ok(());
             }
@@ -204,6 +204,8 @@ struct State {
     cost: Option<acp::Cost>,
     /// The session is being closed by us.
     closing: bool,
+    /// Why the agent's line could not be read, which ended the session.
+    refused: Option<String>,
     ended: Option<ProcessEnd>,
 }
 
@@ -214,7 +216,19 @@ impl State {
             in_turn: false,
             cost: None,
             closing: false,
+            refused: None,
             ended: None,
+        }
+    }
+
+    /// Why nothing more can be asked of this session, if so.
+    fn usable(&self) -> Result<(), AgentError> {
+        if let Some(reason) = &self.refused {
+            return Err(AgentError::Protocol(reason.clone()));
+        }
+        match &self.ended {
+            Some(end) => Err(AgentError::Ended(end.clone())),
+            None => Ok(()),
         }
     }
 
@@ -309,16 +323,22 @@ impl RpcHandler for Handler {
         state.send(AgentEvent::Update(Box::new(update)));
     }
 
+    fn malformed(&mut self, malformed: &MalformedLine) {
+        // At once, not when the process is gone: it may take its grace to go, and the caller is refused meanwhile.
+        let mut state = self.shared.lock();
+        let reason = malformed.to_string();
+        state.refused = Some(reason.clone());
+        state.in_turn = false;
+        state.send(AgentEvent::Error(AgentError::Protocol(reason)));
+    }
+
     fn ended(self: Box<Self>, end: RpcEnd) {
         // Nothing can be written any more: this only releases the requests still waiting.
         self.desk.cancel_turn();
         let mut state = self.shared.lock();
         state.ended = Some(end.process.clone());
-        if let Some(malformed) = &end.malformed {
-            state.send(AgentEvent::Error(AgentError::Protocol(
-                malformed.to_string(),
-            )));
-        } else if state.in_turn && !state.closing {
+        // A malformed line has told its error already.
+        if end.malformed.is_none() && state.in_turn && !state.closing {
             state.send(AgentEvent::Error(AgentError::Ended(end.process.clone())));
         }
         state.in_turn = false;

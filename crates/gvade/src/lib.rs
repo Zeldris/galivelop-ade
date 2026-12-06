@@ -16,6 +16,7 @@ use views::welcome::Welcome;
 use views::workspace::Workspace;
 
 pub mod model;
+pub mod sessions;
 pub mod strings;
 mod theme;
 pub mod views;
@@ -23,10 +24,76 @@ pub mod views;
 /// The model of the interface, loaded once from `state_file` and provided to every view below as `State<Model>`. The
 /// jobs it queues, at load and after any later change, run off the UI thread and their answers come back to it (Q-92).
 pub fn use_model(git: &SharedGit, state_file: Option<&StateFile>) -> State<Model> {
+    use_model_with_exit(git, state_file, None)
+}
+
+fn use_model_with_exit(
+    git: &SharedGit,
+    state_file: Option<&StateFile>,
+    exit: Option<ExitGate>,
+) -> State<Model> {
     let model = use_state(|| Model::load(git.clone(), state_file.cloned()));
     use_provide_context(move || model);
     use_side_effect(move || run_jobs(model));
+    use_session_ticks(model, exit);
     model
+}
+
+/// How long an exit ask may go unhandled before the window closes anyway (the app hung).
+const EXIT_VALVE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The bridge between the window's close button and the app (T7 done-when 8 and 17): the close hook records the ask
+/// and keeps the window open; the app's tick takes it and asks the model.
+#[derive(Clone, Default)]
+pub struct ExitGate(std::rc::Rc<std::cell::Cell<Option<std::time::Instant>>>);
+
+impl ExitGate {
+    /// The window's close button: keep it open while the app handles the ask, unless an earlier ask went
+    /// unhandled for [`EXIT_VALVE`].
+    pub fn on_close(&self) -> bool {
+        match self.0.get() {
+            Some(asked) if asked.elapsed() >= EXIT_VALVE => true,
+            Some(_) => false,
+            None => {
+                self.0.set(Some(std::time::Instant::now()));
+                false
+            }
+        }
+    }
+
+    /// Takes the pending ask, if any.
+    pub fn take(&self) -> bool {
+        self.0.take().is_some()
+    }
+}
+
+/// How often the events of the running sessions are read into the model.
+const SESSION_TICK: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn use_session_ticks(mut model: State<Model>, exit: Option<ExitGate>) {
+    use_hook(move || {
+        spawn_in_window(async move {
+            loop {
+                blocking::unblock(|| std::thread::sleep(SESSION_TICK)).await;
+                if let Some(gate) = &exit {
+                    if gate.take() {
+                        model.write().request_exit();
+                    }
+                    if model.peek().exit_ready() {
+                        Platform::get().exit();
+                        return;
+                    }
+                }
+                // Peeking does not subscribe: only a tick that finds sessions writes.
+                if model.peek().has_live_sessions() {
+                    // Notifies only when the pump changed something.
+                    model
+                        .into_writable()
+                        .write_if(|mut model| model.pump_sessions());
+                }
+            }
+        });
+    });
 }
 
 fn run_jobs(mut model: State<Model>) {
@@ -43,9 +110,17 @@ fn run_jobs(mut model: State<Model>) {
     }
 }
 
+/// Keeps the window's title as the model says: it counts the sessions that need input.
+fn use_window_title(model: State<Model>) {
+    use_side_effect(move || {
+        let title = model.read().window_title();
+        Platform::get().set_window_title(Platform::window_id(), title);
+    });
+}
+
 /// The root component of the window, over the `git` and the state file it is given.
 pub fn app(git: SharedGit, state_file: Option<StateFile>) -> impl Fn() -> Element + 'static {
-    app_with(git, state_file, FolderPicker::native())
+    app_in(git, state_file, FolderPicker::native(), false, None, None)
 }
 
 /// [`app`] with the folder dialog it is given.
@@ -54,13 +129,44 @@ pub fn app_with(
     state_file: Option<StateFile>,
     picker: FolderPicker,
 ) -> impl Fn() -> Element + 'static {
+    app_in(git, state_file, picker, false, None, None)
+}
+
+/// [`app_with`] offering `agents` in the new-session dialog instead of those found on the `PATH`.
+pub fn app_offering(
+    git: SharedGit,
+    state_file: Option<StateFile>,
+    picker: FolderPicker,
+    agents: Vec<gvade_core::agent::offered::Offered>,
+) -> impl Fn() -> Element + 'static {
+    app_in(git, state_file, picker, false, Some(agents), None)
+}
+
+/// `retitle` keeps the title of a real window as the model says; a headless run has no window to retitle.
+fn app_in(
+    git: SharedGit,
+    state_file: Option<StateFile>,
+    picker: FolderPicker,
+    retitle: bool,
+    agents: Option<Vec<gvade_core::agent::offered::Offered>>,
+    exit: Option<ExitGate>,
+) -> impl Fn() -> Element + 'static {
     move || {
         use_provide_context(|| picker.clone());
-        let model = use_model(&git, state_file.as_ref());
+        let mut model = use_model_with_exit(&git, state_file.as_ref(), exit.clone());
+        let given = agents.clone();
+        use_hook(move || {
+            if let Some(agents) = given {
+                model.write().set_agents(agents);
+            }
+        });
         // Held here so that they outlive a visit to the welcome screen.
         let tree_width = use_state(|| ARBOL_ANCHO);
         let tree_hidden = use_state(|| false);
         keyboard::use_refresh_on_focus(model);
+        if retitle {
+            use_window_title(model);
+        }
         let picker = picker.clone();
         let on_key = move |event: Event<KeyboardEventData>| {
             if let Some(wanted) = keyboard::shortcut(&event.key, event.modifiers) {
@@ -84,22 +190,52 @@ pub fn app_with(
             .iter()
             .fold(root, |root, family| root.font_family(*family))
             .child(screen)
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model.read().new_session().is_some())
+                .then_some(views::new_session::NewSessionDialog),
+            )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace && model.read().cleanup().is_some())
+                    .then_some(views::cleanup::CleanupView),
+            )
+            // One dialog for both: with a close and an exit pending, it asks about the close first.
+            .maybe_child(
+                (model.read().pending_close().is_some() || model.read().pending_exit().is_some())
+                    .then_some(views::close_confirm::CloseConfirm),
+            )
             .into_element()
     }
 }
 
 /// The main window: opens at the design size and does not shrink below the minimum (Q-100).
 pub fn window() -> WindowConfig {
-    WindowConfig::new(app(Arc::new(GitCli::default()), StateFile::in_config_dir()))
-        .with_title(gvade_core::app_name())
-        .with_size(
-            f64::from(VENTANA_DISENO_ANCHO),
-            f64::from(VENTANA_DISENO_ALTO),
-        )
-        .with_min_size(
-            f64::from(VENTANA_MINIMA_ANCHO),
-            f64::from(VENTANA_MINIMA_ALTO),
-        )
+    let gate = ExitGate::default();
+    let hook = gate.clone();
+    WindowConfig::new(app_in(
+        Arc::new(GitCli::default()),
+        StateFile::in_config_dir(),
+        FolderPicker::native(),
+        true,
+        None,
+        Some(gate),
+    ))
+    .with_on_close(move |_, _| {
+        if hook.on_close() {
+            CloseDecision::Close
+        } else {
+            CloseDecision::KeepOpen
+        }
+    })
+    .with_title(gvade_core::app_name())
+    .with_size(
+        f64::from(VENTANA_DISENO_ANCHO),
+        f64::from(VENTANA_DISENO_ALTO),
+    )
+    .with_min_size(
+        f64::from(VENTANA_MINIMA_ANCHO),
+        f64::from(VENTANA_MINIMA_ALTO),
+    )
 }
 
 #[cfg(test)]

@@ -33,3 +33,8 @@ harness = false
 name = "agent_claude"
 # The test binary re-runs itself as a fake `claude`.
 harness = false
+
+[[test]]
+name = "agent_contract"
+# The test binary re-runs itself as a fake `claude` and a fake ACP agent.
+harness = false

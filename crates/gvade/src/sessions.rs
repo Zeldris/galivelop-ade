@@ -1,0 +1,381 @@
+//! The agent sessions of the interface (T7): the ids they get, the blocking work of starting one, and what the
+//! views read of them. Starting a session can block (the worktree, the lock, and the agent's own version check,
+//! which for Claude Code waits up to 10 s), so [`start_blocking`] only runs inside a model [`Job`](crate::model::Job).
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
+use gvade_core::agent::{Agent, AgentError, acp};
+use gvade_core::git::GitCli;
+use gvade_core::session::lock::{
+    lock_worktree, locked_worktrees, parse_lock_reason, process_alive, process_start,
+    unlock_worktree,
+};
+use gvade_core::session::{LiveSession, SessionError, SessionRecord, SessionState, create_session};
+use gvade_core::state::AppState;
+use gvade_core::tokens::{OSCURO, Rgba};
+
+/// Makes the agent on the thread that starts the session.
+pub type AgentMaker = Box<dyn FnOnce() -> Box<dyn Agent> + Send>;
+
+/// What a new session needs.
+pub struct StartRequest {
+    /// The workspace's root.
+    pub root: PathBuf,
+    /// The name of the session, which is also its worktree's folder.
+    pub name: String,
+    /// The agent's name, as the record keeps it.
+    pub agent: String,
+    pub make_agent: AgentMaker,
+    /// Sent as the first prompt when there is one.
+    pub prompt: Option<String>,
+}
+
+/// The ADE's id for a new session: unique across the sessions of this process and of any other running at once.
+pub fn new_session_id(now: SystemTime) -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let seconds = now
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    format!(
+        "s{seconds:x}-{}-{}",
+        process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// Why a session did not start.
+#[derive(Debug)]
+pub enum StartError {
+    /// The name, git or the disk.
+    Session(SessionError),
+    /// The worktree could not be locked.
+    Lock(String),
+    /// The agent could not be started; its worktree stays, unlocked, and the cleanup view finds it.
+    Agent(AgentError),
+}
+
+impl fmt::Display for StartError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Session(error) => write!(out, "{error}"),
+            Self::Lock(reason) => write!(out, "the worktree could not be locked: {reason}"),
+            Self::Agent(error) => write!(out, "the agent did not start: {error:?}"),
+        }
+    }
+}
+
+/// A started session on its way back from the thread that started it.
+pub struct Started {
+    pub(crate) record: SessionRecord,
+    pub(crate) live: LiveSession,
+    pub(crate) prompt: Option<String>,
+    pub(crate) requests: Requests,
+}
+
+/// One permission request as the pane shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionAsk {
+    /// What the agent wants to do: the tool call's title, or its id when it has none.
+    pub title: String,
+    /// The options the agent offered, as `(id, name)`, in its order; the keys 1..n pick them.
+    pub options: Vec<(String, String)>,
+    /// How many more requests wait behind this one.
+    pub queued: usize,
+    /// The queue's version when this request was in front: an answer carries it, so it lands only on what was seen.
+    pub version: u64,
+}
+
+type Held = (acp::RequestPermissionRequest, PermissionReply);
+
+#[derive(Default)]
+struct Queue {
+    waiting: VecDeque<Held>,
+    version: u64,
+}
+
+impl Drop for Queue {
+    /// Fail closed: a request nobody answered is answered `cancelled` when its session goes away.
+    fn drop(&mut self) {
+        for (_, reply) in self.waiting.drain(..) {
+            reply.cancel();
+        }
+    }
+}
+
+/// The permission requests of one session, held until the person answers (Q-174, Q-189). A second request while one
+/// is pending is queued and shown after it, in order. Clones share the queue.
+#[derive(Clone, Default)]
+pub struct Requests(Arc<Mutex<Queue>>);
+
+impl Requests {
+    fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The policy to start the agent with: it only holds each request, it answers none.
+    pub fn policy(&self) -> Arc<dyn PermissionPolicy> {
+        let requests = self.clone();
+        Arc::new(
+            move |request: &acp::RequestPermissionRequest, reply: PermissionReply| {
+                let mut queue = requests.queue();
+                queue.waiting.push_back((request.clone(), reply));
+                queue.version += 1;
+            },
+        )
+    }
+
+    /// The request in front, if any.
+    pub fn front(&self) -> Option<PermissionAsk> {
+        let queue = self.queue();
+        let (request, _) = queue.waiting.front()?;
+        Some(PermissionAsk {
+            title: request
+                .tool_call
+                .fields
+                .title
+                .clone()
+                .unwrap_or_else(|| request.tool_call.tool_call_id.to_string()),
+            options: request
+                .options
+                .iter()
+                .map(|one| (one.option_id.to_string(), one.name.clone()))
+                .collect(),
+            queued: queue.waiting.len() - 1,
+            version: queue.version,
+        })
+    }
+
+    /// Answers the request in front with its option number `index` (from 0). Nothing is answered, and false is
+    /// returned, when there is no request or no such option.
+    pub fn answer(&self, index: usize) -> bool {
+        let mut queue = self.queue();
+        let Some((request, _)) = queue.waiting.front() else {
+            return false;
+        };
+        let Some(option) = request.options.get(index) else {
+            return false;
+        };
+        let option = option.option_id.clone();
+        let Some((_, reply)) = queue.waiting.pop_front() else {
+            return false;
+        };
+        queue.version += 1;
+        drop(queue);
+        reply.select(option)
+    }
+
+    /// Like [`Self::answer`], but only when the queue is still the one the person saw (`version`, from
+    /// [`PermissionAsk::version`]): a request that arrived or left since is not answered with an unseen option.
+    pub fn answer_seen(&self, version: u64, index: usize) -> bool {
+        let mut queue = self.queue();
+        if queue.version != version {
+            return false;
+        }
+        let Some((request, _)) = queue.waiting.front() else {
+            return false;
+        };
+        let Some(option) = request.options.get(index) else {
+            return false;
+        };
+        let option = option.option_id.clone();
+        let Some((_, reply)) = queue.waiting.pop_front() else {
+            return false;
+        };
+        queue.version += 1;
+        drop(queue);
+        reply.select(option)
+    }
+
+    /// Answers every held request `cancelled`.
+    pub fn cancel_all(&self) {
+        let held: Vec<Held> = {
+            let mut queue = self.queue();
+            if !queue.waiting.is_empty() {
+                queue.version += 1;
+            }
+            queue.waiting.drain(..).collect()
+        };
+        for (_, reply) in held {
+            reply.cancel();
+        }
+    }
+
+    /// Changes each time a request arrives or leaves.
+    pub fn version(&self) -> u64 {
+        self.queue().version
+    }
+
+    /// Whether any request waits.
+    pub fn pending(&self) -> bool {
+        !self.queue().waiting.is_empty()
+    }
+}
+
+/// Starts a session: its branch and worktree, the worktree locked for this process, then the agent in it. Blocks.
+/// Permission requests are held in the returned [`Requests`] until the person answers them (Q-189).
+pub fn start_blocking(
+    id: &str,
+    request: StartRequest,
+    now: SystemTime,
+) -> Result<Started, StartError> {
+    let git = GitCli::default();
+    let StartRequest {
+        root,
+        name,
+        agent,
+        make_agent,
+        prompt,
+    } = request;
+    let created = create_session(&git, &root, &name).map_err(StartError::Session)?;
+    let pid = process::id();
+    lock_worktree(&git, &root, &created.worktree, pid, id)
+        .map_err(|error| StartError::Lock(error.to_string()))?;
+    let mut agent_box = make_agent();
+    let requests = Requests::default();
+    let events = match agent_box.start_session(&created.worktree, requests.policy()) {
+        Ok(events) => events,
+        Err(error) => {
+            let _ = unlock_worktree(&git, &root, &created.worktree, pid, id);
+            return Err(StartError::Agent(error));
+        }
+    };
+    let live =
+        LiveSession::new(id, &root, &created.worktree, agent_box, events).with_lock_owner(git, pid);
+    let record = SessionRecord {
+        id: id.to_owned(),
+        name: created.name,
+        agent,
+        workspace_root: root,
+        worktree: created.worktree,
+        branch: created.branch,
+        base_commit: created.base_commit,
+        base_branch: created.base_branch,
+        created: now,
+        ended: None,
+        state: None,
+        agent_session_id: None,
+    };
+    Ok(Started {
+        record,
+        live,
+        prompt,
+        requests,
+    })
+}
+
+/// On start: ends every unfinished session of the file (no agent survives a restart), except one whose worktree is
+/// locked by another gvade that is still running, which is that one's. Returns how many were ended.
+pub fn end_unfinished(state: &mut AppState, now: SystemTime) -> usize {
+    let git = GitCli::default();
+    let kept: Vec<SessionRecord> = state
+        .sessions()
+        .iter()
+        .filter(|one| one.ended.is_none() && held_by_another(&git, one))
+        .cloned()
+        .collect();
+    let ended = state.end_unfinished_sessions(now);
+    let kept_count = kept.len();
+    for record in kept {
+        state.add_session(record);
+    }
+    ended - kept_count
+}
+
+fn held_by_another(git: &GitCli, session: &SessionRecord) -> bool {
+    let Ok(locks) = locked_worktrees(git, &session.workspace_root) else {
+        return false;
+    };
+    locks
+        .iter()
+        .filter(|lock| same_folder(&lock.worktree, &session.worktree))
+        .filter_map(|lock| lock.reason.as_deref().and_then(parse_lock_reason))
+        .any(|(pid, id)| {
+            id == session.id
+                && pid != process::id()
+                && process_alive(pid)
+                && !pid_reused(pid, session.created)
+        })
+}
+
+/// Whether the live process with this pid started after the session was made: the gvade that locked the worktree was
+/// running then, so a process that began later only has the pid of one that died.
+fn pid_reused(pid: u32, created: SystemTime) -> bool {
+    started_after(process_start(pid), created)
+}
+
+/// Whether a process that started at `started` began after a session made at `created`. A start that cannot be told
+/// counts as not after (a lock is never called stale on a guess). The slack covers the clocks' granularity.
+pub fn started_after(started: Option<SystemTime>, created: SystemTime) -> bool {
+    const SLACK: Duration = Duration::from_secs(5);
+    started.is_some_and(|started| started > created + SLACK)
+}
+
+/// Whether the `gvade` a session lock names may still hold it: this process, or a running one that is not a later
+/// process with the dead one's pid. `created` is the session's, when it is recorded (without it only the pid is
+/// asked). The same judgement as the start's (`end_unfinished`).
+pub fn lock_holder_running(pid: u32, created: Option<SystemTime>) -> bool {
+    pid == process::id()
+        || (process_alive(pid) && !created.is_some_and(|created| pid_reused(pid, created)))
+}
+
+fn same_folder(left: &Path, right: &Path) -> bool {
+    left == right || matches!((left.canonicalize(), right.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// How a session shows in the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Working,
+    NeedsInput,
+    Idle,
+    Ended,
+    Failed,
+}
+
+impl Shown {
+    /// What the record shows: no state yet is an idle session that has not been given a turn.
+    pub fn of(record: &SessionRecord) -> Self {
+        match (record.ended.is_some(), record.state) {
+            (true, Some(SessionState::Failed)) => Self::Failed,
+            (true, _) => Self::Ended,
+            (false, Some(SessionState::Working)) => Self::Working,
+            (false, Some(SessionState::NeedsInput)) => Self::NeedsInput,
+            (false, Some(SessionState::Failed)) => Self::Failed,
+            (false, _) => Self::Idle,
+        }
+    }
+
+    /// The icon, none for an ended session (docs/marca.md: the icon is never the only sign: the label says it too).
+    pub fn glyph(self) -> Option<&'static str> {
+        match self {
+            Self::Working => Some("\u{25cf}"),
+            Self::NeedsInput => Some("\u{25ec}"),
+            Self::Idle => Some("\u{2713}"),
+            Self::Ended => None,
+            Self::Failed => Some("\u{2717}"),
+        }
+    }
+
+    /// The state colour of the dark theme.
+    pub fn color(self) -> Rgba {
+        match self {
+            Self::Working => OSCURO.estado.trabajando,
+            Self::NeedsInput => OSCURO.estado.esperando,
+            Self::Idle => OSCURO.estado.hecho,
+            Self::Ended => OSCURO.estado.cancelado,
+            Self::Failed => OSCURO.estado.fallido,
+        }
+    }
+
+    /// Whether the session still runs.
+    pub fn running(self) -> bool {
+        matches!(self, Self::Working | Self::NeedsInput | Self::Idle)
+    }
+}

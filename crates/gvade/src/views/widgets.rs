@@ -7,7 +7,7 @@ use gvade_core::tokens::{
     ESPACIO_1, ESPACIO_2, ESPACIO_4, ESPACIO_12, ESPACIO_16, LETRA_100, OBJETIVO_TACTIL, OSCURO,
 };
 
-use super::keyboard::shortcut;
+use super::keyboard::{InputKey, input_key, shortcut};
 use crate::theme;
 
 #[derive(PartialEq)]
@@ -118,6 +118,17 @@ pub struct Field {
     on_submit: EventHandler<String>,
     label: Option<String>,
     disabled: bool,
+    /// The session pane's input: several lines, Enter sends, Shift+Enter breaks the line.
+    multiline: Option<Multiline>,
+}
+
+/// What the multi-line input needs of the pane.
+#[derive(PartialEq, Clone)]
+struct Multiline {
+    /// A turn runs: Enter does nothing and the text stays.
+    busy: bool,
+    /// Ctrl+C with nothing selected.
+    on_interrupt: EventHandler<()>,
 }
 
 /// A one-line field over `value`, named `name`, that gives its text on Enter.
@@ -132,10 +143,23 @@ pub fn field(
         on_submit: EventHandler::new(on_submit),
         label: None,
         disabled: false,
+        multiline: None,
     }
 }
 
 impl Field {
+    /// Turns it into the session pane's input: several lines, Enter sends (what `on_submit` gets; it empties `value`
+    /// when it took the text, and the box then empties), Shift+Enter breaks the line, and while `busy` Enter does
+    /// nothing. Ctrl+C with nothing selected calls `on_interrupt`; with a selection it copies.
+    pub fn multiline(mut self, busy: bool, on_interrupt: impl FnMut() + 'static) -> Self {
+        let mut on_interrupt = on_interrupt;
+        self.multiline = Some(Multiline {
+            busy,
+            on_interrupt: EventHandler::new(move |()| on_interrupt()),
+        });
+        self
+    }
+
     /// Named `label` for assistive technology, when its placeholder does not tell it from others.
     pub fn named(mut self, label: String) -> Self {
         self.label = Some(label);
@@ -165,6 +189,7 @@ impl Component for Field {
         let name = self.name;
         let spoken = self.label.clone().unwrap_or_else(|| name.to_string());
         let disabled = self.disabled;
+        let multiline = self.multiline.clone();
 
         // Scrolls as little as it takes to show the cursor.
         let mut follow = move || {
@@ -191,6 +216,14 @@ impl Component for Field {
             }
         };
 
+        // The pane took the text and emptied `value` (Enter or its Send button): the box follows.
+        if multiline.is_some()
+            && value.read().is_empty()
+            && !editable.editor().peek().committed_text().is_empty()
+        {
+            editable.editor_mut().write().set("");
+        }
+        let keys = multiline.clone();
         let on_key_down = move |event: Event<KeyboardEventData>| {
             let key = event.key.clone();
             let modifiers = event.modifiers;
@@ -198,13 +231,33 @@ impl Component for Field {
             if shortcut(&key, modifiers).is_some() {
                 return;
             }
+            if let Some(multi) = &keys {
+                let selected = editable.editor().peek().get_selection().is_some();
+                match input_key(&key, modifiers, selected, multi.busy) {
+                    InputKey::Send => {
+                        event.stop_propagation();
+                        on_submit.call(editable.editor().peek().committed_text());
+                        return;
+                    }
+                    InputKey::Wait => {
+                        event.stop_propagation();
+                        return;
+                    }
+                    InputKey::Cancel => {
+                        event.stop_propagation();
+                        multi.on_interrupt.call(());
+                        return;
+                    }
+                    InputKey::NewLine | InputKey::Edit => {}
+                }
+            }
             match &key {
                 Key::Named(NamedKey::Tab) => return,
                 _ if disabled => {
                     event.stop_propagation();
                     return;
                 }
-                Key::Named(NamedKey::Enter) => {
+                Key::Named(NamedKey::Enter) if keys.is_none() => {
                     on_submit.call(editable.editor().peek().committed_text());
                     return;
                 }
@@ -264,7 +317,7 @@ impl Component for Field {
             .holder(holder.read().clone())
             .min_width(Size::percent(100.))
             .padding((0., ESPACIO_12))
-            .max_lines(1)
+            .max_lines(if multiline.is_some() { 8 } else { 1 })
             .font_size(LETRA_100)
             .color(theme::color(ink))
             .cursor_index(focused.then(|| editor.cursor_pos()))
@@ -316,7 +369,12 @@ impl Component for Field {
                 }
             })
             .width(Size::fill())
-            .height(Size::px(OBJETIVO_TACTIL))
+            .height(if multiline.is_some() {
+                Size::Inner
+            } else {
+                Size::px(OBJETIVO_TACTIL)
+            })
+            .min_height(Size::px(OBJETIVO_TACTIL))
             .main_align(Alignment::Center)
             .background(theme::color(OSCURO.superficie))
             .border(outline)

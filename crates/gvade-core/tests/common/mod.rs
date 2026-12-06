@@ -153,3 +153,16 @@ pub fn promisor_that_runs_a_script(root: &Path) -> PathBuf {
     }
     marker
 }
+
+/// A script just written can be "text file busy" while another test's fork still holds its write handle.
+#[cfg(unix)]
+pub fn exec_ready(program: &Path) {
+    for _ in 0..200 {
+        match Command::new(program).output() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
+}

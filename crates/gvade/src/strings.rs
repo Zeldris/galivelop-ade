@@ -410,3 +410,336 @@ pub fn workflow_notice(notice: &Notice, path: &str) -> String {
     };
     format!("{source} {path}: {problem}")
 }
+
+/// The window's title: the app's name, and how many sessions wait for the person when some do.
+pub fn window_title(app: &str, needing_input: usize) -> String {
+    if needing_input == 0 {
+        app.to_owned()
+    } else {
+        format!("({needing_input}) {app}")
+    }
+}
+
+/// The accessible name of a session's state in the sidebar; the icon is never the only sign.
+pub const fn session_state(shown: crate::sessions::Shown) -> &'static str {
+    use crate::sessions::Shown;
+    match shown {
+        Shown::Working => "working",
+        Shown::NeedsInput => "needs input",
+        Shown::Idle => "idle",
+        Shown::Ended => "ended",
+        Shown::Failed => "failed",
+    }
+}
+
+/// How many sessions of a workspace run.
+pub fn running_sessions(count: usize) -> String {
+    format!("{count} running")
+}
+
+/// The sidebar entry that opens the new-session dialog of a workspace.
+pub fn new_session_in(workspace: &str) -> String {
+    format!("New session in {workspace}")
+}
+
+pub const CLEANUP_SIGN: &str = "Clean up sessions";
+pub const CLEANUP_DIALOG: &str = "Clean up sessions";
+pub const CLEANUP_LOADING: &str = "Reading the sessions\u{2026}";
+pub const CLEANUP_NONE: &str = "No ended sessions.";
+pub const CLEANUP_UNRECORDED: &str = "Worktrees no session recorded";
+pub const CLEANUP_CLOSE: &str = "Close";
+pub const CLEANUP_REMOVE: &str = "Remove";
+pub const CLEANUP_FORCE: &str = "Remove anyway";
+pub const CLEANUP_FORGET: &str = "Forget";
+pub const CLEANUP_UNLOCK: &str = "Unlock";
+pub const CLEANUP_STALE: &str = "Locks left by a gvade that is no longer running";
+
+/// The Forget button of one session whose worktree is gone, for assistive technology.
+pub fn cleanup_forget_named(name: &str) -> String {
+    format!("Forget {name}")
+}
+
+/// A Forget that did not happen: the worktree is there again, or cannot be told.
+pub fn cleanup_not_forgotten(name: &str) -> String {
+    format!("{name} was not forgotten: its worktree is there, or it cannot be told.")
+}
+
+/// A Forget refused because git's entry is locked; a stale `gvade` lock is unlocked first, from the list below.
+pub fn cleanup_forget_locked(name: &str, reason: Option<&str>, stale: bool) -> String {
+    let reason = reason.unwrap_or("no reason given");
+    if stale {
+        format!(
+            "{name} was not forgotten: its worktree is locked ({reason}); unlock that stale lock first."
+        )
+    } else {
+        format!("{name} was not forgotten: its worktree is locked ({reason}).")
+    }
+}
+
+/// One stale lock: the worktree and the pid that is no longer running.
+pub fn cleanup_stale(worktree: &std::path::Path, pid: u32) -> String {
+    format!(
+        "{} \u{2014} locked by gvade pid {pid}, which is not running",
+        worktree.display()
+    )
+}
+
+/// The Unlock button of one stale lock, for assistive technology.
+pub fn cleanup_unlock_named(worktree: &std::path::Path) -> String {
+    format!("Unlock {}", worktree.display())
+}
+
+/// An unlock that did not happen: the `gvade` the lock names is running again.
+pub fn cleanup_holder_running(pid: u32) -> String {
+    format!("Not unlocked: gvade pid {pid} is running again.")
+}
+
+/// An unlock that did not happen: the lock is not the one listed any more.
+pub fn cleanup_unlock_refused(reason: Option<&str>) -> String {
+    format!(
+        "Not unlocked: the worktree is locked by another now ({}).",
+        reason.unwrap_or("no reason given")
+    )
+}
+
+/// The Remove button of one session, for assistive technology.
+pub fn cleanup_remove_named(name: &str) -> String {
+    format!("Remove {name}")
+}
+
+fn refusals(reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
+    use gvade_core::session::cleanup::Refusal;
+    let told: Vec<String> = reasons
+        .iter()
+        .map(|reason| match reason {
+            Refusal::NotMerged => "commits that are not in its base".to_owned(),
+            Refusal::BaseMissing => {
+                "its base is gone, so its commits may be nowhere else".to_owned()
+            }
+            Refusal::Uncommitted { files } => format!("{files} uncommitted file(s)"),
+            Refusal::Unreadable => "the worktree cannot be read".to_owned(),
+            Refusal::Unpushed { commits } => format!("{commits} commit(s) not pushed"),
+            Refusal::HeadOnNoBranch => "commits in the worktree that no branch has".to_owned(),
+            Refusal::BranchNotInHead => {
+                "a branch that is not in its upstream or the current commit".to_owned()
+            }
+            Refusal::Locked { reason } => format!(
+                "the worktree is locked: {}",
+                reason.as_deref().unwrap_or("no reason given")
+            ),
+            Refusal::OutsideWorktrees => "it is not under .claude/worktrees".to_owned(),
+            Refusal::NotAGoneWorktree => "it is not a worktree whose gitdir is gone".to_owned(),
+            Refusal::Recorded => "a session records it".to_owned(),
+        })
+        .collect();
+    told.join("; ")
+}
+
+/// A removal that did not happen and cannot be forced.
+pub fn cleanup_refused(name: &str, reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
+    format!("{name} was not removed: {}.", refusals(reasons))
+}
+
+/// The second confirmation: what would be lost, and where core keeps it (`refs/gvade/removed/`).
+pub fn cleanup_confirm(name: &str, reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
+    format!(
+        "Removing {name} would lose: {}. Before removing, git keeps them as refs/gvade/removed/{name} (the \
+         branch), {name}-wip (uncommitted changes) and {name}-head (a detached HEAD); if that name is taken, \
+         {name}-2, {name}-3 and so on.",
+        refusals(reasons)
+    )
+}
+
+/// The sidebar entry that opens the cleanup view of a workspace.
+pub fn cleanup_in(workspace: &str) -> String {
+    format!("Clean up sessions in {workspace}")
+}
+
+/// One ended session in the cleanup view: its branch, base and the three states.
+pub fn cleanup_row(name: &str, branch: &str, base: &str, state: &str) -> String {
+    format!("{name}: {branch} (base {base}) \u{2014} {state}")
+}
+
+/// The three states of an ended session, in words.
+pub fn cleanup_state(status: &gvade_core::session::cleanup::CleanupStatus) -> String {
+    use gvade_core::session::cleanup::{Merged, Uncommitted, Unpushed};
+    let merged = match status.merged {
+        Merged::Yes => "merged".to_owned(),
+        Merged::No => "not merged".to_owned(),
+        Merged::BranchMissing => "branch gone".to_owned(),
+        Merged::BaseMissing => "base gone".to_owned(),
+    };
+    let uncommitted = match status.uncommitted {
+        Uncommitted::Clean => "clean".to_owned(),
+        Uncommitted::Dirty(n) => format!("{n} uncommitted"),
+        Uncommitted::WorktreeMissing => "worktree gone".to_owned(),
+        Uncommitted::Unreadable => "worktree unreadable".to_owned(),
+    };
+    let unpushed = match status.unpushed {
+        Unpushed::Synced => "pushed".to_owned(),
+        Unpushed::Commits(n) => format!("{n} not on upstream"),
+        Unpushed::NoUpstream => "no upstream".to_owned(),
+        Unpushed::BranchMissing => "branch gone".to_owned(),
+    };
+    format!("{merged}, {uncommitted}, {unpushed}")
+}
+
+/// One worktree no session recorded, marked foreign or orphan.
+pub fn cleanup_unrecorded(item: &gvade_core::session::cleanup::Unrecorded) -> String {
+    use gvade_core::session::cleanup::UnrecordedKind;
+    let mark = match item.kind {
+        UnrecordedKind::Foreign => "foreign",
+        UnrecordedKind::Orphan => "orphan",
+    };
+    let branch = item.branch.as_deref().unwrap_or("no branch");
+    let lock = if item.locked.is_some() {
+        ", locked"
+    } else {
+        ""
+    };
+    format!("[{mark}] {} ({branch}){lock}", item.name)
+}
+
+pub const NEW_SESSION_DIALOG: &str = "New session";
+pub const NEW_SESSION_SIGN: &str = "+ New session";
+pub const SESSION_NAME_FIELD: &str = "Session name";
+pub const SESSION_PROMPT_FIELD: &str = "First prompt (optional)";
+pub const CREATE_SESSION: &str = "Create";
+pub const CANCEL: &str = "Cancel";
+pub const STARTING_SESSION: &str = "Starting the session\u{2026}";
+pub const NO_AGENT: &str = "No agent is installed: none of the supported programs is on the PATH.";
+
+/// The base line of the dialog.
+pub fn session_base(base: &str) -> String {
+    format!("Base: {base}")
+}
+
+/// The agent chosen in the dialog.
+pub fn session_agent(name: &str) -> String {
+    format!("Agent: {name}")
+}
+
+/// The running cost of a session in the header, or that the agent did not say.
+pub fn session_cost(cost: Option<(f64, &str)>) -> String {
+    match cost {
+        Some((amount, currency)) => format!("{amount:.2} {currency}"),
+        None => COST_UNKNOWN.to_owned(),
+    }
+}
+
+pub const SESSION_NOT_RUNNING: &str = "Not running; the transcript is not kept";
+pub const COST_UNKNOWN: &str = "unknown";
+pub const SESSION_PANE: &str = "Session";
+pub const THOUGHT: &str = "thinking";
+pub const PLAN: &str = "Plan";
+/// The line that stands for the oldest entries of a long transcript, dropped to keep it bounded.
+pub fn history_trimmed(count: usize) -> String {
+    format!("{count} older entries dropped")
+}
+
+pub const FOLLOW_END: &str = "Jump to the end";
+/// The pane's input box, its Send button and its Stop button.
+pub const SESSION_INPUT: &str = "Message to the agent";
+pub const SEND: &str = "Send";
+pub const STOP: &str = "Stop";
+/// The permission box: its name for assistive technology and the line saying what the agent asks.
+pub const PERMISSION_BOX: &str = "Permission request";
+
+/// What the permission box says: the request and how many wait behind it.
+pub fn permission_ask(title: &str, queued: usize) -> String {
+    match queued {
+        0 => format!("The agent asks: {title}"),
+        more => format!("The agent asks: {title} ({more} more waiting)"),
+    }
+}
+
+/// One option of the permission box, with the key that picks it.
+/// Only options 1..9 have a key: the others show their name alone.
+pub fn permission_option(number: usize, name: &str) -> String {
+    if number <= 9 {
+        format!("{number} {name}")
+    } else {
+        name.to_owned()
+    }
+}
+pub const TURN_RUNNING: &str = "Working; Send waits for the turn to end";
+
+/// The neutral tag of a tool call's kind.
+pub const fn tool_kind(kind: gvade_core::agent::acp::ToolKind) -> &'static str {
+    use gvade_core::agent::acp::ToolKind;
+    match kind {
+        ToolKind::Read => "read",
+        ToolKind::Edit => "edit",
+        ToolKind::Delete => "delete",
+        ToolKind::Move => "move",
+        ToolKind::Search => "search",
+        ToolKind::Execute => "run",
+        ToolKind::Think => "think",
+        ToolKind::Fetch => "fetch",
+        ToolKind::SwitchMode => "mode",
+        _ => "tool",
+    }
+}
+
+/// The icon and the word of a tool call's state.
+pub const fn tool_status(
+    status: gvade_core::agent::acp::ToolCallStatus,
+) -> (&'static str, &'static str) {
+    use gvade_core::agent::acp::ToolCallStatus;
+    match status {
+        ToolCallStatus::Pending => ("\u{25cb}", "pending"),
+        ToolCallStatus::InProgress => ("\u{25cf}", "running"),
+        ToolCallStatus::Completed => ("\u{2713}", "done"),
+        ToolCallStatus::Failed => ("\u{2717}", "failed"),
+        _ => ("\u{25cb}", "pending"),
+    }
+}
+
+/// The box of a plan item: done, or not yet.
+pub const fn plan_box(status: &gvade_core::agent::acp::PlanEntryStatus) -> &'static str {
+    use gvade_core::agent::acp::PlanEntryStatus;
+    match status {
+        PlanEntryStatus::Completed => "\u{2611}",
+        _ => "\u{2610}",
+    }
+}
+
+/// The header line of a session: agent, branch, base and running cost.
+pub fn session_facts(agent: &str, branch: &str, base: &str, cost: &str) -> String {
+    let facts = format!("{agent} \u{b7} {branch} \u{b7} base {base}");
+    if cost.is_empty() {
+        facts
+    } else {
+        format!("{facts} \u{b7} cost {cost}")
+    }
+}
+
+/// The close confirmation: what is running and the two answers (T7 done-when 8 and 17).
+pub fn close_confirm(name: &str, running: usize) -> String {
+    let what = if running == 1 {
+        "a session has a turn running or waits for an answer".to_owned()
+    } else {
+        format!("{running} sessions have a turn running or wait for an answer")
+    };
+    format!("Close {name}? {what}; closing ends it. Worktrees and branches stay.")
+}
+pub const CLOSE_CONFIRM_DIALOG: &str = "Close workspace?";
+pub const CLOSE_YES: &str = "Yes, close";
+pub const CLOSE_NO: &str = "No, keep it";
+
+/// The exit confirmation: the same ask as closing a workspace, over every open one.
+pub fn exit_confirm(running: usize) -> String {
+    let what = if running == 1 {
+        "a session has a turn running or waits for an answer".to_owned()
+    } else {
+        format!("{running} sessions have a turn running or wait for an answer")
+    };
+    let it = if running == 1 { "it" } else { "them" };
+    format!(
+        "Exit {}? {what}; exiting ends {it}. Worktrees and branches stay.",
+        gvade_core::app_name()
+    )
+}
+pub const EXIT_CONFIRM_DIALOG: &str = "Exit?";
+pub const EXIT_YES: &str = "Yes, exit";
+pub const EXIT_NO: &str = "No, stay";

@@ -87,3 +87,96 @@ What is still open; the log only points here. Add and remove items in this file.
 - T6 · C4 review, observations (`crates/gvade-core/src/agent/claude.rs`, `claude/turn.rs`, `claude/permissions.rs`): after the policy cancels one request, the other requests of the turn stay pending and new ones still reach the policy; the error of a failed `success` reads "ended the turn with `success`: …". The C4 worker adds: a dropped `PermissionReply` stays pending until `cancel` or the process ends, and moving `begin_turn` under the state lock closes a race no test reaches deterministically. → T39: the requests left pending after a policy cancel.
 - T6 · C3, observation (`tools/record-claude.py` `answer_to`): file tools are allowed only inside the throwaway repo, but a case that allows `Bash` allows any command `claude` asks to run (from chunk B); check the command before answering `allow`.
 - T6 · C3 review, observation (`crates/gvade-core/tests/agent_claude.rs`): the drop of a subagent's text deltas is tested only on hand-made lines (the subagent recording holds its messages, with `parent_tool_use_id`).
+- T7 · A1 review, observations (`crates/gvade-core/src/session.rs`): `create_dir_all` and `fs::copy` of `.worktreeinclude` follow symlinks in the worktree's parent folders, so a copy can land outside the worktree; an MSYS-style `core.hooksPath` on Windows (`/c/hooks`) is not `is_absolute()` and gives no notice; the exclude line has no gvade marker, so a later cleanup cannot tell it from the person's own. → A2/D or a later task.
+- T7 · B review, observations (`crates/gvade-core/src/agent/`): the Windows PATH lookup ignores PATHEXT (`.bat`, `.com`; npm `.cmd` and native `.exe` work); a `claude --version` that exits non-zero throws away its stderr.
+
+## T7 A2c (minor, from the reviews)
+
+- `is_gone_worktree` compares a `..` inside a gitdir lexically; a `..` that passes `canon` is not handled.
+- A forced removal keeps neither ignored files nor the files of an untracked nested repo.
+- `-head` / `-wip` names under `refs/gvade/removed/` share the branch namespace (a branch `x-wip` can collide; fails closed).
+- A `claude/x` branch and a session named `claude` collide on `refs/gvade/removed/claude` (fails closed).
+- A refused `HeldByOther` after `keep` can leave refs written.
+- The fail-closed re-list check after `forget_entry` has no test that reaches it.
+- `git status` in a folder whose `.git` file is gone walks up to the main repo (reads Clean); a `read_dir` error in the listing lists nothing.
+
+## T7 C1 (minor, from the review)
+
+- `end_unfinished` runs in `Model::load` on the UI thread: one `git worktree list` per unfinished session (plus `tasklist` or PowerShell per kept one on Windows); list the locks once per workspace root or run it as a job.
+- User-visible text hardcoded in `model.rs` ("The first prompt was not sent: {error:?}") and in `StartError`'s Display (`{error:?}` of `AgentError`); move to `strings.rs` with a readable message.
+- A start job that panics or whose answer is dropped leaves `starts[ticket]` at Starting for good, and a panic after `lock_worktree` leaves a worktree locked by our live pid; catch the panic in the job, answer Failed and unlock. `starts` also grows without bound: remove entries once the dialog has read them.
+- `started()` adds the session even if its workspace was closed while the job ran, and the agent is unreachable; close the live session at once and report Failed.
+- A start that fails at `lock_worktree` or at the agent leaves branch and worktree unrecorded and the name taken, and the message does not name the leftover; `lock_worktree`'s `AlreadyLocked` is ignored (a foreign lock then runs unowned and is never released): treat it as `StartError::Lock`.
+- `pump_sessions` runs on the UI thread each tick and `LiveSession::pump` spawns `git worktree unlock` when a session ends; unlock as a job.
+
+## T7 C2 (minor, from the review)
+
+- `crates/gvade/src/model.rs` preview job: `GitCli::default()` is built inside the job, bypassing the injected `SharedGit`, so a test's fake git does not reach `suggested_name` or `preview`; let both take the `Git` trait (`head` is on it, `run` and `read` are not).
+- "detached" and the `branch (hash)` layout are literals in `Model::previewed`; an unborn HEAD gives `Base: ` with nothing, and the refusal (`NoCommits`) only comes after Create. Move to `strings::base_detached` and `base_unborn`, and disable Create with a note when there is no commit.
+- `crates/gvade/src/views/new_session.rs`: `return rect()` comes before `use_state` and `use_a11y`, so the hook count changes by render; it works only because `lib.rs` mounts the dialog when it is `Some`. Take the hooks first or pass `dialog` as a prop.
+- `crates/gvade/src/views/new_session.rs`: with no agent offered, Create stays enabled, `submit("", "", "")` runs and `NO_AGENT` shows twice; disable Create and show the text once.
+- `crates/gvade/src/views/new_session.rs`: the card is not modal for the pointer (the sidebar behind it still takes presses); add a backdrop that takes pointer events. Esc is global to the window, not to the dialog.
+- Observations (C2): Ctrl+N without an active or Ready workspace does nothing and says nothing; the `agent` buttons have no mark beyond the "Agent: X" line; a start that fails after its dialog was dropped is shown as a notice with the raw reason.
+- T7 chunk C3, `model.rs`: the session's worktree tree is read once in `open_session` and never refreshed while the agent creates files; queue a `SessionTree` job on tool-call completion or on F5/focus.
+- T7 chunk C3, `views/keyboard.rs`: Esc is global, so it also closes the pane when meant for the sidebar menu/tooltip or a field, and every Esc with no pane open does `model.write()`; emit `CloseSessionPane` only when `opened_session().is_some()` and not already handled by a popup.
+- T7 chunk C3, `views/session_pane.rs`: only a wheel with `delta_y > 0` stops following (sign unverified against Freya), not scrollbar drags, touch or keys; the scroll-to-End on each render runs before the new rows are laid out; confirm the sign in a test and read the position from the scroll controller.
+- T7 chunk C3, `views/session_pane.rs`: user-visible text built in the view (`format!("> {words}")`, the a11y `format!`); thought rows have no a11y or role and the folded "thinking" gives no hint it unfolds; move to `strings.rs`.
+- T7 chunk C3, `model.rs`: `note_user` after `prompt` and the `UserMessageChunk` arm both push User entries, so an adapter that echoes the prompt (ACP replay) shows it twice; check the adapters and keep one path.
+- T7 chunk C3, `strings.rs` `session_cost`: `{amount:.2} {currency}` shows 0.00 for under half a cent and uses the agent's unit raw; show more decimals for small amounts.
+- Observations (T7 C3): no rendered UI test for the pane (follow-the-end and Esc untested in a window); Windows: tree names use `file_name()` so `\` is fine, the pending Windows clippy item still applies; theme: no hard-coded colours.
+
+## T7 C4a (minor, from the review)
+
+- `views/session_pane.rs`: after Stop the tracker stays Working until the agent's `TurnEnded`, so Stop stays shown and each click sends another interrupt; if the agent never ends the turn, Send stays disabled. Add a "Stopping" state with Stop disabled.
+- `model.rs` `send_prompt` and `cancel_turn` run under `model.write()` on the UI thread and `claude.rs` writes the stdin line synchronously: a stuck child or a very large prompt can freeze the window. A Job cannot hold the `LiveSession` today; give the agent a send queue.
+- `views/widgets.rs` `Field::render`: the box-follows-model clear writes the editor during render when `value` is empty and the editor holds text; a paste or IME commit that bypasses `value.set_if_modified` would be wiped. Drive the clear from the `Sent` result.
+- `views/keyboard.rs`: Ctrl+C with no selection and no turn is swallowed; Enter with Ctrl or Alt also sends (only Shift is checked).
+- Observation (T7 C4a): the input has no rendered UI test (multiline height, wrapping, emptying after Send are untried by hand).
+
+## T7 C4b2 (minor, from the review)
+
+- `crates/gvade/tests/session_close.rs`: done (fixed). Open minors:
+- `views/close_confirm.rs`: not a real modal: only the card is focusable, global shortcuts (Ctrl+W, Ctrl+Tab, new session) still run behind it, and focus goes to the card, not to "No, keep it". Gate the keyboard handler on `pending_close` and autofocus No.
+- `model.rs` `request_close` on a root not open sets `closing` (invisible) and a second request replaces the first; return `Closed` when the root is not in `self.sessions`. `close()` returns early for such a root, so live sessions of it would not be closed (fine today).
+- `views/keyboard.rs:148-150`, `sidebar.rs:386-388`: redundant `{ ...; }` blocks around `request_close`.
+- Esc closes via `on_global_key_down` and also fires when the session input (Stop/Esc) has focus: check it does not double-act.
+
+## T7 C4b3 (minor, from the build)
+- App exit not tried in a real window (the person checks on the Deck: close with a turn running asks; Yes exits; No keeps; closing an idle app exits within a tick, 250 ms). `ExitGate`'s 3 s valve has no test.
+- `Model::end_all` (exit) runs `close_all`'s git calls on the UI thread, as `close` does.
+
+## T7 C4b1 (minor, from the review)
+
+- `model.rs` `select()` writes the answer to the agent's stdin under `model.write()` on the UI thread (a stuck child freezes the window), like `send_prompt`.
+- A request the agent withdrew is not detectable: the box keeps showing it until answered, and the answer is then not delivered.
+
+## T7 D1 (minor, from the review)
+
+- `views/cleanup.rs`: the view stacks with the new-session dialog and the close confirmation (the pointer reaches the sidebar behind it) and one Esc closes both. One modal at a time, with a backdrop that takes pointer events.
+- Missing tests: a stale cleanup answer (reopen or switch before apply), the drop on switch and close, the shortcut gate (`views/keyboard.rs` `run`); also a row error and the short-commit base. The list scroll is untried in a window.
+
+## T7 D2a (minor, from the review)
+
+- `crates/gvade/src/model.rs` (removal refused): a `Refusal::Unreadable` offers «Remove anyway», but core's forced remove always fails for an unreadable worktree; treat it like `Locked` (shown under refused, no force) and test it.
+- `crates/gvade/src/model.rs` (Remove job): a panic in the job leaves `removing` set and every Remove button disabled until restart; catch it in `Job::run` and answer `Removal { result: Err(..) }`.
+- `crates/gvade/src/strings.rs` (forced-remove confirmation): says «{name}-head (a detached HEAD)», but core writes `-head` whenever HEAD is not the branch tip, and with the name taken the number goes before the suffix (`{name}-2-wip`); reword.
+- `crates/gvade/tests/session_cleanup_view.rs`: no tests for switching workspace or reopening the view with a removal or confirmation pending, nor for the Err path (text under refused and re-read; notice when the view is closed).
+
+## T7 D2b (minor, from the review)
+
+- `crates/gvade/src/model.rs` (`unlocked`): it filters by `view.ticket`, but any `load_cleanup` with the Unlock in flight changes the ticket (Forget in `forget_session`, the end of a Removal), so with the view open on the same root the Unlock's `HeldByOther`/`Err` is lost silently. Fix: filter by root (and by the view still being open) instead of by the read's ticket, or give the Unlock its own ticket; test: Forget while the Unlock is in flight with the lock already changed => `refused` is still shown.
+- `crates/gvade/src/strings.rs` (`cleanup_stale`): the stale-lock listing is not limited to this state's recorded sessions. A live gvade in another pid namespace (a container, flatpak, the `gvade-build` box) looks dead and its Unlock is offered; never done on its own, as criterion 5 asks, but the text claims "which is not running"; reword it to what is known (the pid is not running here).
+
+## T7 D2c (minor, from the review)
+
+- `crates/gvade/src/model.rs` (`forgotten`): if the worktree folder comes back between the Forget job and its answer, `forget_missing_session` returns false and the view says «not forgotten», but git's entry is already gone and a record is kept whose worktree git does not list. Fix: tell that case apart (entry dropped, folder back, record kept) and say so, or check `try_exists` again in core right before `forget_entry` and write down the window left.
+- `crates/gvade/src/model.rs` (`forgotten`): a Forget refusal is filtered by `view.ticket == ticket`, but `forget_session` is not blocked by `unlocking`; an Unlock answer arriving with a Forget in flight calls `load_cleanup`, changes the ticket and the refusal is lost silently (the reverse of the D2b `unlocked` item). Fix: filter the refusal by root and open view, as the `Err`; test: Unlock answered with a Forget in flight shows `refused`.
+- `crates/gvade/tests/session_cleanup_view.rs` (`entry_listed`): compares only `file_name()`; enough in a scratch repo but weaker than core's `listed`.
+
+## T7 close (minor, from the Windows CI fix of PR #3)
+
+- `crates/gvade-core/src/session/lock.rs` (`same_path`): canonicalises both sides but falls back to the raw path when one is gone, so on Windows a deleted worktree (`C:/…` from git against `\\?\C:\…` or a different case) may not match. Fix: canonicalise the parent and keep the missing leaf, as the `canon` helper of `crates/gvade-core/tests/session_cleanup.rs` does; test on the Windows CI with a gone folder.
+- `crates/gvade/src/model.rs` (`submit_new_session`): Enter or Create while the dialog's preview is pending is dropped without a word (the button is disabled, but Enter on a field is not); seen as a Windows CI timeout in `enter_on_a_bad_name_shows_why_in_the_dialog`. Fix: keep the request and submit when the preview lands, or show «waiting for the preview».
+
+## Workflow (for the workflow repo)
+

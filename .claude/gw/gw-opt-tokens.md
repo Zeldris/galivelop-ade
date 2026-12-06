@@ -23,6 +23,8 @@ the workflow once; from then on it belongs to the project.
   dragged in phase 0.0.
 - `docs/handoff.md` read whole 6-19 times per session and `.claude/gw.json` whole 7 times in the F0 session; the
   start hook already prints the log's state (`recover.py --state`). A guard is proposed to the workflow (Q-71).
+- The main session waited on CI with `ci-status.py --wait` in the foreground 5 times in T7, and read `T7.md` 9 times
+  and `handoff.md` 7 (about 280k dragged): the rules exist (`--wait` in the background, records by section); keep them.
 - Fixed startup 18-33k tokens per call; unused MCP connectors are disconnected by the person in the client (Q-72).
 
 ## Settings in force
@@ -45,3 +47,6 @@ the workflow once; from then on it belongs to the project.
 - 2026-12-05, T6 (5 sessions, design to close): main 353 calls, ~28.9M input, average context ~82k, ceilings ~116k,
   6 compactions (budget 2); subagents ~23.6M input. Retro `docs/records/retro-2026-12-05-t6.md` (Q-158 to Q-163):
   `/clear` after a chunk past 80k, records read by section, one done-when group per chunk.
+- 2026-12-06, T7 (last session, `d0391567`): main 174 calls, 14.7M input, average context 84.6k, ceilings 102-117k,
+  2 compactions (budget 2); subagents 22 logs, 542 calls, 31.0M input (two thirds of the spend); total 45.7M.
+  Chunk C2 alone 80 calls, 7.0M; 89 `Monitor` waits in workers. Retro `docs/records/retro-2026-12-06-t7.md`.

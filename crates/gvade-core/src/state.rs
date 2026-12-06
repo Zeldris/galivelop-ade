@@ -14,10 +14,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::git::{Git, GitError};
 use crate::repos::is_top_level;
+use crate::session::{SessionRecord, SessionState};
 use crate::workspace::{OpenError, Workspace, folder_name};
 
-/// The schema written in the file; any other is not read.
-pub const SCHEMA: &str = "gvade.recent/1";
+/// The schema written in the file. A `gvade.recent/1` file is read as this one with no sessions; any other schema is
+/// set aside.
+pub const SCHEMA: &str = "gvade.recent/2";
+
+/// The schema before sessions were kept: read as [`SCHEMA`] with no sessions, never set aside (Q-193).
+const SCHEMA_V1: &str = "gvade.recent/1";
 
 /// How many recent entries are kept.
 pub const RECENT_LIMIT: usize = 20;
@@ -43,9 +48,89 @@ pub struct AppState {
     repos_folders: Vec<PathBuf>,
     open_workspaces: Vec<PathBuf>,
     active_workspace: Option<PathBuf>,
+    sessions: Vec<SessionRecord>,
+}
+
+/// A session that ends is `Ended`, except one that failed: it keeps the failure.
+fn end_state(session: &mut SessionRecord) {
+    if session.state != Some(SessionState::Failed) {
+        session.state = Some(SessionState::Ended);
+    }
 }
 
 impl AppState {
+    /// The recorded sessions, oldest first.
+    pub fn sessions(&self) -> &[SessionRecord] {
+        &self.sessions
+    }
+
+    /// The session with this ADE id.
+    pub fn session(&self, id: &str) -> Option<&SessionRecord> {
+        self.sessions.iter().find(|session| session.id == id)
+    }
+
+    /// Records a session; one with the same id is replaced where it stands.
+    pub fn add_session(&mut self, record: SessionRecord) {
+        match self.sessions.iter_mut().find(|one| one.id == record.id) {
+            Some(one) => *one = record,
+            None => self.sessions.push(record),
+        }
+    }
+
+    /// Forgets the session with this id when its worktree is gone from the disk (Q-179); false when there is no such
+    /// session, it is not ended, or its worktree is still there or cannot be told (an I/O error is not "gone").
+    pub fn forget_missing_session(&mut self, id: &str) -> bool {
+        let Some(at) = self.sessions.iter().position(|session| session.id == id) else {
+            return false;
+        };
+        let session = &self.sessions[at];
+        if session.ended.is_none() || !matches!(session.worktree.try_exists(), Ok(false)) {
+            return false;
+        }
+        self.sessions.remove(at);
+        true
+    }
+
+    fn session_mut(&mut self, id: &str) -> Option<&mut SessionRecord> {
+        self.sessions.iter_mut().find(|session| session.id == id)
+    }
+
+    /// Sets the last state of a session; false when there is none with that id.
+    pub fn set_session_state(&mut self, id: &str, state: SessionState) -> bool {
+        self.session_mut(id)
+            .map(|session| session.state = Some(state))
+            .is_some()
+    }
+
+    /// Records the id the agent gave the session; false when there is none with that id.
+    pub fn set_agent_session_id(&mut self, id: &str, agent_session_id: &str) -> bool {
+        self.session_mut(id)
+            .map(|session| session.agent_session_id = Some(agent_session_id.to_owned()))
+            .is_some()
+    }
+
+    /// Records the session as ended at `now` (the first end time is kept); false when there is none with that id.
+    pub fn end_session(&mut self, id: &str, now: SystemTime) -> bool {
+        self.session_mut(id)
+            .map(|session| {
+                session.ended.get_or_insert(now);
+                end_state(session);
+            })
+            .is_some()
+    }
+
+    /// On start: every session that was not ended is recorded as ended at `now`, since no agent survives a
+    /// restart. Returns how many were.
+    pub fn end_unfinished_sessions(&mut self, now: SystemTime) -> usize {
+        let mut count = 0;
+        for session in self.sessions.iter_mut().filter(|one| one.ended.is_none()) {
+            session.ended = Some(now);
+            end_state(session);
+            count += 1;
+        }
+        count
+    }
+
     /// The recent list, newest first.
     pub fn recent(&self) -> &[RecentEntry] {
         &self.recent
@@ -371,8 +456,8 @@ impl StateFile {
         &self.path
     }
 
-    /// Reads the state. With no file it is empty; a file that cannot be read or is not of [`SCHEMA`] is renamed
-    /// `*.bad` and reported.
+    /// Reads the state. With no file it is empty; a file that cannot be read or is of a schema other than [`SCHEMA`]
+    /// (and `gvade.recent/1`, which is read as it) is renamed `*.bad` and reported.
     pub fn load(&self) -> Result<Loaded, StateError> {
         let (state, set_aside) = match self.find() {
             Found::Nothing => (AppState::default(), None),
@@ -549,6 +634,35 @@ struct Document {
     repos_folders: Vec<StoredPath>,
     open_workspaces: Vec<StoredPath>,
     active_workspace: Option<StoredPath>,
+    /// Absent in a `gvade.recent/1` file, whose value (if any) is not read; read as sessions only for `/2`.
+    #[serde(default)]
+    sessions: Option<serde_json::Value>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredSession {
+    id: String,
+    name: String,
+    agent: String,
+    workspace_root: StoredPath,
+    worktree: StoredPath,
+    branch: String,
+    base_commit: String,
+    base_branch: Option<String>,
+    /// Seconds since the Unix epoch.
+    created: u64,
+    ended: Option<u64>,
+    /// A state this build does not know reads as none: unknown stays unknown, and the file is not set aside.
+    #[serde(default, deserialize_with = "known_state")]
+    state: Option<SessionState>,
+    agent_session_id: Option<String>,
+}
+
+fn known_state<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<SessionState>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -577,6 +691,27 @@ fn encode(state: &AppState) -> Vec<u8> {
         repos_folders: paths(&state.repos_folders),
         open_workspaces: paths(&state.open_workspaces),
         active_workspace: state.active_workspace.as_ref().map(StoredPath::from),
+        sessions: Some(serde_json::Value::Array(
+            state
+                .sessions
+                .iter()
+                .map(|session| StoredSession {
+                    id: session.id.clone(),
+                    name: session.name.clone(),
+                    agent: session.agent.clone(),
+                    workspace_root: (&session.workspace_root).into(),
+                    worktree: (&session.worktree).into(),
+                    branch: session.branch.clone(),
+                    base_commit: session.base_commit.clone(),
+                    base_branch: session.base_branch.clone(),
+                    created: seconds(session.created),
+                    ended: session.ended.map(seconds),
+                    state: session.state,
+                    agent_session_id: session.agent_session_id.clone(),
+                })
+                .map(|stored| serde_json::to_value(stored).expect("strings and numbers serialize"))
+                .collect(),
+        )),
     };
     serde_json::to_vec_pretty(&document).expect("strings, numbers and lists always serialize")
 }
@@ -585,7 +720,7 @@ fn encode(state: &AppState) -> Vec<u8> {
 fn decode(bytes: &[u8]) -> Result<AppState, String> {
     let header: Header =
         serde_json::from_slice(bytes).map_err(|error| format!("no schema: {error}"))?;
-    if header.schema != SCHEMA {
+    if header.schema != SCHEMA && header.schema != SCHEMA_V1 {
         return Err(format!("its schema is `{}`, not `{SCHEMA}`", header.schema));
     }
     let document: Document = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
@@ -611,7 +746,35 @@ fn decode(bytes: &[u8]) -> Result<AppState, String> {
         .map(PathBuf::from)
         .filter(|active| open_workspaces.contains(active))
         .or_else(|| open_workspaces.first().cloned());
+    let time = |value: u64| from_seconds(value).ok_or_else(|| format!("not a time: {value}"));
+    // A `/1` file has no sessions, and whatever such a key held is not read as one.
+    let stored: Vec<StoredSession> = match document.sessions {
+        Some(value) if header.schema != SCHEMA_V1 => {
+            serde_json::from_value(value).map_err(|error| error.to_string())?
+        }
+        _ => Vec::new(),
+    };
+    let sessions = stored
+        .into_iter()
+        .map(|session| {
+            Ok(SessionRecord {
+                id: session.id,
+                name: session.name,
+                agent: session.agent,
+                workspace_root: session.workspace_root.into(),
+                worktree: session.worktree.into(),
+                branch: session.branch,
+                base_commit: session.base_commit,
+                base_branch: session.base_branch,
+                created: time(session.created)?,
+                ended: session.ended.map(time).transpose()?,
+                state: session.state,
+                agent_session_id: session.agent_session_id,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     Ok(AppState {
+        sessions,
         recent,
         repos_folders: paths(document.repos_folders),
         open_workspaces,

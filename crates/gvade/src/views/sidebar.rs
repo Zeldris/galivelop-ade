@@ -9,13 +9,14 @@ use std::time::{Duration, Instant};
 
 use freya::prelude::*;
 use gvade_core::tokens::{
-    ACENTO_VIVO, BARRA_LATERAL_ANCHO, ESPACIO_1, ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_56,
-    LETRA_75, LETRA_85, LETRA_90, OBJETIVO_TACTIL, OSCURO, Rgba,
+    ACENTO_VIVO, BARRA_LATERAL_ANCHO, ESPACIO_1, ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_32,
+    ESPACIO_56, LETRA_75, LETRA_85, LETRA_90, OBJETIVO_TACTIL, OSCURO, Rgba,
 };
 use gvade_core::workspace::initials;
 
 use super::widgets::{ringed, scroll};
 use crate::model::Model;
+use crate::sessions::Shown;
 use crate::{strings, theme};
 
 /// How long a finger stays on an entry for its release to open the context menu instead of switching.
@@ -35,18 +36,57 @@ impl Component for Sidebar {
             let read = model.read();
             let active = read.active().map(|open| open.root.clone());
             read.workspaces()
-                .map(|open| Entry {
-                    active: active.as_ref() == Some(&open.root),
-                    root: open.root.clone(),
-                    name: open.name.clone(),
-                    head: super::head_or_status(&open.status),
-                    folded,
+                .map(|open| {
+                    let running = read.running_sessions(&open.root);
+                    let head = super::head_or_status(&open.status);
+                    Entry {
+                        active: active.as_ref() == Some(&open.root),
+                        root: open.root.clone(),
+                        name: open.name.clone(),
+                        head: if running == 0 {
+                            head
+                        } else {
+                            format!("{head} \u{b7} {}", strings::running_sessions(running))
+                        },
+                        folded,
+                    }
                 })
                 .collect()
         };
         let mut list = rect().width(Size::fill());
         for entry in entries {
+            let lines: Vec<SessionLine> = if folded {
+                Vec::new()
+            } else {
+                model
+                    .read()
+                    .session_rows(&entry.root)
+                    .into_iter()
+                    .map(|row| SessionLine {
+                        id: row.id,
+                        name: row.name,
+                        shown: row.shown,
+                    })
+                    .collect()
+            };
+            let ready = model.read().workspaces().any(|open| {
+                open.root == entry.root && matches!(open.status, crate::model::Status::Ready(_))
+            });
+            let (entry_root, entry_name) = (entry.root.clone(), entry.name.clone());
             list = list.child(entry);
+            for line in lines {
+                list = list.child(line);
+            }
+            if ready && !folded {
+                list = list.child(NewSessionEntry {
+                    root: entry_root.clone(),
+                    name: entry_name.clone(),
+                });
+                list = list.child(CleanupEntry {
+                    root: entry_root,
+                    name: entry_name,
+                });
+            }
         }
 
         let title = (!folded).then(|| {
@@ -101,6 +141,119 @@ impl Component for OpenEntry {
             focus() == Focus::Keyboard,
         )
         .child(line(strings::OPEN, size, OSCURO.tinta))
+    }
+}
+
+/// The entry under a workspace's sessions that opens the new-session dialog.
+#[derive(PartialEq)]
+struct NewSessionEntry {
+    root: PathBuf,
+    name: String,
+}
+
+impl Component for NewSessionEntry {
+    fn render_key(&self) -> DiffKey {
+        let mut hasher = DefaultHasher::new();
+        ("new", &self.root).hash(&mut hasher);
+        DiffKey::U64(hasher.finish())
+    }
+
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let a11y_id = use_a11y();
+        let focus = use_focus(a11y_id);
+        let root = self.root.clone();
+        ringed(
+            rect()
+                .a11y_id(a11y_id)
+                .a11y_focusable(true)
+                .a11y_role(AccessibilityRole::Button)
+                .a11y_alt(strings::new_session_in(&self.name))
+                .width(Size::fill())
+                .height(Size::px(ESPACIO_32))
+                .padding((0., ESPACIO_12))
+                .main_align(Alignment::Center)
+                .on_press(move |_| model.write().open_new_session(&root)),
+            focus() == Focus::Keyboard,
+        )
+        .child(line(strings::NEW_SESSION_SIGN, LETRA_85, OSCURO.tinta_2))
+    }
+}
+
+/// The entry under a workspace's sessions that opens the cleanup view.
+#[derive(PartialEq)]
+struct CleanupEntry {
+    root: PathBuf,
+    name: String,
+}
+
+impl Component for CleanupEntry {
+    fn render_key(&self) -> DiffKey {
+        let mut hasher = DefaultHasher::new();
+        ("cleanup", &self.root).hash(&mut hasher);
+        DiffKey::U64(hasher.finish())
+    }
+
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let a11y_id = use_a11y();
+        let focus = use_focus(a11y_id);
+        let root = self.root.clone();
+        ringed(
+            rect()
+                .a11y_id(a11y_id)
+                .a11y_focusable(true)
+                .a11y_role(AccessibilityRole::Button)
+                .a11y_alt(strings::cleanup_in(&self.name))
+                .width(Size::fill())
+                .height(Size::px(ESPACIO_32))
+                .padding((0., ESPACIO_12))
+                .main_align(Alignment::Center)
+                .on_press(move |_| model.write().open_cleanup(&root)),
+            focus() == Focus::Keyboard,
+        )
+        .child(line(strings::CLEANUP_SIGN, LETRA_85, OSCURO.tinta_2))
+    }
+}
+
+/// One session under its workspace: the state's icon in the state's colour (none once it ended), and its name.
+#[derive(PartialEq)]
+struct SessionLine {
+    id: String,
+    name: String,
+    shown: Shown,
+}
+
+impl Component for SessionLine {
+    fn render_key(&self) -> DiffKey {
+        let mut hasher = DefaultHasher::new();
+        self.id.hash(&mut hasher);
+        DiffKey::U64(hasher.finish())
+    }
+
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let id = self.id.clone();
+        let glyph = self.shown.glyph().unwrap_or("");
+        rect()
+            .on_press(move |_| model.write().open_session(&id))
+            .width(Size::fill())
+            .height(Size::px(ESPACIO_32))
+            .horizontal()
+            .cross_align(Alignment::Center)
+            .padding((0., ESPACIO_12))
+            .spacing(ESPACIO_8)
+            .a11y_alt(format!(
+                "{}, {}",
+                self.name,
+                strings::session_state(self.shown)
+            ))
+            .child(rect().width(Size::px(ESPACIO_12)).child(line(
+                glyph,
+                LETRA_75,
+                self.shown.color(),
+            )))
+            .child(line(self.name.clone(), LETRA_85, OSCURO.tinta_2))
     }
 }
 
@@ -226,7 +379,9 @@ impl Component for Entry {
                             OSCURO.superficie,
                             close_focus() == Focus::Keyboard,
                         ))
-                        .on_press(move |_| model.write().close(&root))
+                        .on_press(move |_| {
+                            model.write().request_close(&root);
+                        })
                         .child(line(strings::CLOSE_SIGN, LETRA_90, OSCURO.tinta)),
                 )
         });
@@ -268,7 +423,9 @@ impl Component for Entry {
                     }),
                     on_press: EventHandler::new(move |()| {
                         menu.set(false);
-                        model.write().close(&root);
+                        {
+                            model.write().request_close(&root);
+                        };
                     }),
                 })
         });

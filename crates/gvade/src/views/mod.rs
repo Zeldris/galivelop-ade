@@ -1,10 +1,14 @@
 //! The views: one module per screen and per region of the workspace screen. A region reaches the model with
 //! `use_consume::<State<Model>>()`; whatever it queues there runs on its own (see [`crate::use_model`]).
 
+pub mod cleanup;
+pub mod close_confirm;
 pub mod dialog;
 pub mod file_view;
 pub mod header;
 pub mod keyboard;
+pub mod new_session;
+pub mod session_pane;
 pub mod sidebar;
 pub mod tree_handle;
 pub mod tree_pane;

@@ -148,7 +148,7 @@ impl GitCli {
         Ok(root.join(path_from(line(&output))))
     }
 
-    fn run(&self, dir: &Path, args: &[&str]) -> Result<Output, GitError> {
+    pub(crate) fn run(&self, dir: &Path, args: &[&str]) -> Result<Output, GitError> {
         self.command(dir, args).output().map_err(|source| {
             let program = self.program.clone();
             // The folder goes through `-C`, so "not found" can only be about the program.
@@ -161,7 +161,7 @@ impl GitCli {
     }
 
     /// The standard output of a call that must succeed.
-    fn read(&self, dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    pub(crate) fn read(&self, dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
         let output = self.run(dir, args)?;
         if output.status.success() {
             Ok(output.stdout)
@@ -170,7 +170,51 @@ impl GitCli {
         }
     }
 
-    fn rejected(dir: &Path, args: &[&str], output: &Output) -> GitError {
+    /// A call that must succeed, with explicit environment variables for this one call (`GIT_INDEX_FILE`, say; the
+    /// default stays stripped) and `input` on its standard input.
+    pub(crate) fn read_with(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        env: &[(&str, &Path)],
+        input: &[u8],
+    ) -> Result<Vec<u8>, GitError> {
+        use std::io::Write;
+        let mut command = self.command(dir, args);
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let program = self.program.clone();
+        let spawn = |source: io::Error| {
+            if source.kind() == io::ErrorKind::NotFound {
+                GitError::Missing {
+                    program: program.clone(),
+                }
+            } else {
+                GitError::Spawn {
+                    program: program.clone(),
+                    source,
+                }
+            }
+        };
+        let mut child = command.spawn().map_err(spawn)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            // A git that exits early closes the pipe: its own message says why.
+            let _ = stdin.write_all(input);
+        }
+        let output = child.wait_with_output().map_err(spawn)?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(Self::rejected(dir, args, &output))
+        }
+    }
+
+    pub(crate) fn rejected(dir: &Path, args: &[&str], output: &Output) -> GitError {
         let stderr = String::from_utf8_lossy(&output.stderr);
         Self::failure(dir, format!("git {}", args.join(" ")), &stderr)
     }
@@ -203,21 +247,21 @@ fn folder_of(path: &Path) -> &Path {
 }
 
 /// A single-line answer without its line ending; other spaces belong to the answer.
-fn line(output: &[u8]) -> &[u8] {
+pub(crate) fn line(output: &[u8]) -> &[u8] {
     let output = output.strip_suffix(b"\n").unwrap_or(output);
     output.strip_suffix(b"\r").unwrap_or(output)
 }
 
 /// A path as git prints it: raw bytes on Unix.
 #[cfg(unix)]
-fn path_from(bytes: &[u8]) -> PathBuf {
+pub(crate) fn path_from(bytes: &[u8]) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
     PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
 }
 
 /// A path as git prints it: UTF-8 on Windows.
 #[cfg(not(unix))]
-fn path_from(bytes: &[u8]) -> PathBuf {
+pub(crate) fn path_from(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 

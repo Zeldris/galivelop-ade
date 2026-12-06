@@ -28,6 +28,24 @@ impl Component for TreePane {
         let Some(session) = read.active() else {
             return pane;
         };
+        if let Some(open) = read.opened_session() {
+            return pane.child(WorktreeFiles {
+                names: open
+                    .tree
+                    .rows()
+                    .iter()
+                    .map(|row| {
+                        (
+                            row.depth,
+                            row.path
+                                .file_name()
+                                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                        )
+                    })
+                    .collect(),
+                error: open.tree_error.clone(),
+            });
+        }
         let root = session.root.clone();
         match &session.status {
             Status::Missing => {
@@ -184,7 +202,10 @@ impl Component for Unavailable {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
         let (closed, forgotten) = (self.root.clone(), self.root.clone());
-        let close = action(strings::CLOSE, move || model.write().close(&closed)).wide();
+        let close = action(strings::CLOSE, move || {
+            model.write().request_close(&closed);
+        })
+        .wide();
         let remove = self.recent.then(|| {
             action(strings::REMOVE_FROM_RECENT, move || {
                 model.write().remove_recent(&forgotten)
@@ -321,5 +342,33 @@ impl Component for Row {
             line
         };
         ringed(line, focus() == Focus::Keyboard)
+    }
+}
+
+/// The files of the open session's worktree, read only: the names, indented by their depth.
+#[derive(PartialEq)]
+struct WorktreeFiles {
+    names: Vec<(usize, String)>,
+    error: Option<String>,
+}
+
+impl Component for WorktreeFiles {
+    fn render(&self) -> impl IntoElement {
+        if let Some(why) = &self.error {
+            return note(why.clone(), OSCURO.tinta_2).into_element();
+        }
+        let rows: Vec<Element> = self
+            .names
+            .iter()
+            .map(|(depth, name)| {
+                let indent = (*depth).min(INDENTED_LEVELS) as f32 * ESPACIO_12;
+                rect()
+                    .width(Size::fill())
+                    .padding((0., ESPACIO_8, 0., ESPACIO_8 + indent))
+                    .child(note(name.clone(), OSCURO.tinta))
+                    .into_element()
+            })
+            .collect();
+        scroll(rect().width(Size::fill()).children(rows)).into_element()
     }
 }

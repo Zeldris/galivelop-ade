@@ -16,6 +16,8 @@ bash tools/cargo.sh test --workspace --locked
 ```
 
 `tools/cargo.sh` runs `cargo` on the host when there is one, and otherwise inside the `gvade-build` box (below).
+A `test` run gets its own `TMPDIR` under `~/.cache` (`gvade-test.*`), removed on exit, because `/tmp` may have a
+per-user quota; a killed run can leave one behind, safe to delete.
 
 ## Steam Deck (SteamOS)
 
