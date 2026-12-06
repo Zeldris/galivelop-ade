@@ -499,19 +499,33 @@ fn forget_listed(git: &GitCli, root: &Path, worktree: &Path) -> Result<(), GitEr
 }
 
 /// What [`forget`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForgetOutcome {
     /// Git no longer lists the session's worktree (its entry was dropped, or there was none).
     Forgotten,
     /// The worktree folder is there (or cannot be told): nothing was touched.
     WorktreePresent,
+    /// Git's entry is locked (a removable disk not mounted, or a `gvade` session): nothing was touched, as
+    /// `git worktree prune` would not touch it either.
+    Locked {
+        /// The reason the lock carries, when it has one.
+        reason: Option<String>,
+    },
 }
 
 /// Drops git's entry of an ended session whose worktree folder is gone, and only that entry (Q-203). The branch is
-/// never touched. Refused while the folder is there or its presence cannot be told.
+/// never touched. Refused while the folder is there or its presence cannot be told, and while the entry is locked.
 pub fn forget(git: &GitCli, record: &SessionRecord) -> Result<ForgetOutcome, GitError> {
     if !matches!(record.worktree.try_exists(), Ok(false)) {
         return Ok(ForgetOutcome::WorktreePresent);
+    }
+    if let Some(lock) = locked_worktrees(git, &record.workspace_root)?
+        .into_iter()
+        .find(|lock| same_path(&lock.worktree, &record.worktree))
+    {
+        return Ok(ForgetOutcome::Locked {
+            reason: lock.reason,
+        });
     }
     forget_listed(git, &record.workspace_root, &record.worktree)?;
     Ok(ForgetOutcome::Forgotten)

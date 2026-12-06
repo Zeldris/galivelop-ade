@@ -165,6 +165,12 @@ What is still open; the log only points here. Add and remove items in this file.
 - `crates/gvade/src/model.rs` (`unlocked`): it filters by `view.ticket`, but any `load_cleanup` with the Unlock in flight changes the ticket (Forget in `forget_session`, the end of a Removal), so with the view open on the same root the Unlock's `HeldByOther`/`Err` is lost silently. Fix: filter by root (and by the view still being open) instead of by the read's ticket, or give the Unlock its own ticket; test: Forget while the Unlock is in flight with the lock already changed => `refused` is still shown.
 - `crates/gvade/src/strings.rs` (`cleanup_stale`): the stale-lock listing is not limited to this state's recorded sessions. A live gvade in another pid namespace (a container, flatpak, the `gvade-build` box) looks dead and its Unlock is offered; never done on its own, as criterion 5 asks, but the text claims "which is not running"; reword it to what is known (the pid is not running here).
 
+## T7 D2c (minor, from the review)
+
+- `crates/gvade/src/model.rs` (`forgotten`): if the worktree folder comes back between the Forget job and its answer, `forget_missing_session` returns false and the view says «not forgotten», but git's entry is already gone and a record is kept whose worktree git does not list. Fix: tell that case apart (entry dropped, folder back, record kept) and say so, or check `try_exists` again in core right before `forget_entry` and write down the window left.
+- `crates/gvade/src/model.rs` (`forgotten`): a Forget refusal is filtered by `view.ticket == ticket`, but `forget_session` is not blocked by `unlocking`; an Unlock answer arriving with a Forget in flight calls `load_cleanup`, changes the ticket and the refusal is lost silently (the reverse of the D2b `unlocked` item). Fix: filter the refusal by root and open view, as the `Err`; test: Unlock answered with a Forget in flight shows `refused`.
+- `crates/gvade/tests/session_cleanup_view.rs` (`entry_listed`): compares only `file_name()`; enough in a scratch repo but weaker than core's `listed`.
+
 ## Workflow (for the workflow repo)
 
 - The ~30 tool-call cap of the `gw-orchestrate-dealer` brief is only a line in the brief and nothing enforces it: the T7 C4a worker reached 43 calls (563 changed lines) before stopping. Add a counter or hook that stops a subagent at the cap.

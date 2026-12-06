@@ -504,6 +504,33 @@ fn locks(one: &SessionRecord) -> usize {
 }
 
 #[test]
+fn a_locked_gone_worktree_is_not_forgotten_until_unlocked() {
+    let dir = scratch();
+    let (mut model, one, _file) = viewing(dir.path(), false);
+    lock(&one, &lock_reason(dead_pid(), &one.id));
+    std::fs::remove_dir_all(&one.worktree).expect("deleted");
+    model.open_cleanup(&one.workspace_root);
+    settle(&mut model);
+    model.forget_session(&one.id);
+    settle(&mut model);
+    let view = model.cleanup().expect("open");
+    let told = view.refused.clone().expect("refused");
+    assert!(told.contains("locked") && told.contains("unlock"), "{told}");
+    assert!(model.state().session(&one.id).is_some(), "record kept");
+    assert!(
+        entry_listed(&one) && locks(&one) == 1,
+        "entry and lock kept"
+    );
+    let stale = view.stale[0].worktree.clone();
+    model.unlock_stale_lock(&stale);
+    settle(&mut model);
+    model.forget_session(&one.id);
+    settle(&mut model);
+    assert!(model.state().session(&one.id).is_none());
+    assert!(!entry_listed(&one));
+}
+
+#[test]
 fn a_stale_lock_is_offered_and_unlocked_once() {
     let dir = scratch();
     let (mut model, one, _file) = viewing(dir.path(), false);

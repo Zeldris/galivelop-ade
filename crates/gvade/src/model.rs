@@ -1524,6 +1524,17 @@ impl Model {
                 None
             }
             // A refusal reaches only the view that asked for it; an error, the view of that workspace.
+            Ok(ForgetOutcome::Locked { reason }) => {
+                let stale = self.cleanup.as_ref().is_some_and(|view| {
+                    view.stale
+                        .iter()
+                        .any(|lock| same_worktree(&lock.worktree, &record.worktree))
+                });
+                Some((
+                    strings::cleanup_forget_locked(&record.name, reason.as_deref(), stale),
+                    true,
+                ))
+            }
             Ok(_) => Some((strings::cleanup_not_forgotten(&record.name), true)),
             Err(error) => Some((error, false)),
         };
@@ -2127,6 +2138,19 @@ fn stale_held(
 
 /// Undoes a stale lock: its holder is judged again first, so a `gvade` that runs again keeps its lock, and core
 /// undoes only the very lock that was listed.
+/// The same worktree whatever form git or the record print it in.
+fn same_worktree(left: &Path, right: &Path) -> bool {
+    // The folder may be gone: its parent is made canonical and the leaf joined back.
+    let real = |path: &Path| match (path.parent(), path.file_name()) {
+        (Some(parent), Some(leaf)) => parent
+            .canonicalize()
+            .map(|parent| parent.join(leaf))
+            .unwrap_or_else(|_| path.to_path_buf()),
+        _ => path.to_path_buf(),
+    };
+    left == right || real(left) == real(right)
+}
+
 fn unlocking(
     root: &Path,
     lock: &StaleLock,

@@ -464,6 +464,18 @@ pub fn cleanup_not_forgotten(name: &str) -> String {
     format!("{name} was not forgotten: its worktree is there, or it cannot be told.")
 }
 
+/// A Forget refused because git's entry is locked; a stale `gvade` lock is unlocked first, from the list below.
+pub fn cleanup_forget_locked(name: &str, reason: Option<&str>, stale: bool) -> String {
+    let reason = reason.unwrap_or("no reason given");
+    if stale {
+        format!(
+            "{name} was not forgotten: its worktree is locked ({reason}); unlock that stale lock first."
+        )
+    } else {
+        format!("{name} was not forgotten: its worktree is locked ({reason}).")
+    }
+}
+
 /// One stale lock: the worktree and the pid that is no longer running.
 pub fn cleanup_stale(worktree: &std::path::Path, pid: u32) -> String {
     format!(

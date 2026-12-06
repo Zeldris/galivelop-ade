@@ -385,6 +385,23 @@ fn forget_refuses_while_the_worktree_folder_is_there() {
 }
 
 #[test]
+fn forget_refuses_a_locked_entry_whose_folder_is_gone() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let record = made(&root, "s1");
+    lock_worktree(&cli(), &root, &record.worktree, OURS, &record.id).expect("locked");
+    fs::remove_dir_all(&record.worktree).expect("deleted");
+    assert_eq!(
+        forget(&cli(), &record).expect("answered"),
+        ForgetOutcome::Locked {
+            reason: Some(lock_reason(OURS, &record.id))
+        }
+    );
+    assert!(listed(&root, &record.worktree), "the entry stays");
+    assert_eq!(locked_worktrees(&cli(), &root).expect("listed").len(), 1);
+}
+
+#[test]
 fn forget_without_an_entry_is_done() {
     let scratch = scratch();
     let root = repo(scratch.path(), "p");
