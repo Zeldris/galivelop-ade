@@ -18,6 +18,9 @@ pub mod questions;
 /// Listing the repositories of a repos folder.
 pub mod repos;
 
+/// Creating an agent session: its name, branch, worktree and preparation.
+pub mod session;
+
 /// The app state file: recent list, repos folders and open workspaces.
 pub mod state;
 
