@@ -23,3 +23,11 @@ or the app must end the sessions with `close()` after the caller can ask the per
 New `session/states.rs` (`StateTracker`), `session/closing.rs` (`LiveSession`, `OpenSessions`, `CloseReport`),
 exports in `session.rs`; tests `session_states.rs` (11) and `session_closing.rs` (7). Seen red by mutating the
 code (six mutations, each failed at least one test). No new dependency, no async: `try_recv` on the agent's channel.
+
+## Review fixes (Findings: 5)
+
+`pump` unlocks the worktree when the process ends by itself (needs `with_lock_owner`); `prompt` pumps first; needs
+input reads the session's `PermissionDesk::pending()` when `with_desk` is given (withdrawn or instantly answered
+requests, no stale late answers); `cancel()` and recording the agent's session id in `pump`; `CloseReport.unlock`
+keeps the `UnlockOutcome`. Each seen red by mutation. Open: no adapter hands out its desk yet, so chunk C needs an
+accessor on `Agent` (or the adapters) to call `with_desk`.

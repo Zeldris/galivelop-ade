@@ -12,10 +12,10 @@ use common::*;
 use gvade_core::agent::acp::{
     RequestPermissionRequest, SessionId, StopReason, ToolCallUpdate, ToolCallUpdateFields,
 };
-use gvade_core::agent::permission::PermissionPolicy;
+use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy, PermissionReply};
 use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
 use gvade_core::git::GitCli;
-use gvade_core::session::lock::{lock_worktree, locked_worktrees};
+use gvade_core::session::lock::{UnlockOutcome, lock_worktree, locked_worktrees};
 use gvade_core::session::{LiveSession, OpenSessions, SessionRecord, SessionState, create_session};
 use gvade_core::state::AppState;
 
@@ -26,7 +26,9 @@ fn now() -> SystemTime {
 /// An agent that only counts its closes and hands out the sender of its events.
 struct Fake {
     closes: Arc<Mutex<u32>>,
+    cancels: Arc<Mutex<u32>>,
     fail_close: bool,
+    session: Option<&'static str>,
 }
 
 impl Agent for Fake {
@@ -38,12 +40,13 @@ impl Agent for Fake {
         Err(AgentError::AlreadyStarted)
     }
     fn session_id(&self) -> Option<SessionId> {
-        None
+        self.session.map(SessionId::new)
     }
     fn prompt(&mut self, _: &str) -> Result<(), AgentError> {
         Ok(())
     }
     fn cancel(&mut self) -> Result<(), AgentError> {
+        *self.cancels.lock().expect("count") += 1;
         Ok(())
     }
     fn close(&mut self) -> Result<(), AgentError> {
@@ -62,6 +65,15 @@ struct Setup {
     branch: String,
     events: Sender<AgentEvent>,
     closes: Arc<Mutex<u32>>,
+    cancels: Arc<Mutex<u32>>,
+}
+
+#[derive(Default)]
+struct Options {
+    fail_close: bool,
+    session: Option<&'static str>,
+    desk: Option<PermissionDesk>,
+    owner: bool,
 }
 
 fn open(
@@ -70,6 +82,20 @@ fn open(
     app: &mut AppState,
     sessions: &mut OpenSessions,
     fail_close: bool,
+) -> Setup {
+    let options = Options {
+        fail_close,
+        ..Options::default()
+    };
+    open_with(root, name, app, sessions, options)
+}
+
+fn open_with(
+    root: &Path,
+    name: &str,
+    app: &mut AppState,
+    sessions: &mut OpenSessions,
+    options: Options,
 ) -> Setup {
     let created = create_session(&GitCli::default(), root, name).expect("created");
     let id = format!("id-{name}");
@@ -90,23 +116,28 @@ fn open(
     lock_worktree(&GitCli::default(), root, &created.worktree, 77, &id).expect("locked");
     let (events, receiver) = mpsc::channel();
     let closes = Arc::new(Mutex::new(0));
+    let cancels = Arc::new(Mutex::new(0));
     let agent = Fake {
         closes: closes.clone(),
-        fail_close,
+        cancels: cancels.clone(),
+        fail_close: options.fail_close,
+        session: options.session,
     };
-    sessions.add(LiveSession::new(
-        id,
-        root,
-        &created.worktree,
-        Box::new(agent),
-        receiver,
-    ));
+    let mut live = LiveSession::new(id, root, &created.worktree, Box::new(agent), receiver);
+    if let Some(desk) = options.desk {
+        live = live.with_desk(desk);
+    }
+    if options.owner {
+        live = live.with_lock_owner(GitCli::default(), 77);
+    }
+    sessions.add(live);
     Setup {
         root: root.to_owned(),
         worktree: created.worktree,
         branch: created.branch,
         events,
         closes,
+        cancels,
     }
 }
 
@@ -163,7 +194,7 @@ fn closing_in_a_turn_is_told_first_and_then_ends_unlocks_and_keeps_the_rest() {
     let reports = sessions.close_workspace(&root, &GitCli::default(), 77, &mut app, now());
     assert_eq!(reports.len(), 1);
     assert!(reports[0].did_close && reports[0].agent_error.is_none());
-    assert_eq!(reports[0].unlock_error, None);
+    assert_eq!(reports[0].unlock, Some(Ok(UnlockOutcome::Unlocked)));
     assert_eq!(closes(&one), 1);
     assert!(!locked(&one));
     let record = app.session("id-s1").expect("record");
@@ -268,4 +299,163 @@ fn another_lock_on_the_worktree_is_left_alone() {
     // A different pid than the one the session was locked with.
     sessions.close_all(&GitCli::default(), 78, &mut app, now());
     assert!(locked(&one));
+}
+
+fn ended_event() -> AgentEvent {
+    AgentEvent::Ended(gvade_core::agent::process::ProcessEnd {
+        status: None,
+        killed: false,
+        stderr_tail: String::new(),
+    })
+}
+
+#[test]
+fn a_process_that_ends_by_itself_releases_the_lock() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    let options = Options {
+        owner: true,
+        ..Options::default()
+    };
+    let one = open_with(&root, "s1", &mut app, &mut sessions, options);
+    one.events.send(ended_event()).expect("sent");
+    sessions.pump(&mut app, now());
+    assert!(!locked(&one));
+    assert!(app.session("id-s1").expect("record").ended.is_some());
+    // Closing afterwards reports the same unlock and does not fail.
+    let reports = sessions.close_all(&GitCli::default(), 77, &mut app, now());
+    assert_eq!(reports[0].unlock, Some(Ok(UnlockOutcome::Unlocked)));
+}
+
+#[test]
+fn events_of_the_last_turn_do_not_end_the_next_one() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    let one = open(&root, "s1", &mut app, &mut sessions, false);
+    sessions
+        .get_mut("id-s1")
+        .expect("it")
+        .prompt("one", &mut app, now())
+        .expect("prompted");
+    turn_ended(&one);
+    sessions
+        .get_mut("id-s1")
+        .expect("it")
+        .prompt("two", &mut app, now())
+        .expect("prompted");
+    sessions.pump(&mut app, now());
+    assert_eq!(sessions.would_interrupt(None), ["id-s1"]);
+    assert_eq!(
+        app.session("id-s1").expect("record").state,
+        Some(SessionState::Working)
+    );
+}
+
+fn keep_replies() -> (Arc<dyn PermissionPolicy>, Receiver<PermissionReply>) {
+    let (sender, receiver) = mpsc::channel();
+    let sender = Mutex::new(sender);
+    let policy = move |_: &RequestPermissionRequest, reply: PermissionReply| {
+        let _ = sender.lock().expect("sender").send(reply);
+    };
+    (Arc::new(policy), receiver)
+}
+
+fn request() -> RequestPermissionRequest {
+    let call = ToolCallUpdate::new("c", ToolCallUpdateFields::new());
+    RequestPermissionRequest::new("s", call, Vec::new())
+}
+
+#[test]
+fn a_request_withdrawn_or_answered_with_no_event_stops_needing_input() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    let (policy, replies) = keep_replies();
+    let desk = PermissionDesk::new(policy);
+    let options = Options {
+        desk: Some(desk.clone()),
+        ..Options::default()
+    };
+    let one = open_with(&root, "s1", &mut app, &mut sessions, options);
+    let state = |app: &AppState| app.session("id-s1").expect("record").state;
+    sessions
+        .get_mut("id-s1")
+        .expect("it")
+        .prompt("go", &mut app, now())
+        .expect("prompted");
+    // Two requests: the event first, then the desk, as the adapters do.
+    ask(&one);
+    let first = desk.ask(&request(), |_| {});
+    ask(&one);
+    let _second = desk.ask(&request(), |_| {});
+    sessions.pump(&mut app, now());
+    assert_eq!(state(&app), Some(SessionState::NeedsInput));
+    // The first is withdrawn with no event; the second still waits, and a late answer of the first changes nothing.
+    assert!(desk.withdraw(first));
+    sessions
+        .get_mut("id-s1")
+        .expect("it")
+        .permission_answered(&mut app, now());
+    sessions.pump(&mut app, now());
+    assert_eq!(
+        state(&app),
+        Some(SessionState::NeedsInput),
+        "one still waits"
+    );
+    // The second is answered by whoever holds its reply: no event either.
+    let _ = replies.try_recv().expect("first reply");
+    assert!(replies.try_recv().expect("second reply").select("allow"));
+    sessions.pump(&mut app, now());
+    assert_eq!(state(&app), Some(SessionState::Working));
+}
+
+#[test]
+fn cancel_reaches_the_agent_and_clears_needs_input() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    let one = open(&root, "s1", &mut app, &mut sessions, false);
+    let live = sessions.get_mut("id-s1").expect("it");
+    live.prompt("go", &mut app, now()).expect("prompted");
+    ask(&one);
+    live.pump(&mut app, now());
+    assert_eq!(live.state(), Some(SessionState::NeedsInput));
+    live.cancel(&mut app, now()).expect("cancelled");
+    assert_eq!(*one.cancels.lock().expect("count"), 1);
+    assert_eq!(live.state(), Some(SessionState::Working));
+}
+
+#[test]
+fn the_agents_session_id_is_recorded_once_told() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    let options = Options {
+        session: Some("agent-7"),
+        ..Options::default()
+    };
+    open_with(&root, "s1", &mut app, &mut sessions, options);
+    sessions.pump(&mut app, now());
+    assert_eq!(
+        app.session("id-s1")
+            .expect("record")
+            .agent_session_id
+            .as_deref(),
+        Some("agent-7")
+    );
+}
+
+#[test]
+fn a_lock_held_by_another_is_reported_not_hidden() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    open(&root, "s1", &mut app, &mut sessions, false);
+    let reports = sessions.close_all(&GitCli::default(), 78, &mut app, now());
+    assert!(matches!(
+        reports[0].unlock,
+        Some(Ok(UnlockOutcome::HeldByOther { .. }))
+    ));
 }

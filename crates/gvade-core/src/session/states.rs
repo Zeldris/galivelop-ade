@@ -80,6 +80,25 @@ impl StateTracker {
         None
     }
 
+    /// The session's own count of waiting requests (its `PermissionDesk`): the truth when known, since requests also
+    /// stop waiting with no event (withdrawn, or answered at once by the policy). Only touches a running turn.
+    pub fn sync_pending(&mut self, waiting: usize) -> Option<SessionState> {
+        if !self.turn_running() {
+            return None;
+        }
+        self.pending = waiting;
+        self.set(if waiting == 0 {
+            SessionState::Working
+        } else {
+            SessionState::NeedsInput
+        })
+    }
+
+    /// Every pending request was answered `cancelled` by a cancel: working until the turn ends.
+    pub fn pending_cancelled(&mut self) -> Option<SessionState> {
+        self.sync_pending(0)
+    }
+
     /// The session was closed by the ADE: ended, whatever came before (a failure is kept).
     pub fn close(&mut self) -> Option<SessionState> {
         if self.over {

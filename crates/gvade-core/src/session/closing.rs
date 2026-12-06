@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
+use crate::agent::permission::PermissionDesk;
 use crate::agent::{Agent, AgentError, AgentEvent};
 use crate::git::GitCli;
 use crate::state::AppState;
 
 use super::SessionState;
-use super::lock::unlock_worktree;
+use super::lock::{UnlockOutcome, unlock_worktree};
 use super::states::StateTracker;
 
 /// A session whose agent is running in this process: its agent, its events and its followed state.
@@ -22,6 +23,9 @@ pub struct LiveSession {
     events: Receiver<AgentEvent>,
     tracker: StateTracker,
     closed: bool,
+    desk: Option<PermissionDesk>,
+    owner: Option<(GitCli, u32)>,
+    unlock: Option<Result<UnlockOutcome, String>>,
 }
 
 /// What closing one session did.
@@ -33,8 +37,9 @@ pub struct CloseReport {
     pub did_close: bool,
     /// Why the agent could not be closed cleanly; the session is recorded as ended anyway.
     pub agent_error: Option<AgentError>,
-    /// Why the worktree could not be unlocked, when it could not.
-    pub unlock_error: Option<String>,
+    /// What became of the worktree's lock: `None` when nothing was tried (closed already), `Err` when git failed,
+    /// `Ok(HeldByOther)` when a lock that is not ours was left alone.
+    pub unlock: Option<Result<UnlockOutcome, String>>,
 }
 
 impl LiveSession {
@@ -54,6 +59,32 @@ impl LiveSession {
             events,
             tracker: StateTracker::new(),
             closed: false,
+            desk: None,
+            owner: None,
+            unlock: None,
+        }
+    }
+
+    /// The session's permission desk, when the caller has it: the count of waiting requests is then read from it, so
+    /// a request withdrawn or answered at once is not waited for.
+    pub fn with_desk(mut self, desk: PermissionDesk) -> Self {
+        self.desk = Some(desk);
+        self
+    }
+
+    /// Whose lock this session's worktree carries: with it, the worktree is unlocked as soon as the agent process
+    /// ends by itself, not only on [`Self::close`].
+    pub fn with_lock_owner(mut self, git: GitCli, pid: u32) -> Self {
+        self.owner = Some((git, pid));
+        self
+    }
+
+    fn release(&mut self, git: &GitCli, pid: u32) {
+        if self.unlock.is_none() {
+            self.unlock = Some(
+                unlock_worktree(git, &self.workspace_root, &self.worktree, pid, &self.id)
+                    .map_err(|error| error.to_string()),
+            );
         }
     }
 
@@ -92,6 +123,22 @@ impl LiveSession {
             let changed = self.tracker.event(&event);
             self.record(app, now, changed);
         }
+        if let Some(desk) = &self.desk {
+            let changed = self.tracker.sync_pending(desk.pending());
+            self.record(app, now, changed);
+        }
+        if let Some(id) = self.agent.session_id()
+            && app
+                .session(&self.id)
+                .is_some_and(|one| one.agent_session_id.is_none())
+        {
+            app.set_agent_session_id(&self.id, &id.to_string());
+        }
+        if self.tracker.is_over()
+            && let Some((git, pid)) = self.owner.clone()
+        {
+            self.release(&git, pid);
+        }
         self.tracker.state()
     }
 
@@ -102,15 +149,28 @@ impl LiveSession {
         app: &mut AppState,
         now: SystemTime,
     ) -> Result<(), AgentError> {
+        // The previous turn's last events first, or they would end this one.
+        self.pump(app, now);
         self.agent.prompt(text)?;
         let changed = self.tracker.prompt_sent();
         self.record(app, now, changed);
         Ok(())
     }
 
+    /// Cancels the turn: every pending request is answered `cancelled`.
+    pub fn cancel(&mut self, app: &mut AppState, now: SystemTime) -> Result<(), AgentError> {
+        self.agent.cancel()?;
+        let changed = self.tracker.pending_cancelled();
+        self.record(app, now, changed);
+        Ok(())
+    }
+
     /// One permission request of this session was answered or withdrawn.
     pub fn permission_answered(&mut self, app: &mut AppState, now: SystemTime) {
-        let changed = self.tracker.permission_answered();
+        let changed = match &self.desk {
+            Some(desk) => self.tracker.sync_pending(desk.pending()),
+            None => self.tracker.permission_answered(),
+        };
         self.record(app, now, changed);
     }
 
@@ -128,7 +188,7 @@ impl LiveSession {
                 id: self.id.clone(),
                 did_close: false,
                 agent_error: None,
-                unlock_error: None,
+                unlock: None,
             };
         }
         // What the agent already said is still true: read it first, so a failure is kept.
@@ -137,15 +197,12 @@ impl LiveSession {
         let agent_error = self.agent.close().err();
         let changed = self.tracker.close();
         self.record(app, now, changed);
-        let unlock_error =
-            unlock_worktree(git, &self.workspace_root, &self.worktree, pid, &self.id)
-                .err()
-                .map(|error| error.to_string());
+        self.release(git, pid);
         CloseReport {
             id: self.id.clone(),
             did_close: true,
             agent_error,
-            unlock_error,
+            unlock: self.unlock.clone(),
         }
     }
 }
