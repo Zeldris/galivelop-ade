@@ -305,11 +305,24 @@ fn held_by_another(git: &GitCli, session: &SessionRecord) -> bool {
 }
 
 /// Whether the live process with this pid started after the session was made: the gvade that locked the worktree was
-/// running then, so a process that began later only has the pid of one that died. A start that cannot be told counts
-/// as not reused (a lock is never called stale on a guess). The slack covers the clocks' granularity.
+/// running then, so a process that began later only has the pid of one that died.
 fn pid_reused(pid: u32, created: SystemTime) -> bool {
+    started_after(process_start(pid), created)
+}
+
+/// Whether a process that started at `started` began after a session made at `created`. A start that cannot be told
+/// counts as not after (a lock is never called stale on a guess). The slack covers the clocks' granularity.
+pub fn started_after(started: Option<SystemTime>, created: SystemTime) -> bool {
     const SLACK: Duration = Duration::from_secs(5);
-    process_start(pid).is_some_and(|started| started > created + SLACK)
+    started.is_some_and(|started| started > created + SLACK)
+}
+
+/// Whether the `gvade` a session lock names may still hold it: this process, or a running one that is not a later
+/// process with the dead one's pid. `created` is the session's, when it is recorded (without it only the pid is
+/// asked). The same judgement as the start's (`end_unfinished`).
+pub fn lock_holder_running(pid: u32, created: Option<SystemTime>) -> bool {
+    pid == process::id()
+        || (process_alive(pid) && !created.is_some_and(|created| pid_reused(pid, created)))
 }
 
 fn same_folder(left: &Path, right: &Path) -> bool {

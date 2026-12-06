@@ -477,6 +477,11 @@ pub fn cleanup_unlock_named(worktree: &std::path::Path) -> String {
     format!("Unlock {}", worktree.display())
 }
 
+/// An unlock that did not happen: the `gvade` the lock names is running again.
+pub fn cleanup_holder_running(pid: u32) -> String {
+    format!("Not unlocked: gvade pid {pid} is running again.")
+}
+
 /// An unlock that did not happen: the lock is not the one listed any more.
 pub fn cleanup_unlock_refused(reason: Option<&str>) -> String {
     format!(

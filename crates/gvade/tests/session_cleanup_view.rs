@@ -11,6 +11,7 @@ use std::time::SystemTime;
 
 use common::*;
 use gvade::model::Model;
+use gvade::sessions::started_after;
 use gvade_core::agent::acp::{
     PermissionOption, PermissionOptionKind, RequestPermissionRequest, SessionId, ToolCallUpdate,
     ToolCallUpdateFields,
@@ -19,7 +20,7 @@ use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{Merged, Uncommitted, Unpushed, UnrecordedKind};
-use gvade_core::session::lock::{lock_reason, locked_worktrees};
+use gvade_core::session::lock::{lock_reason, locked_worktrees, process_start};
 use gvade_core::session::{LiveSession, SessionRecord, SessionState, create_session};
 use gvade_core::state::{AppState, StateFile};
 use gvade_core::workspace::Workspace;
@@ -545,5 +546,46 @@ fn an_unlock_answer_is_dropped_after_reopening_the_view() {
         assert_eq!(locks(&one), 1, "reopen {reopen}");
         let refused = model.cleanup().expect("open").refused.clone();
         assert_eq!(refused.is_some(), !reopen, "reopen {reopen}: {refused:?}");
+    }
+}
+
+#[test]
+fn a_start_after_the_session_is_a_reused_pid() {
+    let made = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+    let at = |seconds| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds));
+    assert!(started_after(at(2_000), made));
+    assert!(!started_after(at(1_003), made), "within the slack");
+    assert!(!started_after(at(500), made));
+    assert!(!started_after(None, made), "never on a guess");
+}
+
+#[test]
+fn a_live_pid_that_started_after_the_session_is_offered_as_stale() {
+    for before in [false, true] {
+        let dir = scratch();
+        let root = setup(dir.path());
+        let mut one = record(&root, "one", true);
+        // A live process that is not this one: a git waiting on its input.
+        let mut other = std::process::Command::new("git")
+            .args(["hash-object", "--stdin"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("spawned");
+        if before {
+            one.created = SystemTime::now() + std::time::Duration::from_secs(3_600);
+        }
+        let file = dir.path().join("state.json");
+        let mut model = model_with(&root, vec![one.clone()], &file);
+        lock(&one, &lock_reason(other.id(), &one.id));
+        model.open_cleanup(&root);
+        settle(&mut model);
+        let offered = model.cleanup().expect("open").stale.len();
+        other.kill().expect("killed");
+        other.wait().expect("waited");
+        if process_start(std::process::id()).is_none() {
+            return; // A system whose start times cannot be read: only the pid is asked.
+        }
+        assert_eq!(offered, usize::from(!before), "started before {before}");
     }
 }

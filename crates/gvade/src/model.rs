@@ -17,8 +17,7 @@ use gvade_core::session::cleanup::{
     status,
 };
 use gvade_core::session::lock::{
-    StaleLock, UnlockOutcome, lock_reason, locked_worktrees, process_alive, stale_locks,
-    unlock_stale,
+    StaleLock, UnlockOutcome, lock_reason, locked_worktrees, stale_locks, unlock_stale,
 };
 use gvade_core::session::{
     LiveSession, OpenSessions, Preview, SessionRecord, SessionState, Transcript, preview,
@@ -216,6 +215,8 @@ enum Work {
     Unlock {
         root: PathBuf,
         lock: StaleLock,
+        /// When the session the lock names was made, when it is recorded.
+        created: Option<SystemTime>,
         ticket: u64,
     },
 }
@@ -417,8 +418,7 @@ impl Job {
                 Answer::Cleaned {
                     unrecorded: list_unrecorded(&git, &root, &records)
                         .map_err(|error| strings::git_error(&error)),
-                    stale: stale_locks(&git, &root, &process_alive)
-                        .map_err(|error| strings::git_error(&error)),
+                    stale: stale_held(&git, &root, &records),
                     rows,
                     root,
                     ticket,
@@ -434,8 +434,13 @@ impl Job {
                 forced,
                 ticket,
             },
-            Work::Unlock { root, lock, ticket } => Answer::Unlocked {
-                result: unlocking(&root, &lock),
+            Work::Unlock {
+                root,
+                lock,
+                created,
+                ticket,
+            } => Answer::Unlocked {
+                result: unlocking(&root, &lock, created),
                 root,
                 ticket,
             },
@@ -1500,7 +1505,13 @@ impl Model {
         view.refused = None;
         let (root, ticket) = (view.root.clone(), view.ticket);
         self.unlocking = true;
-        self.queue(Work::Unlock { root, lock, ticket });
+        let created = self.state.session(&lock.session_id).map(|one| one.created);
+        self.queue(Work::Unlock {
+            root,
+            lock,
+            created,
+            ticket,
+        });
     }
 
     /// An unlock's answer reaches only the view that asked for it; the list is read again either way.
@@ -2038,13 +2049,35 @@ fn removal(record: &SessionRecord, forced: bool) -> Result<RemoveOutcome, String
     })
 }
 
-/// Undoes a stale lock: its pid is asked again first, so a process that is running (the same pid used again) keeps
-/// its lock, and core undoes only the very lock that was listed.
-fn unlocking(root: &Path, lock: &StaleLock) -> Result<UnlockOutcome, String> {
-    if process_alive(lock.pid) {
-        return Ok(UnlockOutcome::HeldByOther {
-            reason: Some(lock_reason(lock.pid, &lock.session_id)),
-        });
+/// The locks that name a `gvade` that no longer holds them: its pid is not running, or a process that started after
+/// the session has it (the same judgement as the start's, `sessions::lock_holder_running`).
+fn stale_held(
+    git: &GitCli,
+    root: &Path,
+    records: &[SessionRecord],
+) -> Result<Vec<StaleLock>, String> {
+    let all = stale_locks(git, root, &|_| false).map_err(|error| strings::git_error(&error))?;
+    Ok(all
+        .into_iter()
+        .filter(|lock| {
+            let created = records
+                .iter()
+                .find(|one| one.id == lock.session_id)
+                .map(|one| one.created);
+            !sessions::lock_holder_running(lock.pid, created)
+        })
+        .collect())
+}
+
+/// Undoes a stale lock: its holder is judged again first, so a `gvade` that runs again keeps its lock, and core
+/// undoes only the very lock that was listed.
+fn unlocking(
+    root: &Path,
+    lock: &StaleLock,
+    created: Option<SystemTime>,
+) -> Result<UnlockOutcome, String> {
+    if sessions::lock_holder_running(lock.pid, created) {
+        return Err(strings::cleanup_holder_running(lock.pid));
     }
     unlock_stale(&GitCli::default(), root, lock).map_err(|error| strings::git_error(&error))
 }

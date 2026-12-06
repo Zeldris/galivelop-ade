@@ -160,6 +160,11 @@ What is still open; the log only points here. Add and remove items in this file.
 - `crates/gvade/src/strings.rs` (forced-remove confirmation): says «{name}-head (a detached HEAD)», but core writes `-head` whenever HEAD is not the branch tip, and with the name taken the number goes before the suffix (`{name}-2-wip`); reword.
 - `crates/gvade/tests/session_cleanup_view.rs`: no tests for switching workspace or reopening the view with a removal or confirmation pending, nor for the Err path (text under refused and re-read; notice when the view is closed).
 
+## T7 D2b (minor, from the review)
+
+- `crates/gvade/src/model.rs` (`unlocked`): it filters by `view.ticket`, but any `load_cleanup` with the Unlock in flight changes the ticket (Forget in `forget_session`, the end of a Removal), so with the view open on the same root the Unlock's `HeldByOther`/`Err` is lost silently. Fix: filter by root (and by the view still being open) instead of by the read's ticket, or give the Unlock its own ticket; test: Forget while the Unlock is in flight with the lock already changed => `refused` is still shown.
+- `crates/gvade/src/strings.rs` (`cleanup_stale`): the stale-lock listing is not limited to this state's recorded sessions. A live gvade in another pid namespace (a container, flatpak, the `gvade-build` box) looks dead and its Unlock is offered; never done on its own, as criterion 5 asks, but the text claims "which is not running"; reword it to what is known (the pid is not running here).
+
 ## Workflow (for the workflow repo)
 
 - The ~30 tool-call cap of the `gw-orchestrate-dealer` brief is only a line in the brief and nothing enforces it: the T7 C4a worker reached 43 calls (563 changed lines) before stopping. Add a counter or hook that stops a subagent at the cap.
