@@ -1822,7 +1822,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-203
 - Refs: T7
-- Status: open
+- Status: answered
 - Asked: 2026-12-06
 - Question: T7 D2b: Forget in the cleanup view drops the session record but not git's worktree entry (git worktree prune would), because core's forget_entry is private and remove() also deletes the branch. a) add a public core::session::cleanup::forget(git, record) and call it from a job; b) leave the git entry (git prunes it on its own after gc.worktreePruneExpire) and say so in the view.
 - Recommendation: a: add a small public core function (forget_entry plus a check against the worktree list, like drop_worktree), called from a job; the session record and the git entry go together
+- Answer: a
+- Answered: 2026-12-06
