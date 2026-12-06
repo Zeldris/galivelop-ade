@@ -72,7 +72,7 @@ fn use_window_title(model: State<Model>) {
 
 /// The root component of the window, over the `git` and the state file it is given.
 pub fn app(git: SharedGit, state_file: Option<StateFile>) -> impl Fn() -> Element + 'static {
-    app_in(git, state_file, FolderPicker::native(), false)
+    app_in(git, state_file, FolderPicker::native(), false, None)
 }
 
 /// [`app`] with the folder dialog it is given.
@@ -81,7 +81,17 @@ pub fn app_with(
     state_file: Option<StateFile>,
     picker: FolderPicker,
 ) -> impl Fn() -> Element + 'static {
-    app_in(git, state_file, picker, false)
+    app_in(git, state_file, picker, false, None)
+}
+
+/// [`app_with`] offering `agents` in the new-session dialog instead of those found on the `PATH`.
+pub fn app_offering(
+    git: SharedGit,
+    state_file: Option<StateFile>,
+    picker: FolderPicker,
+    agents: Vec<gvade_core::agent::offered::Offered>,
+) -> impl Fn() -> Element + 'static {
+    app_in(git, state_file, picker, false, Some(agents))
 }
 
 /// `retitle` keeps the title of a real window as the model says; a headless run has no window to retitle.
@@ -90,10 +100,17 @@ fn app_in(
     state_file: Option<StateFile>,
     picker: FolderPicker,
     retitle: bool,
+    agents: Option<Vec<gvade_core::agent::offered::Offered>>,
 ) -> impl Fn() -> Element + 'static {
     move || {
         use_provide_context(|| picker.clone());
-        let model = use_model(&git, state_file.as_ref());
+        let mut model = use_model(&git, state_file.as_ref());
+        let given = agents.clone();
+        use_hook(move || {
+            if let Some(agents) = given {
+                model.write().set_agents(agents);
+            }
+        });
         // Held here so that they outlive a visit to the welcome screen.
         let tree_width = use_state(|| ARBOL_ANCHO);
         let tree_hidden = use_state(|| false);
@@ -124,6 +141,11 @@ fn app_in(
             .iter()
             .fold(root, |root, family| root.font_family(*family))
             .child(screen)
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model.read().new_session().is_some())
+                .then_some(views::new_session::NewSessionDialog),
+            )
             .into_element()
     }
 }
@@ -135,6 +157,7 @@ pub fn window() -> WindowConfig {
         StateFile::in_config_dir(),
         FolderPicker::native(),
         true,
+        None,
     ))
     .with_title(gvade_core::app_name())
     .with_size(

@@ -28,6 +28,8 @@ pub enum Shortcut {
     ToggleTree,
     /// Ctrl+I.
     ToggleWorkflowBand,
+    /// Ctrl+N: the new-session dialog of the active workspace.
+    NewSession,
 }
 
 /// The shortcut that `key` with `modifiers` is, if any. The letters are held with Ctrl (Cmd on macOS) and neither Alt
@@ -54,6 +56,7 @@ pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
                 ("w", Shortcut::CloseWorkspace),
                 ("b", Shortcut::ToggleTree),
                 ("i", Shortcut::ToggleWorkflowBand),
+                ("n", Shortcut::NewSession),
             ]
             .into_iter()
             .find_map(|(wanted, found)| letter.eq_ignore_ascii_case(wanted).then_some(found))
@@ -94,7 +97,20 @@ pub(crate) fn run(
         {
             model.write().toggle_band();
         }
-        Shortcut::CloseWorkspace | Shortcut::ToggleTree | Shortcut::ToggleWorkflowBand => {}
+        Shortcut::NewSession if in_workspace => {
+            let active = model
+                .peek()
+                .state()
+                .active_workspace()
+                .map(Path::to_path_buf);
+            if let Some(root) = active {
+                model.write().open_new_session(&root);
+            }
+        }
+        Shortcut::CloseWorkspace
+        | Shortcut::ToggleTree
+        | Shortcut::ToggleWorkflowBand
+        | Shortcut::NewSession => {}
     }
 }
 

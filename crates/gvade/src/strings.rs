@@ -436,3 +436,27 @@ pub const fn session_state(shown: crate::sessions::Shown) -> &'static str {
 pub fn running_sessions(count: usize) -> String {
     format!("{count} running")
 }
+
+/// The sidebar entry that opens the new-session dialog of a workspace.
+pub fn new_session_in(workspace: &str) -> String {
+    format!("New session in {workspace}")
+}
+
+pub const NEW_SESSION_DIALOG: &str = "New session";
+pub const NEW_SESSION_SIGN: &str = "+ New session";
+pub const SESSION_NAME_FIELD: &str = "Session name";
+pub const SESSION_PROMPT_FIELD: &str = "First prompt (optional)";
+pub const CREATE_SESSION: &str = "Create";
+pub const CANCEL: &str = "Cancel";
+pub const STARTING_SESSION: &str = "Starting the session\u{2026}";
+pub const NO_AGENT: &str = "No agent is installed: none of the supported programs is on the PATH.";
+
+/// The base line of the dialog.
+pub fn session_base(base: &str) -> String {
+    format!("Base: {base}")
+}
+
+/// The agent chosen in the dialog.
+pub fn session_agent(name: &str) -> String {
+    format!("Agent: {name}")
+}

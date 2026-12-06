@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use gvade_core::session::{OpenSessions, SessionRecord};
+use gvade_core::agent::offered::{Offered, offered};
+use gvade_core::git::GitCli;
+use gvade_core::session::{OpenSessions, SessionRecord, suggested_name};
 
 use gvade_core::content::{self, Content};
 use gvade_core::git::{Git, Head};
@@ -334,6 +336,35 @@ pub struct Model {
     start_tickets: u64,
     /// How each start asked for went; a start is absent until its job answers.
     starts: BTreeMap<u64, StartState>,
+    /// The agents whose program was found, for the new-session dialog.
+    agents: Vec<Offered>,
+    /// The new-session dialog, while it is open.
+    new_session: Option<NewSession>,
+}
+
+/// The new-session dialog (T7 done-when 13): what the model knows for it; the name and the prompt are the view's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSession {
+    pub root: PathBuf,
+    /// The name it starts with (done-when 2).
+    pub suggested: String,
+    /// The base the session is cut from: the branch HEAD is on and its short hash.
+    pub base: String,
+    /// What the person should know before creating (done-when 3 and 4).
+    pub notices: Vec<String>,
+    /// The agents offered: id and name.
+    pub agents: Vec<(String, &'static str)>,
+    /// The start asked for, while it has not answered.
+    ticket: Option<u64>,
+    /// Why the last start was refused or failed.
+    pub error: Option<String>,
+}
+
+impl NewSession {
+    /// Whether a start is waiting for its answer.
+    pub fn starting(&self) -> bool {
+        self.ticket.is_some()
+    }
 }
 
 /// How a session start went.
@@ -396,6 +427,8 @@ impl Model {
             live_ids: BTreeSet::new(),
             start_tickets: 0,
             starts: BTreeMap::new(),
+            agents: offered(),
+            new_session: None,
         };
         // The active one is scanned first.
         let active = model.state.active_workspace().map(Path::to_path_buf);
@@ -854,12 +887,95 @@ impl Model {
         ticket
     }
 
+    /// Replaces the agents the dialog offers.
+    pub fn set_agents(&mut self, agents: Vec<Offered>) {
+        self.agents = agents;
+    }
+
+    /// The new-session dialog, when open.
+    pub fn new_session(&self) -> Option<&NewSession> {
+        self.new_session.as_ref()
+    }
+
+    /// Opens the dialog for the workspace at `root`; nothing when it is not a usable workspace or one is open.
+    pub fn open_new_session(&mut self, root: &Path) {
+        let ready = self
+            .sessions
+            .get(root)
+            .is_some_and(|open| matches!(open.status, Status::Ready(_)));
+        if !ready || self.new_session.is_some() {
+            return;
+        }
+        let git = GitCli::default();
+        let (base, notices) = preview(root);
+        self.new_session = Some(NewSession {
+            root: root.to_path_buf(),
+            suggested: suggested_name(&git, root),
+            base,
+            notices,
+            agents: self
+                .agents
+                .iter()
+                .map(|agent| (agent.id.to_owned(), agent.name))
+                .collect(),
+            ticket: None,
+            error: None,
+        });
+    }
+
+    /// Closes the dialog; a start already asked for goes on and adds its session.
+    pub fn close_new_session(&mut self) {
+        self.new_session = None;
+    }
+
+    /// Asks to start the session the dialog describes; nothing while a start waits. A refusal comes back in the
+    /// dialog's `error`, and the dialog closes when the session has started.
+    pub fn submit_new_session(&mut self, name: &str, agent: &str, prompt: &str) {
+        let Some(dialog) = self
+            .new_session
+            .as_mut()
+            .filter(|dialog| !dialog.starting())
+        else {
+            return;
+        };
+        let Some(offered) = self.agents.iter().find(|one| one.id == agent).cloned() else {
+            dialog.error = Some(strings::NO_AGENT.to_owned());
+            return;
+        };
+        dialog.error = None;
+        let root = dialog.root.clone();
+        let request = StartRequest {
+            root,
+            name: name.trim().to_owned(),
+            agent: offered.id.to_owned(),
+            make_agent: Box::new(move || offered.agent()),
+            prompt: Some(prompt.trim().to_owned()).filter(|text| !text.is_empty()),
+        };
+        let ticket = self.start_session(request);
+        if let Some(dialog) = self.new_session.as_mut() {
+            dialog.ticket = Some(ticket);
+        }
+    }
+
     /// How the start with this ticket stands.
     pub fn start_state(&self, ticket: u64) -> Option<&StartState> {
         self.starts.get(&ticket)
     }
 
     fn started(&mut self, ticket: u64, result: Result<Box<Started>, String>) {
+        if let Some(dialog) = self
+            .new_session
+            .as_mut()
+            .filter(|d| d.ticket == Some(ticket))
+        {
+            match &result {
+                Ok(_) => self.new_session = None,
+                Err(reason) => {
+                    dialog.ticket = None;
+                    dialog.error = Some(reason.clone());
+                }
+            }
+        }
         match result {
             Ok(started) => {
                 let Started {
@@ -965,4 +1081,53 @@ fn row_of(record: &SessionRecord) -> SessionRow {
         agent: record.agent.clone(),
         shown: Shown::of(record),
     }
+}
+
+/// What the new-session dialog shows before the session exists (done-when 13): the base, as the branch HEAD is on
+/// and its short hash, and the notices creation will give (3 and 4) that can be known now.
+fn preview(root: &Path) -> (String, Vec<String>) {
+    let text = |args: &[&str]| git_text(root, args);
+    let hash = text(&["rev-parse", "--short=7", "--verify", "HEAD"]);
+    let branch = text(&["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let base = match (branch, hash) {
+        (Some(branch), Some(hash)) => format!("{branch} ({hash})"),
+        (None, Some(hash)) => format!("detached ({hash})"),
+        (Some(branch), None) => branch,
+        (None, None) => String::new(),
+    };
+    let mut notices = Vec::new();
+    let dirty =
+        text(&["status", "--porcelain", "--untracked-files=normal"]).is_some_and(|s| !s.is_empty());
+    if dirty {
+        notices.push(gvade_core::session::SessionNotice::UncommittedChangesNotCarried.to_string());
+    }
+    if let Some(value) = text(&["config", "--get", "core.hooksPath"])
+        && (Path::new(&value).is_absolute() || value.starts_with('~'))
+    {
+        notices.push(gvade_core::session::SessionNotice::AbsoluteHooksPath { value }.to_string());
+    }
+    (base, notices)
+}
+
+/// What `git <args>` prints in `root`, trimmed, when it succeeds. As the core runs git: no fsmonitor program, no lazy
+/// fetch, no console window.
+fn git_text(root: &Path, args: &[&str]) -> Option<String> {
+    let mut command = std::process::Command::new("git");
+    command
+        .env("LC_ALL", "C")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "")
+        .args(["-c", "core.fsmonitor=false", "-C"])
+        .arg(root)
+        .args(args)
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: a windowed app must not flash a console on every call.
+        // brand: allowed, a Windows process creation flag, not a colour
+        command.creation_flags(0x0800_0000);
+    }
+    let output = command.output().ok().filter(|out| out.status.success())?;
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
