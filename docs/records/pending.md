@@ -134,6 +134,20 @@ What is still open; the log only points here. Add and remove items in this file.
 - `views/keyboard.rs`: Ctrl+C with no selection and no turn is swallowed; Enter with Ctrl or Alt also sends (only Shift is checked).
 - Observation (T7 C4a): the input has no rendered UI test (multiline height, wrapping, emptying after Send are untried by hand).
 
+## T7 C4b2 (minor, from the review)
+
+- `crates/gvade/tests/session_close.rs`: done (fixed). Open minors:
+- `views/close_confirm.rs`: not a real modal: only the card is focusable, global shortcuts (Ctrl+W, Ctrl+Tab, new session) still run behind it, and focus goes to the card, not to "No, keep it". Gate the keyboard handler on `pending_close` and autofocus No.
+- `model.rs` `request_close` on a root not open sets `closing` (invisible) and a second request replaces the first; return `Closed` when the root is not in `self.sessions`. `close()` returns early for such a root, so live sessions of it would not be closed (fine today).
+- `views/keyboard.rs:148-150`, `sidebar.rs:386-388`: redundant `{ ...; }` blocks around `request_close`.
+- Esc closes via `on_global_key_down` and also fires when the session input (Stop/Esc) has focus: check it does not double-act.
+- App exit is not hooked: needs Freya `WindowConfig::with_on_close`, a bridge shared between `window()` and `app_in` so the handler reaches the model, then `close_all` (ask first when a turn runs).
+
+## T7 C4b1 (minor, from the review)
+
+- `model.rs` `select()` writes the answer to the agent's stdin under `model.write()` on the UI thread (a stuck child freezes the window), like `send_prompt`.
+- A request the agent withdrew is not detectable: the box keeps showing it until answered, and the answer is then not delivered.
+
 ## Workflow (for the workflow repo)
 
 - The ~30 tool-call cap of the `gw-orchestrate-dealer` brief is only a line in the brief and nothing enforces it: the T7 C4a worker reached 43 calls (563 changed lines) before stopping. Add a counter or hook that stops a subagent at the cap.

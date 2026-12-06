@@ -10,15 +10,23 @@ use std::time::SystemTime;
 
 use common::*;
 use gvade::model::{CloseRequest, Model, Screen, Sent};
-use gvade_core::agent::acp::SessionId;
-use gvade_core::agent::permission::PermissionPolicy;
-use gvade_core::agent::{Agent, AgentError, AgentEvent};
+use gvade_core::agent::acp::{
+    PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
+    SessionId, StopReason, ToolCallUpdate, ToolCallUpdateFields,
+};
+use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
+use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
 use gvade_core::git::GitCli;
 use gvade_core::session::{LiveSession, SessionRecord, create_session};
 use gvade_core::workspace::Workspace;
 
+type Answers = Receiver<RequestPermissionOutcome>;
+
 struct Fake {
     closes: Arc<Mutex<usize>>,
+    /// A request's answers, read by `close` to record whether it was already answered when the agent closed.
+    probe: Arc<Mutex<Option<Answers>>>,
+    at_close: Arc<Mutex<Vec<bool>>>,
 }
 
 impl Agent for Fake {
@@ -40,6 +48,15 @@ impl Agent for Fake {
     }
     fn close(&mut self) -> Result<(), AgentError> {
         *self.closes.lock().expect("lock") += 1;
+        let answered = self
+            .probe
+            .lock()
+            .expect("lock")
+            .as_ref()
+            .is_some_and(|answers| {
+                matches!(answers.try_recv(), Ok(RequestPermissionOutcome::Cancelled))
+            });
+        self.at_close.lock().expect("lock").push(answered);
         Ok(())
     }
 }
@@ -48,7 +65,9 @@ struct World {
     model: Model,
     root: std::path::PathBuf,
     closes: Arc<Mutex<usize>>,
-    _events: Vec<Sender<AgentEvent>>,
+    probe: Arc<Mutex<Option<Answers>>>,
+    at_close: Arc<Mutex<Vec<bool>>>,
+    events: Vec<Sender<AgentEvent>>,
     _dir: tempfile::TempDir,
 }
 
@@ -72,6 +91,8 @@ fn world(n: usize, busy: &[usize]) -> World {
     model.open(&root).expect("opens");
     settle(&mut model);
     let closes = Arc::new(Mutex::new(0));
+    let probe = Arc::new(Mutex::new(None));
+    let at_close = Arc::new(Mutex::new(Vec::new()));
     let mut senders = Vec::new();
     for index in 0..n {
         let id = format!("s{index}");
@@ -79,6 +100,8 @@ fn world(n: usize, busy: &[usize]) -> World {
         let (sender, receiver) = mpsc::channel();
         let agent = Fake {
             closes: closes.clone(),
+            probe: probe.clone(),
+            at_close: at_close.clone(),
         };
         let live = LiveSession::new(&id, &root, &created.worktree, Box::new(agent), receiver);
         let record = SessionRecord {
@@ -106,7 +129,9 @@ fn world(n: usize, busy: &[usize]) -> World {
         model,
         root,
         closes,
-        _events: senders,
+        probe,
+        at_close,
+        events: senders,
         _dir: dir,
     }
 }
@@ -117,6 +142,83 @@ fn with_no_turn_running_it_closes_at_once() {
     assert_eq!(w.model.request_close(&w.root.clone()), CloseRequest::Closed);
     assert!(w.model.pending_close().is_none());
     assert_eq!(w.model.screen(), Screen::Welcome);
+    assert_eq!(*w.closes.lock().expect("lock"), 1);
+    assert!(
+        w.model
+            .session_view("s0")
+            .expect("view")
+            .record
+            .ended
+            .is_some()
+    );
+}
+
+/// The agent asks for permission on session `s0`, as the adapters do.
+fn ask(w: &mut World) -> (PermissionDesk, Answers) {
+    let desk = PermissionDesk::new(w.model.requests("s0").policy());
+    let (sender, answers) = mpsc::channel();
+    let request = RequestPermissionRequest::new(
+        "s",
+        ToolCallUpdate::new("t", ToolCallUpdateFields::new().title("Run ls".to_owned())),
+        vec![PermissionOption::new(
+            "allow",
+            "Allow",
+            PermissionOptionKind::AllowOnce,
+        )],
+    );
+    desk.ask(&request, move |outcome| {
+        let _ = sender.send(outcome);
+    });
+    w.model.pump_sessions();
+    (desk, answers)
+}
+
+#[test]
+fn a_held_request_with_no_turn_running_asks_and_yes_answers_it_cancelled() {
+    let mut w = world(1, &[]);
+    let root = w.root.clone();
+    let (_desk, answers) = ask(&mut w);
+    assert_eq!(
+        w.model.request_close(&root),
+        CloseRequest::NeedsConfirm { running: 1 }
+    );
+    assert!(answers.try_recv().is_err(), "nothing answered before yes");
+    w.model.confirm_close();
+    assert!(matches!(
+        answers.try_recv(),
+        Ok(RequestPermissionOutcome::Cancelled)
+    ));
+}
+
+#[test]
+fn the_held_request_is_cancelled_before_the_agent_closes() {
+    let mut w = world(1, &[]);
+    let root = w.root.clone();
+    let (_desk, answers) = ask(&mut w);
+    *w.probe.lock().expect("lock") = Some(answers);
+    w.model.request_close(&root);
+    w.model.confirm_close();
+    assert_eq!(*w.at_close.lock().expect("lock"), [true]);
+}
+
+#[test]
+fn when_the_turn_ends_with_the_dialog_open_the_workspace_closes_without_asking() {
+    let mut w = world(1, &[0]);
+    let root = w.root.clone();
+    assert_eq!(
+        w.model.request_close(&root),
+        CloseRequest::NeedsConfirm { running: 1 }
+    );
+    w.events[0]
+        .send(AgentEvent::TurnEnded {
+            stop_reason: StopReason::EndTurn,
+            spend: Spend::default(),
+        })
+        .expect("sent");
+    w.model.pump_sessions();
+    assert!(w.model.pending_close().is_none());
+    assert_eq!(w.model.screen(), Screen::Welcome);
+    assert_eq!(*w.closes.lock().expect("lock"), 1);
 }
 
 #[test]

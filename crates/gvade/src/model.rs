@@ -812,6 +812,10 @@ impl Model {
             .filter(|one| one.workspace_root == root)
             .map(|one| one.id.clone())
             .collect();
+        // Held requests are answered `cancelled` while the agent is still alive to hear it.
+        for id in &ids {
+            self.cancel_permissions(id);
+        }
         self.live.close_workspace(
             root,
             &GitCli::default(),
@@ -820,7 +824,6 @@ impl Model {
             SystemTime::now(),
         );
         for id in &ids {
-            self.cancel_permissions(id);
             self.requests.remove(id);
         }
         if self.closing.as_deref() == Some(root) {
@@ -1408,6 +1411,21 @@ impl Model {
     ///
     /// Says whether anything changed: a tick that found nothing must not notify, or the pane redraws for nothing.
     pub fn pump_sessions(&mut self) -> bool {
+        let changed = self.pump_events();
+        // The dialog asked because something was in the way; when that ends (the turn finished, the request was
+        // answered) there is nothing left to confirm: the workspace closes as the person asked.
+        let waiting = self
+            .closing
+            .clone()
+            .filter(|root| self.sessions.contains_key(root) && self.sessions_in_the_way(root) == 0);
+        if let Some(root) = waiting {
+            self.close(&root);
+            return true;
+        }
+        changed
+    }
+
+    fn pump_events(&mut self) -> bool {
         // A session that ended (its agent is gone) leaves no request waiting: fail closed. The pump answers nothing
         // else; a request is the person's to answer.
         let ended: Vec<String> = self
