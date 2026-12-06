@@ -176,6 +176,7 @@ What is still open; the log only points here. Add and remove items in this file.
 ## T7 close (minor, from the Windows CI fix of PR #3)
 
 - `crates/gvade-core/src/session/lock.rs` (`same_path`): canonicalises both sides but falls back to the raw path when one is gone, so on Windows a deleted worktree (`C:/…` from git against `\\?\C:\…` or a different case) may not match. Fix: canonicalise the parent and keep the missing leaf, as the `canon` helper of `crates/gvade-core/tests/session_cleanup.rs` does; test on the Windows CI with a gone folder.
+- `crates/gvade/src/model.rs` (`submit_new_session`): Enter or Create while the dialog's preview is pending is dropped without a word (the button is disabled, but Enter on a field is not); seen as a Windows CI timeout in `enter_on_a_bad_name_shows_why_in_the_dialog`. Fix: keep the request and submit when the preview lands, or show «waiting for the preview».
 
 ## Workflow (for the workflow repo)
 

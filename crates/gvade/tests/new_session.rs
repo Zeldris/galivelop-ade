@@ -332,6 +332,11 @@ fn enter_on_a_bad_name_shows_why_in_the_dialog() {
     place.open("project");
     let mut window = opened_on(&place);
     window.click(&strings::new_session_in("project"));
+    // Create waits for the preview (slow on Windows): type once the base is shown.
+    let empty = strings::session_base("");
+    window.wait("the preview", |window| {
+        window.shows_where(|shown| shown.starts_with(&empty) && shown.len() > empty.len())
+    });
     window.click(strings::SESSION_NAME_FIELD);
     window.press(Key::Character("?".into()), Modifiers::default());
     window.key(NamedKey::Enter);
