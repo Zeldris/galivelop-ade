@@ -1183,6 +1183,8 @@ impl Model {
         self.live_ids.insert(record.id.clone());
         self.state.add_session(record);
         self.live.add(live);
+        // The pump saves only when it changed something: the new record is written now.
+        self.save();
     }
 
     /// Opens the pane of a session: it takes the file view's place and the tree shows its worktree.
@@ -1247,12 +1249,17 @@ impl Model {
     }
 
     /// Reads what the running sessions sent and records their states; the interface calls it a few times a second.
-    pub fn pump_sessions(&mut self) {
+    ///
+    /// Says whether anything changed: a tick that found nothing must not notify, or the pane redraws for nothing.
+    pub fn pump_sessions(&mut self) -> bool {
         if !self.has_live_sessions() {
-            return;
+            return false;
         }
-        self.live.pump(&mut self.state, SystemTime::now());
-        self.save();
+        let changed = self.live.pump(&mut self.state, SystemTime::now());
+        if changed {
+            self.save();
+        }
+        changed
     }
 
     /// Whether some session's agent runs in this process.

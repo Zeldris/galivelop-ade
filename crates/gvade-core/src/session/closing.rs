@@ -132,13 +132,22 @@ impl LiveSession {
 
     /// Reads every event waiting and records the state it leads to in `app`. Returns the state now.
     pub fn pump(&mut self, app: &mut AppState, now: SystemTime) -> Option<SessionState> {
+        self.pump_changes(app, now);
+        self.tracker.state()
+    }
+
+    /// [`Self::pump`], saying whether it changed anything: the transcript, a record or the worktree's lock.
+    pub fn pump_changes(&mut self, app: &mut AppState, now: SystemTime) -> bool {
+        let mut changed_any = false;
         while let Ok(event) = self.events.try_recv() {
+            changed_any = true;
             self.transcript.apply(&event);
             let changed = self.tracker.event(&event);
             self.record(app, now, changed);
         }
         if let Some(desk) = &self.desk {
             let changed = self.tracker.sync_pending(desk.pending());
+            changed_any |= changed.is_some();
             self.record(app, now, changed);
         }
         if let Some(id) = self.agent.session_id()
@@ -147,13 +156,15 @@ impl LiveSession {
                 .is_some_and(|one| one.agent_session_id.is_none())
         {
             app.set_agent_session_id(&self.id, &id.to_string());
+            changed_any = true;
         }
         if self.tracker.is_over()
             && let Some((git, pid)) = self.owner.clone()
         {
+            changed_any |= self.unlock.is_none();
             self.release(&git, pid);
         }
-        self.tracker.state()
+        changed_any
     }
 
     /// Sends a prompt; the session is working until its turn ends.
@@ -248,11 +259,13 @@ impl OpenSessions {
         self.sessions.iter_mut().find(|one| one.id == id)
     }
 
-    /// Reads the waiting events of every session into `app`.
-    pub fn pump(&mut self, app: &mut AppState, now: SystemTime) {
+    /// Reads the waiting events of every session into `app`; says whether anything changed.
+    pub fn pump(&mut self, app: &mut AppState, now: SystemTime) -> bool {
+        let mut changed = false;
         for session in &mut self.sessions {
-            session.pump(app, now);
+            changed |= session.pump_changes(app, now);
         }
+        changed
     }
 
     /// The ids of the sessions of `workspace` (all of them when `None`) that closing would cut in a turn: what

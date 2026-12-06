@@ -20,6 +20,9 @@ fn text(content: String, size: f32, ink: Rgba) -> Label {
         .color(theme::color(ink))
 }
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 /// The pane of the open session.
 #[derive(PartialEq)]
 pub struct SessionPane;
@@ -44,7 +47,10 @@ impl Component for SessionPane {
                 .padding(ESPACIO_12)
                 .child(text(note.to_owned(), LETRA_85, OSCURO.texto_3));
         }
-        if *following.peek() {
+        // Only a transcript that changed moves the view: a render for another reason leaves where it is.
+        let seen = use_hook(|| Rc::new(Cell::new(0_u64)));
+        let version = view.transcript.version();
+        if seen.replace(version) != version && *following.peek() {
             scroll.scroll_to(ScrollPosition::End, Direction::Vertical);
         }
         let rows: Vec<Element> = view.transcript.entries().iter().map(entry).collect();
@@ -76,6 +82,9 @@ fn entry(entry: &Entry) -> Element {
         Entry::Agent(words) => text(words.clone(), LETRA_85, OSCURO.tinta).into_element(),
         Entry::Thought(words) => Thought(words.clone()).into_element(),
         Entry::Tool(tool) => tool_line(tool),
+        Entry::Trimmed(count) => {
+            text(strings::history_trimmed(*count), LETRA_75, OSCURO.texto_3).into_element()
+        }
         Entry::Plan(items) => {
             let mut list = rect().width(Size::fill()).child(text(
                 strings::PLAN.to_owned(),

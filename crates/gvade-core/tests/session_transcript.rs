@@ -167,3 +167,94 @@ fn a_later_turn_with_usage_but_no_cost_keeps_the_known_cost() {
     assert_eq!(spend.cost.map(|c| c.amount), Some(2.0));
     assert_eq!(spend.usage.map(|u| u.total_tokens), Some(30));
 }
+
+fn tool_call(id: &str) -> AgentEvent {
+    update(SessionUpdate::ToolCall(ToolCall::new(
+        id.to_owned(),
+        format!("call {id}"),
+    )))
+}
+
+#[test]
+fn a_long_history_is_cut_behind_a_marker_and_stays_within_its_cap() {
+    use gvade_core::session::transcript::{KEEP_ENTRIES, MAX_ENTRIES, Transcript};
+    let mut transcript = Transcript::new();
+    let total = MAX_ENTRIES * 3;
+    for n in 0..total {
+        transcript.push_user(&format!("m{n}"));
+        // Chunks of another sort in between keep each message its own entry.
+        transcript.apply(&update(SessionUpdate::AgentMessageChunk(text("a"))));
+    }
+    let entries = transcript.entries();
+    assert!(entries.len() <= MAX_ENTRIES, "{}", entries.len());
+    assert!(entries.len() >= KEEP_ENTRIES);
+    let Entry::Trimmed(dropped) = entries[0] else {
+        panic!("no marker: {:?}", entries[0]);
+    };
+    assert_eq!(dropped + entries.len() - 1, total * 2);
+    assert_eq!(
+        entries.last(),
+        Some(&Entry::Agent("a".to_owned())),
+        "the newest is kept"
+    );
+}
+
+#[test]
+fn a_tool_update_after_the_history_was_cut_finds_its_call_or_is_ignored() {
+    use gvade_core::session::transcript::{MAX_ENTRIES, Transcript};
+    let mut transcript = Transcript::new();
+    transcript.apply(&tool_call("old"));
+    for n in 0..MAX_ENTRIES {
+        transcript.apply(&tool_call(&format!("t{n}")));
+    }
+    let done = ToolCallUpdateFields::new().status(ToolCallStatus::Completed);
+    // The first call was dropped: its late update changes nothing and does not panic.
+    let before = transcript.entries().to_vec();
+    transcript.apply(&update(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+        "old".to_owned(),
+        done.clone(),
+    ))));
+    assert_eq!(transcript.entries(), before.as_slice());
+    // A call that was kept is updated in place, and no other.
+    let last = format!("t{}", MAX_ENTRIES - 1);
+    transcript.apply(&update(SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
+        last.clone(),
+        done,
+    ))));
+    let completed: Vec<_> = transcript
+        .entries()
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Tool(tool) if tool.status == ToolCallStatus::Completed => Some(tool.id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(completed, vec![last]);
+    // The plan is still found after a cut: it is replaced, not added again.
+    for _ in 0..MAX_ENTRIES {
+        transcript.apply(&update(plan(false)));
+        transcript.apply(&tool_call("again"));
+    }
+    transcript.apply(&update(plan(true)));
+    let plans = transcript
+        .entries()
+        .iter()
+        .filter(|e| matches!(e, Entry::Plan(_)))
+        .count();
+    assert_eq!(plans, 1);
+}
+
+#[test]
+fn a_huge_message_is_cut_with_a_marker() {
+    use gvade_core::session::transcript::{CUT_TEXT, MAX_TEXT_BYTES, Transcript};
+    let mut transcript = Transcript::new();
+    let piece = "é".repeat(MAX_TEXT_BYTES / 2 + 10);
+    for _ in 0..3 {
+        transcript.apply(&update(SessionUpdate::AgentMessageChunk(text(&piece))));
+    }
+    let Entry::Agent(words) = &transcript.entries()[0] else {
+        panic!("not a message");
+    };
+    assert!(words.len() <= MAX_TEXT_BYTES + CUT_TEXT.len());
+    assert!(words.ends_with(CUT_TEXT));
+}

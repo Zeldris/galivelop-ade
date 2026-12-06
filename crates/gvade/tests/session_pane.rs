@@ -213,3 +213,18 @@ fn a_session_of_an_earlier_run_says_it_is_not_running_and_has_no_cost() {
     assert_eq!(live.note(), None);
     assert_eq!(live.cost(), "unknown");
 }
+
+#[test]
+fn a_pump_with_nothing_new_changes_nothing_and_one_with_an_event_does() {
+    let (mut model, events, _dir) = with_session();
+    // The first tick may record the agent's session id; after that, silence must not notify.
+    model.pump_sessions();
+    assert!(!model.pump_sessions(), "nothing new, nothing to redraw");
+    events
+        .send(update(SessionUpdate::AgentMessageChunk(ContentChunk::new(
+            "Hi".to_owned().into(),
+        ))))
+        .expect("sent");
+    assert!(model.pump_sessions(), "an event changes the transcript");
+    assert!(!model.pump_sessions(), "and then it is quiet again");
+}

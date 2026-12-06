@@ -1,6 +1,9 @@
 //! What a session said and did, kept as the pane shows it (T7 done-when 14, 17): messages and thoughts joined from
 //! their chunks, tool calls updated in place, the plan, and the spend the agent last reported.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use crate::agent::acp::{
     ContentBlock, PlanEntryStatus, SessionUpdate, ToolCallStatus, ToolCallUpdateFields, ToolKind,
 };
@@ -19,7 +22,21 @@ pub enum Entry {
     Tool(ToolEntry),
     /// The plan as last sent: each item with its state.
     Plan(Vec<(String, PlanEntryStatus)>),
+    /// Always the first entry once the history was cut: how many of the oldest entries were dropped.
+    Trimmed(usize),
 }
+
+/// The most entries a transcript keeps; past it the oldest are dropped (see [`KEEP_ENTRIES`]).
+pub const MAX_ENTRIES: usize = 2000;
+
+/// How many entries are left after a cut: a tenth below [`MAX_ENTRIES`], so a cut is not made on every entry.
+pub const KEEP_ENTRIES: usize = MAX_ENTRIES - MAX_ENTRIES / 10;
+
+/// The most bytes one message or thought keeps; the rest of it is cut and the text ends with [`CUT_TEXT`].
+pub const MAX_TEXT_BYTES: usize = 256 * 1024;
+
+/// Ends a message that went past [`MAX_TEXT_BYTES`].
+pub const CUT_TEXT: &str = "\n[...cut]";
 
 /// A tool call: its kind, its title and its state.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,8 +50,14 @@ pub struct ToolEntry {
 /// The transcript of one session.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Transcript {
-    entries: Vec<Entry>,
+    // Shared, so showing the transcript does not copy it; a change copies only while a copy is held.
+    entries: Arc<Vec<Entry>>,
+    /// Where each tool call is in `entries`.
+    tools: HashMap<String, usize>,
+    /// Where the plan is in `entries`.
+    plan: Option<usize>,
     spend: Option<Spend>,
+    version: u64,
 }
 
 impl Transcript {
@@ -53,13 +76,54 @@ impl Transcript {
         self.spend.as_ref()
     }
 
+    /// A number that grows each time the entries or the spend may have changed: a view re-reads only when it did.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
     /// Records what the person sent.
     pub fn push_user(&mut self, text: &str) {
-        self.entries.push(Entry::User(text.to_owned()));
+        self.version += 1;
+        self.push(Entry::User(capped(text)));
+    }
+
+    /// Adds an entry at the end, dropping the oldest ones when the history is too long.
+    fn push(&mut self, entry: Entry) {
+        Arc::make_mut(&mut self.entries).push(entry);
+        if self.entries.len() > MAX_ENTRIES {
+            self.trim();
+        }
+    }
+
+    /// Keeps the newest [`KEEP_ENTRIES`] entries behind a [`Entry::Trimmed`] marker, and finds the tools and the plan again.
+    fn trim(&mut self) {
+        let list = Arc::make_mut(&mut self.entries);
+        let before = match list.first() {
+            Some(Entry::Trimmed(n)) => *n,
+            _ => 0,
+        };
+        let marker = usize::from(before > 0);
+        // The marker takes one place: the cut leaves `KEEP_ENTRIES` entries counting it.
+        let cut = list.len() - (KEEP_ENTRIES - 1);
+        let dropped = cut - marker;
+        list.drain(..cut);
+        list.insert(0, Entry::Trimmed(before + dropped));
+        self.tools.clear();
+        self.plan = None;
+        for (at, entry) in self.entries.iter().enumerate() {
+            match entry {
+                Entry::Tool(tool) => {
+                    self.tools.insert(tool.id.clone(), at);
+                }
+                Entry::Plan(_) => self.plan = Some(at),
+                _ => {}
+            }
+        }
     }
 
     /// Takes in one event of the agent.
     pub fn apply(&mut self, event: &AgentEvent) {
+        self.version += 1;
         match event {
             AgentEvent::Update(update) => self.update(update),
             AgentEvent::TurnEnded { spend, .. } => {
@@ -93,7 +157,12 @@ impl Transcript {
                 };
                 match self.tool_mut(&entry.id) {
                     Some(old) => *old = entry,
-                    None => self.entries.push(Entry::Tool(entry)),
+                    None => {
+                        let id = entry.id.clone();
+                        self.push(Entry::Tool(entry));
+                        // `push` may have cut: the tool is the last entry either way.
+                        self.tools.insert(id, self.entries.len() - 1);
+                    }
                 }
             }
             SessionUpdate::ToolCallUpdate(change) => {
@@ -121,13 +190,12 @@ impl Transcript {
                     .iter()
                     .map(|one| (one.content.clone(), one.status.clone()))
                     .collect();
-                match self
-                    .entries
-                    .iter_mut()
-                    .find(|e| matches!(e, Entry::Plan(_)))
-                {
-                    Some(old) => *old = Entry::Plan(items),
-                    None => self.entries.push(Entry::Plan(items)),
+                match self.plan {
+                    Some(at) => Arc::make_mut(&mut self.entries)[at] = Entry::Plan(items),
+                    None => {
+                        self.push(Entry::Plan(items));
+                        self.plan = Some(self.entries.len() - 1);
+                    }
                 }
             }
             _ => {}
@@ -135,10 +203,11 @@ impl Transcript {
     }
 
     fn tool_mut(&mut self, id: &str) -> Option<&mut ToolEntry> {
-        self.entries.iter_mut().find_map(|entry| match entry {
-            Entry::Tool(tool) if tool.id == id => Some(tool),
+        let at = *self.tools.get(id)?;
+        match Arc::make_mut(&mut self.entries).get_mut(at) {
+            Some(Entry::Tool(tool)) => Some(tool),
             _ => None,
-        })
+        }
     }
 
     /// Joins a text chunk to the last entry when it is of the same sort, else starts one.
@@ -146,12 +215,43 @@ impl Transcript {
         let ContentBlock::Text(text) = block else {
             return;
         };
-        let fresh = make(text.text.clone());
-        match (self.entries.last_mut(), &fresh) {
-            (Some(Entry::User(old)), Entry::User(add))
-            | (Some(Entry::Agent(old)), Entry::Agent(add))
-            | (Some(Entry::Thought(old)), Entry::Thought(add)) => old.push_str(add),
-            _ => self.entries.push(fresh),
+        let list = Arc::make_mut(&mut self.entries);
+        let joined = match (list.last_mut(), make(String::new())) {
+            (Some(Entry::User(old)), Entry::User(_))
+            | (Some(Entry::Agent(old)), Entry::Agent(_))
+            | (Some(Entry::Thought(old)), Entry::Thought(_)) => {
+                append(old, &text.text);
+                true
+            }
+            _ => false,
+        };
+        if !joined {
+            self.push(make(capped(&text.text)));
         }
     }
+}
+
+/// The text cut to [`MAX_TEXT_BYTES`], with [`CUT_TEXT`] at its end when it was.
+fn capped(text: &str) -> String {
+    let mut out = String::new();
+    append(&mut out, text);
+    out
+}
+
+/// Adds `more` to `into` while it stays under [`MAX_TEXT_BYTES`]; what does not fit is cut, once, with a marker.
+fn append(into: &mut String, more: &str) {
+    if into.ends_with(CUT_TEXT) {
+        return;
+    }
+    let room = MAX_TEXT_BYTES.saturating_sub(into.len());
+    if more.len() <= room {
+        into.push_str(more);
+        return;
+    }
+    let mut end = room;
+    while !more.is_char_boundary(end) {
+        end -= 1;
+    }
+    into.push_str(&more[..end]);
+    into.push_str(CUT_TEXT);
 }

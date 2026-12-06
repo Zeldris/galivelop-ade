@@ -474,6 +474,11 @@ pub const COST_UNKNOWN: &str = "unknown";
 pub const SESSION_PANE: &str = "Session";
 pub const THOUGHT: &str = "thinking";
 pub const PLAN: &str = "Plan";
+/// The line that stands for the oldest entries of a long transcript, dropped to keep it bounded.
+pub fn history_trimmed(count: usize) -> String {
+    format!("{count} older entries dropped")
+}
+
 pub const FOLLOW_END: &str = "Jump to the end";
 
 /// The neutral tag of a tool call's kind.

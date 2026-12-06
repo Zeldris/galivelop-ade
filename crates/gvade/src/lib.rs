@@ -34,14 +34,17 @@ pub fn use_model(git: &SharedGit, state_file: Option<&StateFile>) -> State<Model
 /// How often the events of the running sessions are read into the model.
 const SESSION_TICK: std::time::Duration = std::time::Duration::from_millis(250);
 
-fn use_session_ticks(mut model: State<Model>) {
+fn use_session_ticks(model: State<Model>) {
     use_hook(move || {
         spawn_in_window(async move {
             loop {
                 blocking::unblock(|| std::thread::sleep(SESSION_TICK)).await;
                 // Peeking does not subscribe: only a tick that finds sessions writes.
                 if model.peek().has_live_sessions() {
-                    model.write().pump_sessions();
+                    // Notifies only when the pump changed something.
+                    model
+                        .into_writable()
+                        .write_if(|mut model| model.pump_sessions());
                 }
             }
         });
