@@ -8,8 +8,8 @@ use gvade_core::tokens::{
     ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, LETRA_100, OSCURO, Rgba,
 };
 
-use super::widgets::{action, scrollbar};
-use crate::model::{Model, SessionView};
+use super::widgets::{action, field, scrollbar};
+use crate::model::{Model, Sent, SessionView};
 use crate::{strings, theme};
 
 fn text(content: String, size: f32, ink: Rgba) -> Label {
@@ -53,12 +53,16 @@ impl Component for SessionPane {
         if seen.replace(version) != version && *following.peek() {
             scroll.scroll_to(ScrollPosition::End, Direction::Vertical);
         }
+        let input = SessionInput {
+            id: view.record.id.clone(),
+            running: view.turn_running,
+        };
         let rows: Vec<Element> = view.transcript.entries().iter().map(entry).collect();
         let jump =
             (!*following.read()).then(|| action(strings::FOLLOW_END, move || following.set(true)));
-        rect()
-            .expanded()
-            .a11y_alt(strings::SESSION_PANE)
+        let log = rect()
+            .width(Size::fill())
+            .height(Size::flex(1.))
             .on_wheel(move |event: Event<WheelEventData>| {
                 if event.delta_y > 0. {
                     following.set(false);
@@ -71,7 +75,62 @@ impl Component for SessionPane {
                     .spacing(ESPACIO_8)
                     .children(rows),
             )
-            .maybe_child(jump)
+            .maybe_child(jump);
+        rect()
+            .expanded()
+            .a11y_alt(strings::SESSION_PANE)
+            .child(log)
+            .child(input)
+    }
+}
+
+/// The input box at the bottom: it stays writable while a turn runs, Send waits for it to end and Stop cancels it.
+#[derive(PartialEq)]
+struct SessionInput {
+    id: String,
+    running: bool,
+}
+
+impl Component for SessionInput {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let mut value = use_state(String::new);
+        let running = self.running;
+        let id = self.id.clone();
+        // Sends the text; the box empties only when the agent took it (a refused or busy send keeps the words).
+        let mut send = {
+            let id = id.clone();
+            move |text: String| {
+                if model.write().send_prompt(&id, &text) == Sent::Sent {
+                    value.set(String::new());
+                }
+            }
+        };
+        let on_enter = send.clone();
+        let stop = move || {
+            model.write().cancel_turn(&id);
+        };
+        let on_interrupt = stop.clone();
+        let blank = value.read().trim().is_empty();
+        let mut buttons = rect().horizontal().spacing(ESPACIO_8).child(
+            action(strings::SEND, move || {
+                let text = value.peek().clone();
+                send(text);
+            })
+            .disabled(running || blank),
+        );
+        if running {
+            buttons = buttons.child(action(strings::STOP, stop)).child(
+                text(strings::TURN_RUNNING.to_owned(), LETRA_75, OSCURO.texto_3)
+                    .width(Size::auto()),
+            );
+        }
+        rect()
+            .width(Size::fill())
+            .padding(ESPACIO_8)
+            .spacing(ESPACIO_4)
+            .child(field(strings::SESSION_INPUT, value, on_enter).multiline(running, on_interrupt))
+            .child(buttons)
     }
 }
 

@@ -403,6 +403,22 @@ pub struct SessionView {
     pub worktree: PathBuf,
     /// Whether the session's agent runs in this process; a session of an earlier run keeps no transcript.
     pub live: bool,
+    /// Whether a turn runs: Send waits until it ends.
+    pub turn_running: bool,
+}
+
+/// What sending a prompt from the pane came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    Sent,
+    /// A turn is running: nothing was sent and nothing is queued (the box keeps its text).
+    Busy,
+    /// Nothing but blank space was typed.
+    Empty,
+    /// The session does not run in this process.
+    NotRunning,
+    /// The agent refused it; a notice says why.
+    Failed,
 }
 
 impl SessionView {
@@ -1243,6 +1259,7 @@ impl Model {
                 .map(|live| live.transcript().clone())
                 .unwrap_or_default(),
             live: live.is_some(),
+            turn_running: live.is_some_and(LiveSession::would_interrupt),
             worktree: record.worktree.clone(),
             record,
         })
@@ -1260,6 +1277,59 @@ impl Model {
             self.save();
         }
         changed
+    }
+
+    /// Sends what the person typed, as typed, to a running session (T7 done-when 15, 18). Never while a turn runs.
+    pub fn send_prompt(&mut self, id: &str, text: &str) -> Sent {
+        let now = SystemTime::now();
+        let Some(live) = self.live.get_mut(id) else {
+            return Sent::NotRunning;
+        };
+        if text.trim().is_empty() {
+            return Sent::Empty;
+        }
+        // The turn's last events first, so a turn that already ended does not make Send wait.
+        live.pump(&mut self.state, now);
+        if live.would_interrupt() {
+            return Sent::Busy;
+        }
+        // The agent's prompt call returns at once (the turn ends with an event), so it does not block the UI thread.
+        // Only the person's own words are sent, with no wrapper (Q-190); the transcript notes them here because no
+        // adapter echoes the user's message in a live turn.
+        let result = live.prompt(text, &mut self.state, now);
+        let sent = match result {
+            Ok(()) => {
+                live.note_user(text);
+                Sent::Sent
+            }
+            Err(error) => {
+                self.notices
+                    .push(format!("The prompt was not sent: {error:?}"));
+                Sent::Failed
+            }
+        };
+        self.save();
+        sent
+    }
+
+    /// Cancels the turn of a session; false when there is none to cancel.
+    pub fn cancel_turn(&mut self, id: &str) -> bool {
+        let now = SystemTime::now();
+        let Some(live) = self.live.get_mut(id) else {
+            return false;
+        };
+        live.pump(&mut self.state, now);
+        if !live.would_interrupt() {
+            return false;
+        }
+        let result = live.cancel(&mut self.state, now);
+        if let Err(error) = result {
+            self.notices
+                .push(format!("The turn was not cancelled: {error:?}"));
+            return false;
+        }
+        self.save();
+        true
     }
 
     /// Whether some session's agent runs in this process.

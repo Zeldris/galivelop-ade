@@ -480,6 +480,11 @@ pub fn history_trimmed(count: usize) -> String {
 }
 
 pub const FOLLOW_END: &str = "Jump to the end";
+/// The pane's input box, its Send button and its Stop button.
+pub const SESSION_INPUT: &str = "Message to the agent";
+pub const SEND: &str = "Send";
+pub const STOP: &str = "Stop";
+pub const TURN_RUNNING: &str = "Working; Send waits for the turn to end";
 
 /// The neutral tag of a tool call's kind.
 pub const fn tool_kind(kind: gvade_core::agent::acp::ToolKind) -> &'static str {

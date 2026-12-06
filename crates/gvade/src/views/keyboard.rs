@@ -68,6 +68,39 @@ pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     }
 }
 
+/// What a key does in the session pane's input box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputKey {
+    /// Enter: sends the text.
+    Send,
+    /// Enter while a turn runs: does nothing, the text stays.
+    Wait,
+    /// Shift+Enter: breaks the line.
+    NewLine,
+    /// Ctrl+C with nothing selected: cancels the turn.
+    Cancel,
+    /// Anything else belongs to the editor (Ctrl+C with a selection copies).
+    Edit,
+}
+
+/// What `key` with `modifiers` does in the input box, given whether text is selected there and whether a turn runs.
+pub fn input_key(key: &Key, modifiers: Modifiers, selected: bool, busy: bool) -> InputKey {
+    match key {
+        Key::Named(NamedKey::Enter) if modifiers.contains(Modifiers::SHIFT) => InputKey::NewLine,
+        Key::Named(NamedKey::Enter) if busy => InputKey::Wait,
+        Key::Named(NamedKey::Enter) => InputKey::Send,
+        Key::Character(letter)
+            if letter.eq_ignore_ascii_case("c")
+                && modifiers.contains(Modifiers::ctrl_or_meta())
+                && !modifiers.intersects(Modifiers::ALT | Modifiers::SHIFT)
+                && !selected =>
+        {
+            InputKey::Cancel
+        }
+        _ => InputKey::Edit,
+    }
+}
+
 /// Does what `wanted` asks. Closing, hiding the tree and folding the band are of the workspace screen: elsewhere they do nothing.
 pub(crate) fn run(
     wanted: Shortcut,
