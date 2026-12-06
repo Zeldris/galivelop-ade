@@ -153,6 +153,13 @@ What is still open; the log only points here. Add and remove items in this file.
 - `views/cleanup.rs`: the view stacks with the new-session dialog and the close confirmation (the pointer reaches the sidebar behind it) and one Esc closes both. One modal at a time, with a backdrop that takes pointer events.
 - Missing tests: a stale cleanup answer (reopen or switch before apply), the drop on switch and close, the shortcut gate (`views/keyboard.rs` `run`); also a row error and the short-commit base. The list scroll is untried in a window.
 
+## T7 D2a (minor, from the review)
+
+- `crates/gvade/src/model.rs` (removal refused): a `Refusal::Unreadable` offers «Remove anyway», but core's forced remove always fails for an unreadable worktree; treat it like `Locked` (shown under refused, no force) and test it.
+- `crates/gvade/src/model.rs` (Remove job): a panic in the job leaves `removing` set and every Remove button disabled until restart; catch it in `Job::run` and answer `Removal { result: Err(..) }`.
+- `crates/gvade/src/strings.rs` (forced-remove confirmation): says «{name}-head (a detached HEAD)», but core writes `-head` whenever HEAD is not the branch tip, and with the name taken the number goes before the suffix (`{name}-2-wip`); reword.
+- `crates/gvade/tests/session_cleanup_view.rs`: no tests for switching workspace or reopening the view with a removal or confirmation pending, nor for the Err path (text under refused and re-read; notice when the view is closed).
+
 ## Workflow (for the workflow repo)
 
 - The ~30 tool-call cap of the `gw-orchestrate-dealer` brief is only a line in the brief and nothing enforces it: the T7 C4a worker reached 43 calls (563 changed lines) before stopping. Add a counter or hook that stops a subagent at the cap.
