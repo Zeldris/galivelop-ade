@@ -77,6 +77,19 @@ impl AppState {
         }
     }
 
+    /// Forgets the session with this id when its worktree is gone from the disk (Q-179); false when there is no such
+    /// session or its worktree is still there.
+    pub fn forget_missing_session(&mut self, id: &str) -> bool {
+        let Some(at) = self.sessions.iter().position(|session| session.id == id) else {
+            return false;
+        };
+        if self.sessions[at].worktree.exists() {
+            return false;
+        }
+        self.sessions.remove(at);
+        true
+    }
+
     fn session_mut(&mut self, id: &str) -> Option<&mut SessionRecord> {
         self.sessions.iter_mut().find(|session| session.id == id)
     }

@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use crate::git::{Git, GitCli, GitError, Head, line, path_from};
 use crate::workflow;
 
+/// What an ended session leaves behind, and removing it.
+pub mod cleanup;
 pub mod closing;
 /// The lock of a running session's worktree and the stale locks.
 pub mod lock;
