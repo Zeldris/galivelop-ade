@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t7-sessions`, cut from `version/0.1.0` (`7a25f48`) with `main` (`34a8c6d`) merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T6 done and in `version/0.1.0` (PR #1). T7 (agent sessions), record `docs/tasks/T7.md`, decisions Q-174 to Q-203, research `docs/research/t7-sessions.md`: A1-B, C1-C4b2 built and reviewed (minors in pending); C4b3 (app exit asks before ending a running turn, `ExitGate` + `Model::request_exit`) done and reviewed, fixes in; D1, D2a and D2b (cleanup view: list, remove, forced remove, forget, unlock of stale locks) done and reviewed (minors in pending); D2c (Forget also drops git's worktree entry through `gvade_core::session::cleanup::forget`, off the UI thread; the branch stays; a locked entry is refused) done and reviewed, fix in (3 minors to pending). Compaction budget: 2 |
-| **Last stable point** | `version/0.1.0` at `7a25f48` (PR #1), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `t7-sessions`, merged into `version/0.1.0` by PR #3 (`752a7c2`); the next task starts its own branch from `version/0.1.0` |
+| **Phase / task** | `0.1` (shell). T4, T5, T6, T7 and T37 done and in `version/0.1.0` (T6 by PR #1, T7 by PR #3: agent sessions, record `docs/tasks/T7.md`, retro `docs/records/retro-2026-12-06-t7.md`; open minors in `docs/records/pending.md`, the `model.rs` ones swept by T40 in `0.2`). Compaction budget: 2 |
+| **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T7 close: PR #3 (`t7-sessions` to `version/0.1.0`) was red on Windows (5 tests: `core.hooksPath` rooted at `\` not seen as absolute, the dialog's suggestion overwrote typed text, two test races or path comparisons); fixed; the next CI left one, the bad-name test typing before the preview on Windows (test now waits; the dropped Enter is in pending). Re-mark with `reviewed.sh`, push, wait for CI and merge with CI green (the person said yes). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
+| **Next step** | T8 (approvals and guard parity): new branch `t8-approvals` from `version/0.1.0` (`752a7c2`), its record `docs/tasks/T8.md` with the `gw-selector` skill. `t7-sessions` is merged and can be deleted. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
