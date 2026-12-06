@@ -206,12 +206,12 @@ fn closing_a_workspace_leaves_the_others_and_closing_the_app_ends_all() {
 
     let reports = sessions.close_workspace(&a, &GitCli::default(), 77, &mut app, now());
     assert_eq!(reports.len(), 2);
-    assert_eq!((closes(&one), closes(&two), closes(&three)), (1, 0, 1));
+    assert_eq!([closes(&one), closes(&two), closes(&three)], [1, 0, 1]);
     assert!(locked(&two), "the other workspace is untouched");
 
     let reports = sessions.close_all(&GitCli::default(), 77, &mut app, now());
     assert_eq!(reports.iter().filter(|report| report.did_close).count(), 1);
-    assert_eq!((closes(&one), closes(&two), closes(&three)), (1, 1, 1));
+    assert_eq!([closes(&one), closes(&two), closes(&three)], [1; 3]);
     assert!(app.sessions().iter().all(|s| s.ended.is_some()));
 }
 
