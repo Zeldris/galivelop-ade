@@ -978,6 +978,7 @@ fn an_unreadable_commit_count_is_an_error_not_synced() {
     )
     .expect("script");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    exec_ready(&script);
     let err = status(&GitCli::with_program(&script), &record).expect_err("not a number");
     assert!(err.to_string().contains("not a number"), "{err}");
 }

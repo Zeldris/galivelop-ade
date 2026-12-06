@@ -269,16 +269,3 @@ fn the_signal_probe_calls_a_missing_process_dead_and_an_unrunnable_program_alive
         1
     ));
 }
-
-/// A script just written can be "text file busy" while another test's fork still holds its write handle.
-#[cfg(unix)]
-fn exec_ready(program: &Path) {
-    for _ in 0..200 {
-        match std::process::Command::new(program).output() {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            _ => return,
-        }
-    }
-}
