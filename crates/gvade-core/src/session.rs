@@ -11,6 +11,12 @@ use std::path::{Path, PathBuf};
 use crate::git::{Git, GitCli, GitError, Head, line, path_from};
 use crate::workflow;
 
+/// The lock of a running session's worktree and the stale locks.
+pub mod lock;
+mod record;
+
+pub use record::{SessionRecord, SessionState};
+
 /// Where the worktrees of sessions go, relative to the workspace root.
 const WORKTREES: [&str; 2] = [".claude", "worktrees"];
 /// The branch prefix outside a workflow repo, and the fallback inside one.

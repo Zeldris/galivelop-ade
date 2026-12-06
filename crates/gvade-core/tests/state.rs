@@ -1,4 +1,4 @@
-//! The app state file (`gvade.recent/1`).
+//! The app state file (`gvade.recent/2`, reading `/1`).
 
 mod common;
 
@@ -155,7 +155,7 @@ fn the_file_has_the_schema_and_its_fields() {
     file.save(&sample()).expect("saved");
     let json: serde_json::Value =
         serde_json::from_slice(&fs::read(file.path()).expect("the file")).expect("JSON");
-    assert_eq!(json["schema"], "gvade.recent/1");
+    assert_eq!(json["schema"], "gvade.recent/2");
     assert_eq!(json["recent"][0]["path"], "/work/mi proyecto ñ 日本");
     assert_eq!(json["recent"][0]["name"], "mi proyecto ñ 日本");
     assert_eq!(json["recent"][0]["last_opened"], 20);
@@ -204,8 +204,8 @@ fn a_file_that_is_not_json_is_kept_aside_and_reported() {
 #[test]
 fn a_file_of_another_schema_is_kept_aside_and_reported() {
     assert_set_aside(
-        br#"{"schema":"gvade.recent/2","things":[]}"#,
-        "gvade.recent/2",
+        br#"{"schema":"gvade.recent/3","things":[]}"#,
+        "gvade.recent/3",
     );
     assert_set_aside(br#"{"recent":[]}"#, "schema");
 }
