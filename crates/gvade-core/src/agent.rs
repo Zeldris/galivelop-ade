@@ -52,7 +52,7 @@ use process::ProcessEnd;
 ///   (which is a process that ended by itself); [`Agent::close`] does nothing and is `Ok`.
 /// - **Desk.** [`Agent::permission_desk`] is `None` before `start_session` and the session's desk after it.
 /// - **One session.** A second `start_session` is [`AgentError::AlreadyStarted`].
-pub trait Agent {
+pub trait Agent: Send {
     /// Starts the session in the folder `cwd`, an absolute path; `policy` answers its permission requests.
     fn start_session(
         &mut self,

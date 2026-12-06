@@ -193,6 +193,53 @@ pub fn unlock_stale(
     )
 }
 
+/// When the process with this pid started, when the system says: Linux reads `/proc`, Windows asks PowerShell. `None`
+/// when it cannot be told (another system, a process that is gone): the caller then trusts the pid.
+pub fn process_start(pid: u32) -> Option<std::time::SystemTime> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // brand: allowed, a Windows process creation flag, not a colour
+        const NO_WINDOW: u32 = 0x0800_0000;
+        let script = format!(
+            "[DateTimeOffset]::new((Get-Process -Id {pid}).StartTime.ToUniversalTime()).ToUnixTimeSeconds()"
+        );
+        let output = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(NO_WINDOW)
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        let seconds: u64 = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .ok()?;
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        // The command name, in parentheses, may hold spaces: the fields count from the last `)`.
+        let after = &stat[stat.rfind(')')? + 1..];
+        // `after` starts at field 3 (state); the start time is field 22, in clock ticks since boot.
+        let ticks: u64 = after.split_whitespace().nth(19)?.parse().ok()?;
+        let booted: u64 = std::fs::read_to_string("/proc/stat")
+            .ok()?
+            .lines()
+            .find_map(|line| line.strip_prefix("btime "))?
+            .trim()
+            .parse()
+            .ok()?;
+        // USER_HZ is 100 on every Linux the ADE targets.
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_millis(booted * 1000 + ticks * 10))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// Whether a process with this pid is running. A pid that cannot be told counts as running: a lock is never
 /// called stale on a guess.
 pub fn process_alive(pid: u32) -> bool {

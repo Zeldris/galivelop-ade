@@ -7,15 +7,14 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gvade_core::agent::claude::ClaudeAgent;
-use gvade_core::agent::client::AcpAgent;
 use gvade_core::agent::permission::PermissionReply;
 use gvade_core::agent::{Agent, AgentError, acp};
 use gvade_core::git::GitCli;
 use gvade_core::session::lock::{
-    lock_worktree, locked_worktrees, parse_lock_reason, process_alive, unlock_worktree,
+    lock_worktree, locked_worktrees, parse_lock_reason, process_alive, process_start,
+    unlock_worktree,
 };
 use gvade_core::session::{LiveSession, SessionError, SessionRecord, SessionState, create_session};
 use gvade_core::state::AppState;
@@ -74,22 +73,9 @@ impl fmt::Display for StartError {
 /// A started session on its way back from the thread that started it.
 pub struct Started {
     pub(crate) record: SessionRecord,
-    pub(crate) live: Carried,
+    pub(crate) live: LiveSession,
     pub(crate) prompt: Option<String>,
 }
-
-/// A [`LiveSession`] carried from the thread that started it to the model's.
-pub(crate) struct Carried(pub(crate) LiveSession);
-
-// SAFETY: a `LiveSession` is not `Send` only because `dyn Agent` does not say so. The agents this interface can
-// start are `ClaudeAgent` and `AcpAgent` (the assertions below), both `Send`; the session is moved, never shared.
-unsafe impl Send for Carried {}
-
-const _: () = {
-    const fn is_send<T: Send>() {}
-    is_send::<ClaudeAgent>();
-    is_send::<AcpAgent>();
-};
 
 /// Starts a session: its branch and worktree, the worktree locked for this process, then the agent in it. Blocks.
 /// Permission requests are answered `cancelled` until the permission box exists (fail closed, Q-189).
@@ -141,7 +127,7 @@ pub fn start_blocking(
     };
     Ok(Started {
         record,
-        live: Carried(live),
+        live,
         prompt,
     })
 }
@@ -172,7 +158,20 @@ fn held_by_another(git: &GitCli, session: &SessionRecord) -> bool {
         .iter()
         .filter(|lock| same_folder(&lock.worktree, &session.worktree))
         .filter_map(|lock| lock.reason.as_deref().and_then(parse_lock_reason))
-        .any(|(pid, id)| id == session.id && pid != process::id() && process_alive(pid))
+        .any(|(pid, id)| {
+            id == session.id
+                && pid != process::id()
+                && process_alive(pid)
+                && !pid_reused(pid, session.created)
+        })
+}
+
+/// Whether the live process with this pid started after the session was made: the gvade that locked the worktree was
+/// running then, so a process that began later only has the pid of one that died. A start that cannot be told counts
+/// as not reused (a lock is never called stale on a guess). The slack covers the clocks' granularity.
+fn pid_reused(pid: u32, created: SystemTime) -> bool {
+    const SLACK: Duration = Duration::from_secs(5);
+    process_start(pid).is_some_and(|started| started > created + SLACK)
 }
 
 fn same_folder(left: &Path, right: &Path) -> bool {

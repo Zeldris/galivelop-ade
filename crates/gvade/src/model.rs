@@ -22,7 +22,7 @@ use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
 use gvade_core::workspace::Workspace;
 
-use crate::sessions::{self, Carried, Shown, StartRequest, Started};
+use crate::sessions::{self, Shown, StartRequest, Started};
 use crate::strings;
 
 /// Git as the model and its jobs share it.
@@ -867,7 +867,6 @@ impl Model {
                     live,
                     prompt,
                 } = *started;
-                let Carried(live) = live;
                 let id = record.id.clone();
                 self.state.add_session(record);
                 self.live.add(live);

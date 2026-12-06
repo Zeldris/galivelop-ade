@@ -180,6 +180,8 @@ fn a_session_locked_by_another_running_gvade_is_left_alone() {
     assert_eq!(locked_worktrees(&git, &root).expect("lists").len(), 1);
     let mut theirs = record(&root, "theirs", "s-theirs", Some(SessionState::Working));
     theirs.worktree = created.worktree.clone();
+    // Made after the other gvade started, as a session is.
+    theirs.created = std::time::SystemTime::now();
     let gone = record(&root, "gone", "s-gone", Some(SessionState::Working));
     save_state(&place, &root, vec![theirs, gone]);
 
@@ -188,6 +190,28 @@ fn a_session_locked_by_another_running_gvade_is_left_alone() {
     let _ = other.kill();
     let _ = other.wait();
     assert_eq!(shown, vec![Shown::Working, Shown::Ended]);
+}
+
+/// A pid that a live but unrelated process has (it began after the session was made) must not keep the session.
+#[test]
+fn a_lock_whose_pid_was_reused_by_an_unrelated_process_does_not_keep_the_session() {
+    let place = place();
+    let root = place.repo("project");
+    let git = GitCli::default();
+    let created = gvade_core::session::create_session(&git, &root, "stale").expect("created");
+    let mut unrelated = other_process();
+    lock_worktree(&git, &root, &created.worktree, unrelated.id(), "s-stale").expect("locked");
+    let mut stale = record(&root, "stale", "s-stale", Some(SessionState::Working));
+    stale.worktree = created.worktree.clone();
+    // The session is older than that process.
+    stale.created = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    save_state(&place, &root, vec![stale]);
+
+    let model = Model::load(git_cli(), Some(place.state_file.clone()));
+    let shown: Vec<_> = model.session_rows(&root).iter().map(|r| r.shown).collect();
+    let _ = unrelated.kill();
+    let _ = unrelated.wait();
+    assert_eq!(shown, vec![Shown::Ended]);
 }
 
 #[test]

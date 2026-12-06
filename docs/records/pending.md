@@ -99,3 +99,13 @@ What is still open; the log only points here. Add and remove items in this file.
 - A refused `HeldByOther` after `keep` can leave refs written.
 - The fail-closed re-list check after `forget_entry` has no test that reaches it.
 - `git status` in a folder whose `.git` file is gone walks up to the main repo (reads Clean); a `read_dir` error in the listing lists nothing.
+
+## T7 C1 (minor, from the review)
+
+- `end_unfinished` runs in `Model::load` on the UI thread: one `git worktree list` per unfinished session (plus `tasklist` or PowerShell per kept one on Windows); list the locks once per workspace root or run it as a job.
+- User-visible text hardcoded in `model.rs` ("The first prompt was not sent: {error:?}") and in `StartError`'s Display (`{error:?}` of `AgentError`); move to `strings.rs` with a readable message.
+- A start job that panics or whose answer is dropped leaves `starts[ticket]` at Starting for good, and a panic after `lock_worktree` leaves a worktree locked by our live pid; catch the panic in the job, answer Failed and unlock. `starts` also grows without bound: remove entries once the dialog has read them.
+- `started()` adds the session even if its workspace was closed while the job ran, and the agent is unreachable; close the live session at once and report Failed.
+- A start that fails at `lock_worktree` or at the agent leaves branch and worktree unrecorded and the name taken, and the message does not name the leftover; `lock_worktree`'s `AlreadyLocked` is ignored (a foreign lock then runs unowned and is never released): treat it as `StartError::Lock`.
+- `pump_sessions` runs on the UI thread each tick and `LiveSession::pump` spawns `git worktree unlock` when a session ends; unlock as a job.
+- `OpenSessions::close_workspace` and `close_all` are not called by anything yet; the ask-before-closing with a turn running (T7 done-when 8 and 17) belongs to chunk C4.
