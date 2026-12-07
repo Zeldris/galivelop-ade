@@ -78,6 +78,14 @@ impl Component for SessionPane {
                 )
                 .child(text(warning, LETRA_85, OSCURO.tinta))
         });
+        // How the agent asks, when it cannot ask before everything (Codex runs read-only, Q-209).
+        let header_note = view.header_note().map(|note| {
+            rect().width(Size::fill()).padding(ESPACIO_8).child(text(
+                note.to_owned(),
+                LETRA_85,
+                OSCURO.texto_3,
+            ))
+        });
         let rows: Vec<Element> = view.transcript.entries().iter().map(entry).collect();
         let jump =
             (!*following.read()).then(|| action(strings::FOLLOW_END, move || following.set(true)));
@@ -100,6 +108,7 @@ impl Component for SessionPane {
         rect()
             .expanded()
             .a11y_alt(strings::SESSION_PANE)
+            .maybe_child(header_note)
             .maybe_child(warning)
             .child(log)
             .maybe_child(permission)
