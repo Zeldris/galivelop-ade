@@ -8,14 +8,14 @@ mod common;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 
 use common::*;
 use gvade::model::{ExitRequest, Model, SharedGit, StartState};
 use gvade::sessions::{StartRequest, TrustGate, TrustLine, gemini_system_settings};
 use gvade::strings;
-use gvade_core::agent::permission::PermissionPolicy;
+use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent, acp};
 use gvade_core::git::GitCli;
 use gvade_core::state::StateFile;
@@ -392,5 +392,113 @@ fn the_gemini_system_settings_path_follows_the_platform_and_the_env() {
     assert_eq!(
         gemini_system_settings("macos", Some(OsString::new())),
         PathBuf::from("/Library/Application Support/GeminiCli/settings.json")
+    );
+}
+
+/// A fake agent that keeps the policy it was started with, to ask it as the agent would.
+struct Keeping {
+    fake: Fake,
+    policy: Arc<Mutex<Option<Arc<dyn PermissionPolicy>>>>,
+}
+
+impl Agent for Keeping {
+    fn start_session(
+        &mut self,
+        cwd: &Path,
+        policy: Arc<dyn PermissionPolicy>,
+    ) -> Result<Receiver<AgentEvent>, AgentError> {
+        *self.policy.lock().expect("lock") = Some(policy.clone());
+        self.fake.start_session(cwd, policy)
+    }
+    fn session_id(&self) -> Option<acp::SessionId> {
+        None
+    }
+    fn prompt(&mut self, _text: &str) -> Result<(), AgentError> {
+        Ok(())
+    }
+    fn cancel(&mut self) -> Result<(), AgentError> {
+        Ok(())
+    }
+    fn close(&mut self) -> Result<(), AgentError> {
+        Ok(())
+    }
+}
+
+/// Asks `policy` to run `command` in a shell; the chosen option arrives on the receiver when the rules settle it.
+fn ask_bash(policy: Arc<dyn PermissionPolicy>, command: &str) -> Receiver<String> {
+    let mut input = acp::Meta::new();
+    input.insert("command".to_owned(), command.into());
+    let mut holder = acp::Meta::new();
+    holder.insert(String::new(), input.into());
+    let fields = acp::ToolCallUpdateFields::new()
+        .kind(acp::ToolKind::Execute)
+        .title("Run it".to_owned())
+        .raw_input(holder.remove("").expect("value"));
+    let options = vec![
+        acp::PermissionOption::new("allow", "Allow", acp::PermissionOptionKind::AllowOnce),
+        acp::PermissionOption::new("deny", "Deny", acp::PermissionOptionKind::RejectOnce),
+    ];
+    let request =
+        acp::RequestPermissionRequest::new("s", acp::ToolCallUpdate::new("t", fields), options);
+    let (sender, answers) = mpsc::channel();
+    PermissionDesk::new(policy).ask(&request, move |outcome| {
+        if let acp::RequestPermissionOutcome::Selected(chosen) = outcome {
+            let _ = sender.send(chosen.option_id.to_string());
+        }
+    });
+    answers
+}
+
+/// T8 E3 (Q-232): a session that passed the gate does not read a root settings file changed since it was trusted:
+/// its allow rule is not applied and the session tells "(not checked)".
+#[test]
+fn a_root_settings_file_changed_after_trust_is_not_checked_in_the_session() {
+    let mut place = place();
+    let settings = place.root.join(".claude").join("settings.json");
+    fs::create_dir_all(settings.parent().expect("folder")).expect("folder");
+    fs::write(&settings, r#"{"permissions": {"allow": ["Bash(ls *)"]}}"#).expect("writes");
+    let kept = Arc::new(Mutex::new(None));
+    let mut start = request(&place.root, "kept");
+    let (sender, receiver) = mpsc::channel();
+    let policy = kept.clone();
+    start.make_agent = Box::new(move || {
+        Box::new(Keeping {
+            fake: Fake {
+                events: Some(receiver),
+                _sender: sender,
+            },
+            policy,
+        })
+    });
+    let ticket = place.model.start_session(start);
+    settle(&mut place.model);
+    place.model.trust_workspace();
+    settle(&mut place.model);
+    assert!(
+        started(&place.model, ticket),
+        "{:?}",
+        place.model.start_state(ticket)
+    );
+    let policy = kept
+        .lock()
+        .expect("lock")
+        .clone()
+        .expect("the agent got a policy");
+
+    fs::write(&settings, r#"{"permissions": {"allow": ["Bash(rm *)"]}}"#).expect("writes");
+    let answers = ask_bash(policy, "rm x");
+    place.model.pump_sessions();
+    assert!(
+        answers.try_recv().is_err(),
+        "the changed file's allow rule must not answer"
+    );
+    assert!(
+        place
+            .model
+            .notices()
+            .iter()
+            .any(|notice| notice.contains("settings.json") && notice.contains("(not checked)")),
+        "{:?}",
+        place.model.notices()
     );
 }
