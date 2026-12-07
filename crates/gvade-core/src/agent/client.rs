@@ -13,10 +13,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::acp::{
-    self, AGENT_METHOD_NAMES, CLIENT_METHOD_NAMES, CancelNotification, InitializeRequest,
-    InitializeResponse, NewSessionRequest, NewSessionResponse, Notification, PromptRequest,
-    PromptResponse, Request, RequestPermissionRequest, RequestPermissionResponse, SessionId,
-    SessionNotification, SessionUpdate,
+    self, AGENT_METHOD_NAMES, CLIENT_METHOD_NAMES, CancelNotification, CurrentModeUpdate,
+    InitializeRequest, InitializeResponse, NewSessionRequest, NewSessionResponse, Notification,
+    PromptRequest, PromptResponse, Request, RequestPermissionRequest, RequestPermissionResponse,
+    SessionId, SessionNotification, SessionUpdate,
 };
 use super::jsonrpc::{MalformedLine, RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
 use super::permission::{PermissionDesk, PermissionPolicy};
@@ -77,7 +77,18 @@ impl Agent for AcpAgent {
         let connection = RpcConnection::spawn(command, handler)
             .map_err(|source| AgentError::launch(program, source))?;
         match handshake(connection.peer(), cwd) {
-            Ok(id) => {
+            Ok((id, mode)) => {
+                // The mode the agent starts in, as if it had reported it: one that approves by itself is warned
+                // of from the start (done-when 8 of T8). An update that already arrived is newer and wins.
+                let state = shared.lock();
+                if let Some(mode) = mode
+                    && !state.mode_reported
+                {
+                    state.send(AgentEvent::Update(Box::new(
+                        SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new(mode)),
+                    )));
+                }
+                drop(state);
                 self.session = Some(Session {
                     connection,
                     id,
@@ -154,7 +165,11 @@ impl Agent for AcpAgent {
 }
 
 /// Opens the session: the protocol version is agreed, then the session is created in `cwd` with no MCP servers.
-fn handshake(peer: &RpcPeer, cwd: &Path) -> Result<SessionId, AgentError> {
+/// Returns the session's id and the mode it starts in, when the agent says.
+fn handshake(
+    peer: &RpcPeer,
+    cwd: &Path,
+) -> Result<(SessionId, Option<acp::SessionModeId>), AgentError> {
     let initialized: InitializeResponse = ask(
         peer,
         AGENT_METHOD_NAMES.initialize,
@@ -172,7 +187,8 @@ fn handshake(peer: &RpcPeer, cwd: &Path) -> Result<SessionId, AgentError> {
         AGENT_METHOD_NAMES.session_new,
         &NewSessionRequest::new(cwd),
     )?;
-    Ok(session.session_id)
+    let mode = session.modes.map(|modes| modes.current_mode_id);
+    Ok((session.session_id, mode))
 }
 
 /// Sends a request of the handshake and waits for its answer.
@@ -204,6 +220,8 @@ struct State {
     cost: Option<acp::Cost>,
     /// The session is being closed by us.
     closing: bool,
+    /// The agent sent a mode update: the mode `session/new` gave is older.
+    mode_reported: bool,
     /// Why the agent's line could not be read, which ended the session.
     refused: Option<String>,
     ended: Option<ProcessEnd>,
@@ -216,6 +234,7 @@ impl State {
             in_turn: false,
             cost: None,
             closing: false,
+            mode_reported: false,
             refused: None,
             ended: None,
         }
@@ -315,6 +334,9 @@ impl RpcHandler for Handler {
             return;
         };
         let mut state = self.shared.lock();
+        if matches!(update, SessionUpdate::CurrentModeUpdate(_)) {
+            state.mode_reported = true;
+        }
         if let SessionUpdate::UsageUpdate(usage) = &update
             && let Some(cost) = &usage.cost
         {

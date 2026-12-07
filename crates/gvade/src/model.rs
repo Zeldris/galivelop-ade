@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use gvade_core::agent::offered::{Offered, offered};
+use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{
@@ -732,13 +732,20 @@ impl SessionView {
     /// ADE never selects (T8 done-when 8); a later update to a mode that asks clears it.
     pub fn mode_warning(&self) -> Option<String> {
         let mode = self.transcript.mode().filter(|_| self.live)?;
+        // The adapter's own warning is shown whenever it wrote one.
+        if let Some(warning) = self.transcript.mode_warning() {
+            return Some(warning.to_owned());
+        }
         if !is_auto_approve(&self.record.agent, mode) {
             return None;
         }
-        Some(match self.transcript.mode_warning() {
-            Some(warning) => warning.to_owned(),
-            None => strings::auto_approve_mode(&self.record.agent, mode),
-        })
+        // The agent's display name, from the table of every agent the ADE knows (no program is looked for).
+        let agents = offered_with(|_| Some(PathBuf::new()));
+        let name = agents
+            .iter()
+            .find(|agent| agent.id == self.record.agent)
+            .map_or(self.record.agent.as_str(), |agent| agent.name);
+        Some(strings::auto_approve_mode(name, mode))
     }
 
     /// The running cost as the agent last reported it, or "unknown"; empty for a session that does not run here, as

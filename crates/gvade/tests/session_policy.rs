@@ -20,7 +20,7 @@ use gvade_core::agent::acp::{
     RequestPermissionRequest, SessionId, SessionUpdate, ToolCall, ToolCallLocation, ToolCallUpdate,
     ToolCallUpdateFields, ToolKind,
 };
-use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
+use gvade_core::agent::permission::{AUTO_APPROVE_WARNING, PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
 use gvade_core::approval::{RuleSet, append_allow, personal_rules_path};
 use gvade_core::git::GitCli;
@@ -594,4 +594,52 @@ fn a_mode_update_to_an_auto_approve_mode_warns_until_a_safe_mode() {
         assert!(warning.contains("without asking"), "{warning}");
         assert_eq!(mode_warning(&mut setup, safe), None, "{agent} cleared");
     }
+}
+
+/// The fallback names the agent as the person knows it, not by its id.
+#[test]
+fn the_mode_warning_names_the_agent() {
+    let mut setup = with_agent(SETTINGS, "codex");
+    let warning = mode_warning(&mut setup, "agent").expect("a warning");
+    assert!(warning.starts_with("Codex is in `agent` mode"), "{warning}");
+}
+
+/// The warning Claude's adapter writes in the update's meta (as `Mapper::mode` sends it) is the one shown, and it
+/// goes with the next update that carries none.
+#[test]
+fn the_adapter_warning_of_a_mode_update_is_the_one_shown() {
+    let mut setup = with_agent(SETTINGS, "claude");
+    let text = "Claude is in `acceptEdits` mode, which would approve edits without asking.";
+    let mut meta = Meta::new();
+    meta.insert(AUTO_APPROVE_WARNING.to_owned(), text.into());
+    let update = CurrentModeUpdate::new("acceptEdits".to_owned()).meta(meta);
+    setup
+        .events
+        .send(AgentEvent::Update(Box::new(
+            SessionUpdate::CurrentModeUpdate(update),
+        )))
+        .expect("sent");
+    setup.model.pump_sessions();
+    assert_eq!(
+        setup
+            .model
+            .session_view("one")
+            .expect("view")
+            .mode_warning()
+            .as_deref(),
+        Some(text)
+    );
+    assert_eq!(mode_warning(&mut setup, "default"), None);
+}
+
+/// The mode a session starts in reaches the pane as the first update the client sends (see `agent_client.rs`):
+/// one that approves by itself warns before any turn.
+#[test]
+fn a_session_that_starts_in_an_auto_approve_mode_warns_at_once() {
+    let mut setup = with_agent(SETTINGS, "gemini");
+    let warning = mode_warning(&mut setup, "yolo").expect("a warning");
+    assert!(
+        warning.starts_with("Gemini CLI is in `yolo` mode"),
+        "{warning}"
+    );
 }
