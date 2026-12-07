@@ -191,6 +191,28 @@ impl Component for PermissionBox {
                     .child(text(line, LETRA_85, OSCURO.tinta).width(Size::auto())),
             );
         }
+        if let Some(rule) = &self.ask.always {
+            let id = id.clone();
+            buttons = buttons.child(
+                rect()
+                    .a11y_focusable(true)
+                    .a11y_role(AccessibilityRole::Button)
+                    .a11y_alt(strings::permission_always(rule))
+                    .padding((ESPACIO_4, ESPACIO_12))
+                    .background(theme::color(OSCURO.superficie_2))
+                    .on_press(move |_| {
+                        model.write().answer_permission_always(&id, version);
+                    })
+                    .child(
+                        text(
+                            strings::PERMISSION_ALWAYS.to_owned(),
+                            LETRA_85,
+                            OSCURO.tinta,
+                        )
+                        .width(Size::auto()),
+                    ),
+            );
+        }
         rect()
             .width(Size::fill())
             .margin(ESPACIO_8)

@@ -2149,6 +2149,28 @@ impl Model {
         delivered
     }
 
+    /// Answers the request the person saw "Always" (T8 done-when 12): the agent gets its allow-once option and the
+    /// request's rule goes to the person's own rules file; a rule that could not be written is told in a notice.
+    /// False when nothing was answered or the agent no longer waited for it.
+    pub fn answer_permission_always(&mut self, id: &str, ask_version: u64) -> bool {
+        let Some(answer) = self
+            .requests
+            .get(id)
+            .and_then(|held| held.answer_always_seen(ask_version))
+        else {
+            return false;
+        };
+        if let Err(error) = &answer.saved {
+            self.notices
+                .push(strings::always_not_saved(&answer.rule, error));
+        }
+        if !answer.delivered {
+            self.notices
+                .push("The answer was not delivered: the agent no longer waits for it".to_owned());
+        }
+        answer.delivered
+    }
+
     /// [`Self::answer_permission`] for a digit key: nothing while a dialog or the cleanup view covers the box.
     pub fn answer_permission_key(&mut self, id: &str, ask_version: u64, index: usize) -> bool {
         if self.cleanup.is_some()
@@ -2259,12 +2281,20 @@ impl Model {
             // Nothing more can arrive: the empty queue goes too.
             self.requests.remove(&id);
         }
+        // What the rules could not use, told once per session and never twice while it is still shown.
+        let mut told = false;
+        for notice in self.requests.values().flat_map(Requests::take_notices) {
+            if !self.notices.contains(&notice) {
+                self.notices.push(notice);
+                told = true;
+            }
+        }
         let seen: u64 = self
             .requests
             .values()
             .map(|requests| requests.version() + requests.resolved_version())
             .sum();
-        let arrived = std::mem::replace(&mut self.requests_seen, seen) != seen;
+        let arrived = std::mem::replace(&mut self.requests_seen, seen) != seen || told;
         if !self.has_live_sessions() {
             return arrived;
         }

@@ -285,6 +285,22 @@ impl RuleSet {
         Ok(text)
     }
 
+    /// [`Self::always_rule`] for an ACP request, mapped with [`map_request`]: only a request standing for one call
+    /// has such a rule.
+    pub fn always_rule_request(
+        &self,
+        request: &RequestPermissionRequest,
+    ) -> Result<String, String> {
+        match map_request(request, self.base()) {
+            Mapped::Calls(calls) => match calls.as_slice() {
+                [call] => self.always_rule(call),
+                _ => Err("the request stands for more than one call".to_owned()),
+            },
+            Mapped::Unmapped => Err("the request's kind has no rule".to_owned()),
+            Mapped::ShellWithoutCommand => Err("the command is not known".to_owned()),
+        }
+    }
+
     /// Reads the workspace's three files ([`source_paths`]); what cannot be used is listed in [`RuleSet::notices`].
     pub fn load(root: &Path, config_dir: &Path) -> Self {
         let mut set = Self::new(root);

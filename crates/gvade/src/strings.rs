@@ -691,6 +691,24 @@ pub fn guard_asks(name: &str, message: &str) -> String {
     format!("The guard `{name}` asks you: {message}")
 }
 
+/// The permission box's "Always" button (T8 done-when 12).
+pub const PERMISSION_ALWAYS: &str = "Always";
+
+/// What the "Always" button does, for screen readers: the rule it adds.
+pub fn permission_always(rule: &str) -> String {
+    format!("Always: allow once and add `{rule}` to your own rules")
+}
+
+/// The notice when "Always" could not write its rule; the agent was still allowed once.
+pub fn always_not_saved(rule: &str, error: &str) -> String {
+    format!("`{rule}` was not saved to your rules ({error}); the request was allowed once")
+}
+
+/// A notice about the approval rules, such as a settings file that could not be read.
+pub fn rules_notice(notice: &gvade_core::approval::Notice) -> String {
+    format!("Approval rules: {notice}")
+}
+
 /// One option of the permission box, with the key that picks it.
 /// Only options 1..9 have a key: the others show their name alone.
 pub fn permission_option(number: usize, name: &str) -> String {

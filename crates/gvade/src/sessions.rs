@@ -2,9 +2,10 @@
 //! views read of them. Starting a session can block (the worktree, the lock, and the agent's own version check,
 //! which for Claude Code waits up to 10 s), so [`start_blocking`] only runs inside a model [`Job`](crate::model::Job).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::OsString;
 use std::fmt;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
 use gvade_core::agent::{Agent, AgentError, acp};
-use gvade_core::approval::{Decision, PersonReason, RuleSet, config_dir};
+use gvade_core::approval::{Decision, PersonReason, RuleSet, append_allow, config_dir};
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::remove_forced;
 use gvade_core::session::lock::{
@@ -98,6 +99,10 @@ pub struct PermissionAsk {
     pub queued: usize,
     /// The queue's version when this request was in front: an answer carries it, so it lands only on what was seen.
     pub version: u64,
+    /// The rule "Always" would add to the person's own rules (T8 done-when 12); `None` hides it: the request has no
+    /// rule for itself alone (a command with `*`, several calls, no path), the agent offers no allow-once option, or
+    /// the rules could not be read.
+    pub always: Option<String>,
     /// Why the request reached the person and was not resolved before (T8 done-when 11).
     pub reason: AskReason,
 }
@@ -160,7 +165,38 @@ pub fn session_rules(root: &Path, worktree: &Path) -> RulesLoader {
     Arc::new(move || config_dir().map(|dir| RuleSet::load(&root, &dir).with_worktree(&worktree)))
 }
 
-type Held = (acp::RequestPermissionRequest, PermissionReply, AskReason);
+/// Adds an "Always" rule to the person's own rules file of a session's workspace; `Ok(false)` when it was there.
+pub type RuleWriter = Arc<dyn Fn(&str) -> io::Result<bool> + Send + Sync>;
+
+/// The writer of a session's "Always" rules: the personal rules file of the workspace at `root`, never the repo's.
+pub fn session_rule_writer(root: &Path) -> RuleWriter {
+    let root = root.to_path_buf();
+    Arc::new(move |rule| match config_dir() {
+        Some(dir) => append_allow(&dir, &root, rule),
+        None => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no config folder to hold personal rules",
+        )),
+    })
+}
+
+/// What picking "Always" did ([`Requests::answer_always_seen`]).
+#[derive(Debug)]
+pub struct AlwaysAnswer {
+    /// Whether the agent still waited for the allow-once answer.
+    pub delivered: bool,
+    /// The rule written.
+    pub rule: String,
+    /// How writing it went: `Ok(false)` when it was already there.
+    pub saved: Result<bool, String>,
+}
+
+type Held = (
+    acp::RequestPermissionRequest,
+    PermissionReply,
+    AskReason,
+    Option<String>,
+);
 
 #[derive(Default)]
 struct Queue {
@@ -173,12 +209,18 @@ struct Queue {
     /// How many requests were resolved without the person: its own counter, so a request the person never saw does
     /// not make their answer to the one they see stale ([`Requests::answer_seen`]).
     resolved_count: u64,
+    /// Where "Always" writes its rule; with none, writing it fails with a notice.
+    writer: Option<RuleWriter>,
+    /// Notices about the rules not yet taken by the model ([`Requests::take_notices`]).
+    notices: Vec<String>,
+    /// Every rules notice queued so far: each is told once, not on every request.
+    told: HashSet<String>,
 }
 
 impl Drop for Queue {
     /// Fail closed: a request nobody answered is answered `cancelled` when its session goes away.
     fn drop(&mut self) {
-        for (_, reply, _) in self.waiting.drain(..) {
+        for (_, reply, _, _) in self.waiting.drain(..) {
             reply.cancel();
         }
     }
@@ -199,6 +241,11 @@ impl Requests {
         self.queue().rules = Some(rules);
     }
 
+    /// Writes the rules "Always" adds with `writer` from now on.
+    pub fn set_writer(&self, writer: RuleWriter) {
+        self.queue().writer = Some(writer);
+    }
+
     /// The policy to start the agent with: a request an allow or deny rule settles is answered with the agent's
     /// allow-once or reject-once option and leaves a transcript line ([`Self::take_resolved`]); any other is held
     /// for the person with the reason.
@@ -209,6 +256,9 @@ impl Requests {
                 let loader = requests.queue().rules.clone();
                 // Read outside the lock: the files are read on each request.
                 let rules = loader.and_then(|load| load());
+                if let Some(rules) = &rules {
+                    requests.tell(rules.notices().iter().map(strings::rules_notice));
+                }
                 let reason = match route(rules.as_ref(), request) {
                     Route::Allow(by) => {
                         match option_of(request, acp::PermissionOptionKind::AllowOnce) {
@@ -232,8 +282,15 @@ impl Requests {
                     }
                     Route::Person(reason) => reason,
                 };
+                // "Always" only where its rule is for this call alone and allow-once can answer it (Q-226).
+                let always = rules
+                    .as_ref()
+                    .filter(|_| option_of(request, acp::PermissionOptionKind::AllowOnce).is_some())
+                    .and_then(|rules| rules.always_rule_request(request).ok());
                 let mut queue = requests.queue();
-                queue.waiting.push_back((request.clone(), reply, reason));
+                queue
+                    .waiting
+                    .push_back((request.clone(), reply, reason, always));
                 queue.version += 1;
             },
         )
@@ -243,6 +300,47 @@ impl Requests {
         let mut queue = self.queue();
         queue.resolved.push(line);
         queue.resolved_count += 1;
+    }
+
+    /// Queues each notice not told before.
+    fn tell(&self, notices: impl Iterator<Item = String>) {
+        let mut queue = self.queue();
+        for notice in notices {
+            if queue.told.insert(notice.clone()) {
+                queue.notices.push(notice);
+            }
+        }
+    }
+
+    /// The rules notices not taken yet, each told once per session.
+    pub fn take_notices(&self) -> Vec<String> {
+        std::mem::take(&mut self.queue().notices)
+    }
+
+    /// Answers the request the person saw (`version`) "Always": its rule goes to the person's own rules file, then
+    /// the agent gets its allow-once option, also when the rule could not be written. `None`, answering nothing,
+    /// when the queue changed since or the request has no "Always".
+    pub fn answer_always_seen(&self, version: u64) -> Option<AlwaysAnswer> {
+        let mut queue = self.queue();
+        if queue.version != version {
+            return None;
+        }
+        let (request, _, _, always) = queue.waiting.front()?;
+        let rule = always.clone()?;
+        let option = option_of(request, acp::PermissionOptionKind::AllowOnce)?;
+        let (_, reply, _, _) = queue.waiting.pop_front()?;
+        queue.version += 1;
+        let writer = queue.writer.clone();
+        drop(queue);
+        let saved = match writer {
+            Some(write) => write(&rule).map_err(|error| error.to_string()),
+            None => Err("no personal rules file for this session".to_owned()),
+        };
+        Some(AlwaysAnswer {
+            delivered: reply.select(option),
+            rule,
+            saved,
+        })
     }
 
     /// Changes each time a request is resolved without the person.
@@ -258,7 +356,7 @@ impl Requests {
     /// The request in front, if any.
     pub fn front(&self) -> Option<PermissionAsk> {
         let queue = self.queue();
-        let (request, _, reason) = queue.waiting.front()?;
+        let (request, _, reason, always) = queue.waiting.front()?;
         Some(PermissionAsk {
             title: title(request),
             options: request
@@ -268,6 +366,7 @@ impl Requests {
                 .collect(),
             queued: queue.waiting.len() - 1,
             version: queue.version,
+            always: always.clone(),
             reason: reason.clone(),
         })
     }
@@ -276,14 +375,14 @@ impl Requests {
     /// returned, when there is no request or no such option.
     pub fn answer(&self, index: usize) -> bool {
         let mut queue = self.queue();
-        let Some((request, _, _)) = queue.waiting.front() else {
+        let Some((request, _, _, _)) = queue.waiting.front() else {
             return false;
         };
         let Some(option) = request.options.get(index) else {
             return false;
         };
         let option = option.option_id.clone();
-        let Some((_, reply, _)) = queue.waiting.pop_front() else {
+        let Some((_, reply, _, _)) = queue.waiting.pop_front() else {
             return false;
         };
         queue.version += 1;
@@ -298,14 +397,14 @@ impl Requests {
         if queue.version != version {
             return false;
         }
-        let Some((request, _, _)) = queue.waiting.front() else {
+        let Some((request, _, _, _)) = queue.waiting.front() else {
             return false;
         };
         let Some(option) = request.options.get(index) else {
             return false;
         };
         let option = option.option_id.clone();
-        let Some((_, reply, _)) = queue.waiting.pop_front() else {
+        let Some((_, reply, _, _)) = queue.waiting.pop_front() else {
             return false;
         };
         queue.version += 1;
@@ -322,7 +421,7 @@ impl Requests {
             }
             queue.waiting.drain(..).collect()
         };
-        for (_, reply, _) in held {
+        for (_, reply, _, _) in held {
             reply.cancel();
         }
     }
@@ -452,6 +551,7 @@ pub fn launch(prepared: Prepared, now: SystemTime) -> Result<Started, StartError
     let mut agent_box = make_agent();
     let requests = Requests::default();
     requests.set_rules(session_rules(&root, &created.worktree));
+    requests.set_writer(session_rule_writer(&root));
     let events = match agent_box.start_session(&created.worktree, requests.policy()) {
         Ok(events) => events,
         Err(error) => {
