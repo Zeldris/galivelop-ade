@@ -58,6 +58,16 @@ impl AcpAgent {
         self
     }
 
+    /// The mode the agent is put in right after `session/new`, if any.
+    pub fn start_mode(&self) -> Option<&'static str> {
+        self.start_mode
+    }
+
+    /// The command the agent would be run with now, before its working folder is set.
+    pub fn command(&mut self) -> Command {
+        (self.command)()
+    }
+
     fn session(&self) -> Result<&Session, AgentError> {
         self.session.as_ref().ok_or(AgentError::NotStarted)
     }
