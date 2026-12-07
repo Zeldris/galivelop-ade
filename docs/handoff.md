@@ -13,7 +13,7 @@
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
 | **Next step** | T8 wave 2: A2, D2a, D2b, E1, E2a (Always + rule notices, `1197073`) and E2b (auto-approve warning incl. the session/new mode, `60df6af`) done. Q-231 → chunk B, Q-232 → chunk E3. E3 (Q-232 + Q-235, changed workspace settings skipped and allow rules off until re-trusted) merged at `ab8dd59`. Next: chunk B (guard runner, Q-231), then and the other agents' parts of C. Minors in `docs/records/pending.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
-| **Check** | Full check green on `ab8dd59` (E3 merge, `check.sh`), 2026-12-07 |
+| **Check** | Full check green on `ab8dd59` (E3 merge, `check.sh`); CI green on `104b296` after rerunning a flaky T7 test (logged in pending), 2026-12-07 |
 
 ## For the next release
 
