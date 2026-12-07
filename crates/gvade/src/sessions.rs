@@ -159,10 +159,29 @@ pub fn route(rules: Option<&RuleSet>, request: &acp::RequestPermissionRequest) -
 pub type RulesLoader = Arc<dyn Fn() -> Option<RuleSet> + Send + Sync>;
 
 /// The rules of a session: the workspace root's files and the person's own, matched against its worktree (Q-220).
-/// With no config folder nothing is read and every request goes to the person, not checked (fail closed).
-pub fn session_rules(root: &Path, worktree: &Path) -> RulesLoader {
+/// With no config folder nothing is read and every request goes to the person, not checked (fail closed). With a
+/// trust store, a workspace settings file whose content differs from the trusted one is skipped (Q-232).
+pub fn session_rules(root: &Path, worktree: &Path, trust: Option<TrustStore>) -> RulesLoader {
+    rules_loader_in(config_dir(), root, worktree, trust)
+}
+
+/// [`session_rules`] with the config folder given (`None`: there is none, and nothing is read).
+pub fn rules_loader_in(
+    config: Option<PathBuf>,
+    root: &Path,
+    worktree: &Path,
+    trust: Option<TrustStore>,
+) -> RulesLoader {
     let (root, worktree) = (root.to_path_buf(), worktree.to_path_buf());
-    Arc::new(move || config_dir().map(|dir| RuleSet::load(&root, &dir).with_worktree(&worktree)))
+    Arc::new(move || {
+        config.as_ref().map(|dir| {
+            match &trust {
+                Some(store) => RuleSet::load_trusted(&root, dir, store),
+                None => RuleSet::load(&root, dir),
+            }
+            .with_worktree(&worktree)
+        })
+    })
 }
 
 /// Adds an "Always" rule to the person's own rules file of a session's workspace; `Ok(false)` when it was there.
@@ -544,8 +563,26 @@ pub fn prepare(id: &str, request: StartRequest) -> Result<Prepared, StartError> 
     })
 }
 
-/// Starts the agent of a prepared session.
+/// Starts the agent of a prepared session, its rules read without a trust check (no gate).
 pub fn launch(prepared: Prepared, now: SystemTime) -> Result<Started, StartError> {
+    launch_with(prepared, now, None)
+}
+
+/// [`launch`] for a session that passed the gate of `store`: a workspace settings file changed since it was trusted
+/// is not read for rules (Q-232).
+pub fn launch_trusted(
+    prepared: Prepared,
+    now: SystemTime,
+    store: TrustStore,
+) -> Result<Started, StartError> {
+    launch_with(prepared, now, Some(store))
+}
+
+fn launch_with(
+    prepared: Prepared,
+    now: SystemTime,
+    trust: Option<TrustStore>,
+) -> Result<Started, StartError> {
     let git = GitCli::default();
     let record = prepared.record(now);
     let Prepared {
@@ -559,7 +596,7 @@ pub fn launch(prepared: Prepared, now: SystemTime) -> Result<Started, StartError
     } = prepared;
     let mut agent_box = make_agent();
     let requests = Requests::default();
-    requests.set_rules(session_rules(&root, &created.worktree));
+    requests.set_rules(session_rules(&root, &created.worktree, trust));
     requests.set_writer(session_rule_writer(&root));
     let events = match agent_box.start_session(&created.worktree, requests.policy()) {
         Ok(events) => events,

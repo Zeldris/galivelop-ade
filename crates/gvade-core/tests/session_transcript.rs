@@ -285,6 +285,14 @@ fn auto_approve_modes_are_classified_per_agent() {
     }
 }
 
+/// Q-235: Codex's `workspace-write` runs commands inside its sandbox without asking, so it is warned of too.
+#[test]
+fn codex_workspace_write_is_auto_approve() {
+    use gvade_core::agent::permission::is_auto_approve;
+    assert!(is_auto_approve("codex", "workspace-write"));
+    assert!(!is_auto_approve("codex", "read-only"));
+}
+
 /// The transcript keeps the mode the agent last reported.
 #[test]
 fn the_transcript_keeps_the_last_mode() {

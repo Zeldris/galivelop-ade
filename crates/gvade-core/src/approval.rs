@@ -3,8 +3,12 @@
 //! before ask before allow (<https://code.claude.com/docs/en/permissions>). A request no rule settles goes to the
 //! person.
 
+use std::collections::BTreeMap;
 use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
+
+use crate::trust::{TrustStore, hash_path};
 
 use crate::agent::acp::RequestPermissionRequest;
 
@@ -110,6 +114,9 @@ pub enum Notice {
         path: PathBuf,
         reason: String,
     },
+    /// A workspace settings file whose content differs from what the trust dialog recorded (added, changed or
+    /// removed since, or nothing trusted): its rules are not read until the person trusts it again (Q-232).
+    NotChecked { source: Source, path: PathBuf },
 }
 
 impl fmt::Display for Notice {
@@ -123,7 +130,29 @@ impl fmt::Display for Notice {
                 "`{}` could not be read ({reason}); allow rules are off until it can",
                 path.display()
             ),
+            Self::NotChecked { path, .. } => write!(
+                f,
+                "`{}` differs from what was trusted (not checked); its rules are skipped until it is trusted again",
+                path.display()
+            ),
         }
+    }
+}
+
+/// Whether the workspace file of `source` has the content `trusted` recorded for it: the same hash, or absent from
+/// both. The personal file is the person's own and always matches; a root that cannot be made canonical never does.
+fn matches_trusted(root: &Path, source: Source, trusted: &BTreeMap<String, String>) -> bool {
+    let relative = match source {
+        Source::Personal => return true,
+        Source::Repo => ".claude/settings.json",
+        Source::Local => ".claude/settings.local.json",
+    };
+    let Ok(canonical) = fs::canonicalize(root) else {
+        return false;
+    };
+    match hash_path(&canonical, &canonical.join(relative)) {
+        Ok(current) => current.as_ref() == trusted.get(relative),
+        Err(_) => false,
     }
 }
 
@@ -303,8 +332,30 @@ impl RuleSet {
 
     /// Reads the workspace's three files ([`source_paths`]); what cannot be used is listed in [`RuleSet::notices`].
     pub fn load(root: &Path, config_dir: &Path) -> Self {
+        Self::load_with(root, config_dir, None)
+    }
+
+    /// [`Self::load`], reading a workspace settings file only while its content is the one `store` trusted for the
+    /// workspace (the trust list's own hash, [`hash_path`]); one that differs, or any file when nothing is trusted or
+    /// the trust file cannot be used, is skipped with [`Notice::NotChecked`]. The personal file is always read.
+    pub fn load_trusted(root: &Path, config_dir: &Path, store: &TrustStore) -> Self {
+        let trusted = store.trusted(root).ok().flatten().unwrap_or_default();
+        Self::load_with(root, config_dir, Some(&trusted))
+    }
+
+    fn load_with(
+        root: &Path,
+        config_dir: &Path,
+        trusted: Option<&BTreeMap<String, String>>,
+    ) -> Self {
         let mut set = Self::new(root);
         for (source, path) in source_paths(root, config_dir) {
+            if let Some(trusted) = trusted
+                && !matches_trusted(root, source, trusted)
+            {
+                set.notices.push(Notice::NotChecked { source, path });
+                continue;
+            }
             match source::read_lists(&path) {
                 Ok(lists) => {
                     for (behavior, texts) in lists {
