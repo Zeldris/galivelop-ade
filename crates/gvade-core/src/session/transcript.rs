@@ -24,6 +24,9 @@ pub enum Entry {
     Plan(Vec<(String, PlanEntryStatus)>),
     /// Always the first entry once the history was cut: how many of the oldest entries were dropped.
     Trimmed(usize),
+    /// A line of the ADE's own, as the interface wrote it: what resolved a permission request without the person
+    /// (T8 done-when 11).
+    Note(String),
 }
 
 /// The most entries a transcript keeps; past it the oldest are dropped (see [`KEEP_ENTRIES`]).
@@ -85,6 +88,12 @@ impl Transcript {
     pub fn push_user(&mut self, text: &str) {
         self.version += 1;
         self.push(Entry::User(capped(text)));
+    }
+
+    /// Records a line of the ADE's own ([`Entry::Note`]).
+    pub fn push_note(&mut self, text: &str) {
+        self.version += 1;
+        self.push(Entry::Note(capped(text)));
     }
 
     /// Adds an entry at the end, dropping the oldest ones when the history is too long.

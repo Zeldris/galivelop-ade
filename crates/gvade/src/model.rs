@@ -2246,17 +2246,38 @@ impl Model {
             })
             .cloned()
             .collect();
+        // What the rules resolved without the person, taken before an ended session's queue goes so its last lines
+        // are kept; written after the agent's events below, so a line lands under the tool call it is about.
+        let resolved: Vec<(String, Vec<String>)> = self
+            .requests
+            .iter()
+            .map(|(id, requests)| (id.clone(), requests.take_resolved()))
+            .filter(|(_, lines)| !lines.is_empty())
+            .collect();
         for id in ended {
             self.cancel_permissions(&id);
             // Nothing more can arrive: the empty queue goes too.
             self.requests.remove(&id);
         }
-        let seen: u64 = self.requests.values().map(Requests::version).sum();
+        let seen: u64 = self
+            .requests
+            .values()
+            .map(|requests| requests.version() + requests.resolved_version())
+            .sum();
         let arrived = std::mem::replace(&mut self.requests_seen, seen) != seen;
         if !self.has_live_sessions() {
             return arrived;
         }
-        let changed = self.live.pump(&mut self.state, SystemTime::now()) || arrived;
+        let mut changed = self.live.pump(&mut self.state, SystemTime::now()) || arrived;
+        // Into the transcript, in the order the rules resolved them (T8 done-when 11).
+        for (id, lines) in resolved {
+            if let Some(live) = self.live.get_mut(&id) {
+                for line in lines {
+                    live.note(&line);
+                }
+                changed = true;
+            }
+        }
         if changed {
             self.save();
         }
