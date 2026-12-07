@@ -1,0 +1,329 @@
+//! One permission rule in Claude Code's syntax (<https://code.claude.com/docs/en/permissions>, "Permission rule
+//! syntax") and how it matches a [`ToolCall`]. Only the forms T8 names are understood: a bare tool name,
+//! `Bash(<command>)`, `Bash(<prefix>:*)` / `Bash(<prefix> *)` (and `*` anywhere in the command), and
+//! `Edit`/`Write`/`Read(<gitignore-style path>)`. Anything else is refused with a reason, never guessed.
+
+use std::path::{Component, Path, Prefix};
+
+use super::ToolCall;
+
+/// What a rule's text means, once understood.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Matcher {
+    /// A bare tool name: every call of that tool (`Edit` also covers `Write`, as in Claude).
+    Tool(String),
+    Bash(BashPattern),
+    Path(PathTool, PathPattern),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PathTool {
+    /// Covers `Edit` and `Write` calls ("Edit rules apply to all built-in tools that edit files").
+    Edit,
+    Write,
+    Read,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum BashPattern {
+    /// `Bash(*)`.
+    Any,
+    /// `Bash(npm run build)`: that command and nothing else.
+    Exact(String),
+    /// `Bash(npm run test:*)` or `Bash(npm run test *)`: the prefix alone or followed by a space and anything, so
+    /// `Bash(ls *)` matches `ls -la` and not `lsof`.
+    Prefix(String),
+    /// `*` elsewhere (`Bash(git * main)`): each `*` stands for any text.
+    Glob(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Base {
+    /// `//path`: from the filesystem root.
+    Root,
+    /// `~/path`: from the home folder.
+    Home,
+    /// `/path`, `./path` or `path`: from the workspace root.
+    Workspace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PathPattern {
+    base: Base,
+    /// The pattern's components, case-folded where the system ignores case.
+    parts: Vec<String>,
+    /// A pattern with no `/` inside matches a component at any depth, as in `.gitignore`.
+    anchored: bool,
+    /// A trailing `/` matches only what is under a folder of that name.
+    dir_only: bool,
+}
+
+/// Reads a rule's text; the error is the reason it is not understood.
+pub(super) fn parse(text: &str) -> Result<Matcher, String> {
+    let text = text.trim();
+    let Some(open) = text.find('(') else {
+        return if is_tool_name(text) {
+            Ok(Matcher::Tool(text.to_owned()))
+        } else {
+            Err("not a tool name".to_owned())
+        };
+    };
+    let (tool, rest) = (&text[..open], &text[open + 1..]);
+    let Some(spec) = rest.strip_suffix(')') else {
+        return Err("no closing parenthesis".to_owned());
+    };
+    if spec.is_empty() {
+        return Err("empty specifier".to_owned());
+    }
+    match tool {
+        "Bash" => bash_pattern(spec).map(Matcher::Bash),
+        "Edit" => path_pattern(spec).map(|p| Matcher::Path(PathTool::Edit, p)),
+        "Write" => path_pattern(spec).map(|p| Matcher::Path(PathTool::Write, p)),
+        "Read" => path_pattern(spec).map(|p| Matcher::Path(PathTool::Read, p)),
+        _ if is_tool_name(tool) => Err(format!("`{tool}(...)` specifiers are not understood")),
+        _ => Err("not a tool name".to_owned()),
+    }
+}
+
+fn is_tool_name(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn bash_pattern(spec: &str) -> Result<BashPattern, String> {
+    if spec == "*" {
+        return Ok(BashPattern::Any);
+    }
+    let prefix = spec.strip_suffix(":*").or_else(|| spec.strip_suffix(" *"));
+    match prefix {
+        Some(prefix) if !prefix.contains('*') && !prefix.trim().is_empty() => {
+            Ok(BashPattern::Prefix(prefix.trim().to_owned()))
+        }
+        _ if spec.contains('*') => Ok(BashPattern::Glob(spec.trim().to_owned())),
+        _ => Ok(BashPattern::Exact(spec.trim().to_owned())),
+    }
+}
+
+fn path_pattern(spec: &str) -> Result<PathPattern, String> {
+    if spec.contains(['[', ']', '\\']) || spec.starts_with('!') {
+        return Err("character classes, escapes and negation are not understood".to_owned());
+    }
+    let (base, rest, anchored) = if let Some(rest) = spec.strip_prefix("//") {
+        (Base::Root, rest, true)
+    } else if let Some(rest) = spec.strip_prefix("~/") {
+        (Base::Home, rest, true)
+    } else if let Some(rest) = spec.strip_prefix('/') {
+        (Base::Workspace, rest, true)
+    } else if let Some(rest) = spec.strip_prefix("./") {
+        (Base::Workspace, rest, true)
+    } else {
+        (
+            Base::Workspace,
+            spec,
+            spec.trim_end_matches('/').contains('/'),
+        )
+    };
+    let dir_only = rest.ends_with('/');
+    let parts: Vec<String> = rest
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .map(fold)
+        .collect();
+    if parts.iter().any(|part| part == "..") {
+        return Err("`..` in a path pattern is not understood".to_owned());
+    }
+    Ok(PathPattern {
+        base,
+        parts,
+        anchored,
+        dir_only,
+    })
+}
+
+/// The text as compared: lower case where the system ignores case (Windows).
+fn fold(text: &str) -> String {
+    if cfg!(windows) {
+        text.to_lowercase()
+    } else {
+        text.to_owned()
+    }
+}
+
+/// A path as compared: its components, with `.` and `..` resolved and the root dropped, case-folded.
+pub(super) fn components(path: &Path) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => parts.push(match prefix.kind() {
+                Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                    format!("{}:", char::from(letter).to_ascii_uppercase())
+                }
+                _ => prefix.as_os_str().to_string_lossy().into_owned(),
+            }),
+            Component::RootDir | Component::CurDir => {}
+            Component::ParentDir => {
+                parts.pop();
+            }
+            Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
+        }
+    }
+    parts.iter().map(|part| fold(part)).collect()
+}
+
+/// Where relative patterns and `~/` patterns start.
+pub(super) struct Bases<'a> {
+    pub root: &'a [String],
+    pub home: Option<&'a [String]>,
+}
+
+impl Matcher {
+    /// Whether the rule covers the call; a Bash rule is checked against `command` as given (see [`segments`]).
+    pub(super) fn matches(&self, call: &ToolCall, bases: &Bases<'_>) -> bool {
+        match (self, call) {
+            (Self::Tool(name), call) => {
+                name == call.name() || (name == "Edit" && matches!(call, ToolCall::Write { .. }))
+            }
+            (Self::Bash(pattern), ToolCall::Bash { command }) => pattern.matches(command),
+            (Self::Path(tool, pattern), call) => {
+                let path = match (tool, call) {
+                    (
+                        PathTool::Edit,
+                        ToolCall::Edit { file_path } | ToolCall::Write { file_path },
+                    )
+                    | (PathTool::Write, ToolCall::Write { file_path })
+                    | (PathTool::Read, ToolCall::Read { file_path }) => file_path,
+                    _ => return false,
+                };
+                path.as_deref()
+                    .is_some_and(|path| pattern.matches(&components(path), bases))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the rule approves the exact text of a command, operators and all: `Bash` and `Bash(*)`, or an exact
+    /// command.
+    pub(super) fn is_whole_command(&self) -> bool {
+        matches!(
+            self,
+            Self::Tool(_) | Self::Bash(BashPattern::Any | BashPattern::Exact(_))
+        )
+    }
+}
+
+impl BashPattern {
+    fn matches(&self, command: &str) -> bool {
+        let command = command.trim();
+        match self {
+            Self::Any => true,
+            Self::Exact(exact) => command == exact,
+            Self::Prefix(prefix) => {
+                command == prefix
+                    || command
+                        .strip_prefix(prefix.as_str())
+                        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+            }
+            Self::Glob(glob) => wildcard(
+                &glob.chars().collect::<Vec<_>>(),
+                &command.chars().collect::<Vec<_>>(),
+                false,
+            ),
+        }
+    }
+}
+
+/// The simple commands of a shell line, split at `;`, `&`, `|` and new lines (so also `&&` and `||`), not at `>&`
+/// or `<&`. Quotes are not read: a separator inside quotes only makes more pieces, which can stop an allow rule
+/// from matching and never stops a deny or ask rule.
+pub(super) fn segments(command: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    let mut previous = None;
+    for (index, c) in command.char_indices() {
+        let split = match c {
+            ';' | '|' | '\n' => true,
+            '&' => !matches!(previous, Some('>' | '<')),
+            _ => false,
+        };
+        if split {
+            pieces.push(&command[start..index]);
+            start = index + c.len_utf8();
+        }
+        previous = Some(c);
+    }
+    pieces.push(&command[start..]);
+    pieces
+        .into_iter()
+        .map(str::trim)
+        .filter(|piece| !piece.is_empty())
+        .collect()
+}
+
+/// Whether a command runs another inside it (`$(...)`, backticks, `<(...)`, `>(...)`), which no prefix can vouch for.
+pub(super) fn substitutes(command: &str) -> bool {
+    ["$(", "`", "<(", ">("]
+        .iter()
+        .any(|mark| command.contains(mark))
+}
+
+impl PathPattern {
+    fn matches(&self, path: &[String], bases: &Bases<'_>) -> bool {
+        let base: &[String] = match self.base {
+            Base::Root => &[],
+            Base::Home => match bases.home {
+                Some(home) => home,
+                None => return false,
+            },
+            Base::Workspace => bases.root,
+        };
+        let Some(relative) = path.strip_prefix(base) else {
+            return false;
+        };
+        // A folder that matches covers everything under it, as an ignored folder does in `.gitignore`.
+        let last = if self.dir_only {
+            relative.len().saturating_sub(1)
+        } else {
+            relative.len()
+        };
+        if self.parts.is_empty() {
+            return last > 0;
+        }
+        if self.anchored {
+            (1..=last).any(|end| glob_parts(&self.parts, &relative[..end]))
+        } else {
+            relative[..last]
+                .iter()
+                .any(|name| glob_parts(&self.parts, std::slice::from_ref(name)))
+        }
+    }
+}
+
+/// `parts` against `names`, where a `**` part stands for any number of names.
+fn glob_parts(parts: &[String], names: &[String]) -> bool {
+    match parts.split_first() {
+        None => names.is_empty(),
+        Some((first, rest)) if first == "**" => {
+            (0..=names.len()).any(|skip| glob_parts(rest, &names[skip..]))
+        }
+        Some((first, rest)) => names.split_first().is_some_and(|(name, others)| {
+            wildcard(
+                &first.chars().collect::<Vec<_>>(),
+                &name.chars().collect::<Vec<_>>(),
+                true,
+            ) && glob_parts(rest, others)
+        }),
+    }
+}
+
+/// `*` (any text) and, when `question` is set, `?` (one character) against `text`.
+fn wildcard(pattern: &[char], text: &[char], question: bool) -> bool {
+    match pattern.split_first() {
+        None => text.is_empty(),
+        Some(('*', rest)) => (0..=text.len()).any(|skip| wildcard(rest, &text[skip..], question)),
+        Some((c, rest)) => text.split_first().is_some_and(|(t, others)| {
+            (t == c || (question && *c == '?')) && wildcard(rest, others, question)
+        }),
+    }
+}

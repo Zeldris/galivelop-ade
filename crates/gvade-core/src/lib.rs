@@ -3,6 +3,9 @@
 /// Driving an agent session through one model, ACP v1 (ADR 0001).
 pub mod agent;
 
+/// The approval rules of a workspace, in Claude Code's syntax, and how an agent's request is read against them.
+pub mod approval;
+
 /// Reading a file of a workspace for the read-only view.
 pub mod content;
 
