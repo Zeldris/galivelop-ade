@@ -1921,84 +1921,108 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-214
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D trust list: table Q3 names no exact folder for Gemini's extensions and .toml commands nor Claude's subagents; the worker used .gemini/extensions, .gemini/commands and .claude/agents. Keep them?
 - Recommendation: Confirm: .gemini/extensions, .gemini/commands and .claude/agents (folders, hashed whole)
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-215
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D trust list: left out what is not a file of the workspace (@skills-dir plugins, AGENTS.md of parent folders, opencode 'instructions' globs, Codex skills marked [U]). Log as pending?
 - Recommendation: Log them as pending (outside the workspace or [U]); the gate lists only files inside the workspace
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-216
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D trust list: trust is one path→hash map per workspace. Listing only the offered agents marks an uninstalled agent's files as Gone and asks again. a) keep the offered agents only (as done-when 9 says) b) all four agents of table Q3
 - Recommendation: b: compute the list over the four agents of table Q3, not only the offered ones, so an agent installed or removed does not re-ask for files already trusted; one path→hash map per workspace stays
+- Answer: b
+- Answered: 2026-12-07
 
 ## Q-217
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 C Claude: no recording shows Claude changing mode after init; the worker assumed system/status.permissionMode (the SDK's SDKStatusMessage) and tests use hand-made lines. Log a real-install check as pending?
 - Recommendation: Log as pending: record a real mode change from Claude (who: the person, on the Deck) and fix the parser if the line differs
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-218
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 C Claude: --settings gets inline JSON; nobody checked that a Windows .cmd shim passes it intact. Log it as a Windows pending check?
 - Recommendation: Add it to T8 'Pending outside the tests' (Windows machine); if the .cmd shim mangles the JSON, switch to a temp file
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-219
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 C Claude: Task (subagent tool) is not in the auto-allowed list, only TodoWrite and TaskCreate/Get/List/Update. Keep it so?
 - Recommendation: Keep Task (the subagent tool) asking: it starts an agent that can edit; only the to-do tools Q-212 names skip the person
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-220
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 A rules: .claude/settings.local.json is read from the workspace (where Claude keeps it), not from the config folder. Keep it so?
 - Recommendation: Yes: read the workspace's own .claude/settings.local.json (where Claude keeps it, gitignored), from the workspace root, not the session worktree; T8.md is reworded to say so
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-221
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 A rules: an unreadable rules file gives a notice and turns off all allow rules while it lasts (fail closed). Confirm?
 - Recommendation: Confirm: an unreadable rules file gives a notice and turns off every allow rule (fail closed); deny and ask rules of readable files still apply
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-222
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D trust: the trust list hashes hook command lines, not the scripts they run, so editing .claude/hooks/x.sh after trusting changes nothing. Hash the scripts a hook names too?
 - Recommendation: Yes: hash the script files a hook command line names when they sit inside the workspace (path argument resolved against the workspace); a script outside it is marked like an outside symlink
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-223
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D trust: table Q3 misses Claude's CLAUDE.local.md, .claude/CLAUDE.md and .claude/rules/, and Gemini's context.fileName. Add them?
 - Recommendation: Yes: add CLAUDE.local.md, .claude/CLAUDE.md, .claude/rules/ and Gemini's context.fileName (read from its settings) to the Q3 table and the list
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-224
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D trust: a symlink that leaves the workspace is recorded as outside:<target>, so the person can trust it but a change of the outside content is not detected. Keep that, or never trust such a link?
 - Recommendation: Keep it trustable, but list it in the dialog as 'outside the workspace: <target>, its content is not checked'; the person decides
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-225
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D trust: on Windows the rename of trust.json has no retry when another process holds the file open. Log as pending for the Windows checks?
 - Recommendation: Log as pending: the Windows-held-file retry goes with the Windows checks of T8
+- Answer: ok
+- Answered: 2026-12-07

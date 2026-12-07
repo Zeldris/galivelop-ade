@@ -185,6 +185,7 @@ What is still open; the log only points here. Add and remove items in this file.
 - `crates/gvade-core/src/approval/rule.rs` (`fold`) and `source.rs` (`workspace_key`): case folding only under `cfg!(windows)`, never run. Check on the person's Windows: `C:\Repo` against `c:\repo` and `\\?\` paths; add to "Pending outside the tests" of `docs/tasks/T8.md`.
 - `crates/gvade-core/src/trust.rs` (`record`): a corrupt file is moved to a fixed `.bad`, overwriting an earlier one; reuse StateFile's `*.bad.N`. No lock against concurrent writes.
 - `crates/gvade-core/tests/trust.rs`: one test escapes with `.codex/..` instead of a symlink; the `.bad` test does not check the moved file's content.
+- Trust list (Q-215): what is not a file of the workspace is left out: `@skills-dir` plugins, `AGENTS.md` of parent folders, opencode `instructions` globs, Codex skills marked [U]. A later task decides how the gate covers them.
 - Observations from the chunk A review, for chunk E or a question: an ACP `edit` is always mapped to `Edit`, so a `Write(x)` deny never applies; an unreadable deny/ask rule is dropped while allow rules stay on (fails open, unlike Q-221); a prefix allow approves redirections that write files (`Bash(echo *)` → `echo x > .git/hooks/pre-commit`); on macOS and Windows `Edit(.env)` does not stop `.ENV` (and on Windows `.env.`, `.env::$DATA`); `append_allow` stores text as is, so an "Always" made from a command with `*` approves far more than what was approved.
 
 ## Workflow (for the workflow repo)
