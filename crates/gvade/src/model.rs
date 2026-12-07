@@ -2160,7 +2160,7 @@ impl Model {
         else {
             return false;
         };
-        if let Err(error) = &answer.saved {
+        if let Some(Err(error)) = &answer.saved {
             self.notices
                 .push(strings::always_not_saved(&answer.rule, error));
         }
@@ -2171,7 +2171,8 @@ impl Model {
         answer.delivered
     }
 
-    /// [`Self::answer_permission`] for a digit key: nothing while a dialog or the cleanup view covers the box.
+    /// [`Self::answer_permission`] for a digit key: nothing while a dialog or the cleanup view covers the box. The
+    /// key after the agent's options (`index` equal to their count) is "Always" when the box shows it (Q-233).
     pub fn answer_permission_key(&mut self, id: &str, ask_version: u64, index: usize) -> bool {
         if self.cleanup.is_some()
             || self.new_session.is_some()
@@ -2179,6 +2180,15 @@ impl Model {
             || self.exiting
         {
             return false;
+        }
+        let always_index = self
+            .requests
+            .get(id)
+            .and_then(Requests::front)
+            .filter(|ask| ask.version == ask_version && ask.always.is_some())
+            .map(|ask| ask.options.len());
+        if always_index == Some(index) {
+            return self.answer_permission_always(id, ask_version);
         }
         self.answer_permission(id, ask_version, index)
     }
@@ -2276,6 +2286,12 @@ impl Model {
             .map(|(id, requests)| (id.clone(), requests.take_resolved()))
             .filter(|(_, lines)| !lines.is_empty())
             .collect();
+        // What the rules could not use, taken in the same pass so an ended session's last notices are kept.
+        let notices: Vec<String> = self
+            .requests
+            .values()
+            .flat_map(Requests::take_notices)
+            .collect();
         for id in ended {
             self.cancel_permissions(&id);
             // Nothing more can arrive: the empty queue goes too.
@@ -2283,7 +2299,7 @@ impl Model {
         }
         // What the rules could not use, told once per session and never twice while it is still shown.
         let mut told = false;
-        for notice in self.requests.values().flat_map(Requests::take_notices) {
+        for notice in notices {
             if !self.notices.contains(&notice) {
                 self.notices.push(notice);
                 told = true;

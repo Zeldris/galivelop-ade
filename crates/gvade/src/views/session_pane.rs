@@ -165,7 +165,8 @@ struct PermissionBox {
 impl Component for PermissionBox {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
-        let count = self.ask.options.len();
+        // "Always", when shown, takes the digit after the agent's options (Q-233).
+        let count = self.ask.options.len() + usize::from(self.ask.always.is_some());
         let version = self.ask.version;
         let id = self.id.clone();
         let a11y_id = use_a11y();
@@ -205,7 +206,10 @@ impl Component for PermissionBox {
                     })
                     .child(
                         text(
-                            strings::PERMISSION_ALWAYS.to_owned(),
+                            strings::permission_option(
+                                self.ask.options.len() + 1,
+                                strings::PERMISSION_ALWAYS,
+                            ),
                             LETRA_85,
                             OSCURO.tinta,
                         )

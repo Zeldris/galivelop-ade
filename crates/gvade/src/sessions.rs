@@ -170,9 +170,14 @@ pub type RuleWriter = Arc<dyn Fn(&str) -> io::Result<bool> + Send + Sync>;
 
 /// The writer of a session's "Always" rules: the personal rules file of the workspace at `root`, never the repo's.
 pub fn session_rule_writer(root: &Path) -> RuleWriter {
+    rule_writer_in(config_dir(), root)
+}
+
+/// [`session_rule_writer`] with the config folder given (`None`: there is none, and every write fails).
+pub fn rule_writer_in(config: Option<PathBuf>, root: &Path) -> RuleWriter {
     let root = root.to_path_buf();
-    Arc::new(move |rule| match config_dir() {
-        Some(dir) => append_allow(&dir, &root, rule),
+    Arc::new(move |rule| match &config {
+        Some(dir) => append_allow(dir, &root, rule),
         None => Err(io::Error::new(
             io::ErrorKind::NotFound,
             "no config folder to hold personal rules",
@@ -187,8 +192,9 @@ pub struct AlwaysAnswer {
     pub delivered: bool,
     /// The rule written.
     pub rule: String,
-    /// How writing it went: `Ok(false)` when it was already there.
-    pub saved: Result<bool, String>,
+    /// How writing it went: `Ok(false)` when it was already there; `None`, not written, when the agent no longer
+    /// waited, so a withdrawn request leaves no lasting allow.
+    pub saved: Option<Result<bool, String>>,
 }
 
 type Held = (
@@ -286,6 +292,8 @@ impl Requests {
                 let always = rules
                     .as_ref()
                     .filter(|_| option_of(request, acp::PermissionOptionKind::AllowOnce).is_some())
+                    // An `ask` rule wins over any allow: the saved rule would never apply.
+                    .filter(|_| !matches!(reason, AskReason::AskRule(_)))
                     .and_then(|rules| rules.always_rule_request(request).ok());
                 let mut queue = requests.queue();
                 queue
@@ -317,8 +325,8 @@ impl Requests {
         std::mem::take(&mut self.queue().notices)
     }
 
-    /// Answers the request the person saw (`version`) "Always": its rule goes to the person's own rules file, then
-    /// the agent gets its allow-once option, also when the rule could not be written. `None`, answering nothing,
+    /// Answers the request the person saw (`version`) "Always": the agent gets its allow-once option, then, only if
+    /// it still waited, the rule goes to the person's own rules file; a write that fails still leaves the allow-once. `None`, answering nothing,
     /// when the queue changed since or the request has no "Always".
     pub fn answer_always_seen(&self, version: u64) -> Option<AlwaysAnswer> {
         let mut queue = self.queue();
@@ -332,12 +340,13 @@ impl Requests {
         queue.version += 1;
         let writer = queue.writer.clone();
         drop(queue);
-        let saved = match writer {
+        let delivered = reply.select(option);
+        let saved = delivered.then(|| match writer {
             Some(write) => write(&rule).map_err(|error| error.to_string()),
             None => Err("no personal rules file for this session".to_owned()),
-        };
+        });
         Some(AlwaysAnswer {
-            delivered: reply.select(option),
+            delivered,
             rule,
             saved,
         })

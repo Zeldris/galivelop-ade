@@ -474,3 +474,85 @@ fn an_unreadable_settings_file_is_told_once() {
     assert_eq!(told.len(), 1, "{:?}", setup.model.notices());
     assert!(told[0].starts_with("Approval rules: "), "{told:?}");
 }
+
+#[test]
+fn always_on_a_withdrawn_or_stale_request_writes_nothing() {
+    let mut setup = with_rules();
+    let answers = ask(&setup, ToolKind::Edit, Some("lib/a.rs"));
+    let shown = front(&mut setup);
+    assert!(shown.always.is_some());
+    assert!(
+        !setup
+            .model
+            .answer_permission_always("one", shown.version + 1)
+    );
+    // The agent stops waiting: the request is withdrawn before the person picks.
+    setup.desk.cancel_turn();
+    let _ = answers.try_recv();
+    assert!(!setup.model.answer_permission_always("one", shown.version));
+    assert!(
+        !personal_rules_path(&setup.config, &setup.root).exists(),
+        "no lasting allow for a request nobody waits for"
+    );
+}
+
+#[test]
+fn always_is_hidden_when_an_ask_rule_sent_the_request() {
+    let mut setup = with_rules();
+    let answers = ask(&setup, ToolKind::Edit, Some("docs/a.md"));
+    let shown = front(&mut setup);
+    assert!(
+        matches!(shown.reason, AskReason::AskRule(_)),
+        "{:?}",
+        shown.reason
+    );
+    assert_eq!(shown.always, None);
+    assert!(!setup.model.answer_permission_always("one", shown.version));
+    assert!(answers.try_recv().is_err(), "nothing answered");
+}
+
+#[test]
+fn the_production_writer_writes_the_personal_file_and_fails_without_a_config_folder() {
+    let dir = scratch();
+    let root = dir.path().join("project");
+    fs::create_dir_all(&root).expect("root");
+    let config = dir.path().join("config");
+    let write = gvade::sessions::rule_writer_in(Some(config.clone()), &root);
+    assert!(write("Bash(cargo build)").expect("written"));
+    assert!(!write("Bash(cargo build)").expect("already there"));
+    let saved = fs::read_to_string(personal_rules_path(&config, &root)).expect("saved");
+    assert_eq!(
+        saved.split_whitespace().collect::<String>(),
+        r#"{"permissions":{"allow":["Bash(cargobuild)"]}}"#,
+        "the rule is the only one written (whitespace dropped)"
+    );
+    assert!(!root.join(".claude").exists(), "the repo is never written");
+    let none = gvade::sessions::rule_writer_in(None, &root);
+    let error = none("Bash(cargo build)").unwrap_err();
+    assert!(error.to_string().contains("no config folder"), "{error}");
+}
+
+#[test]
+fn the_key_after_the_options_answers_like_the_always_button() {
+    let mut setup = with_rules();
+    let answers = ask_bash(&setup, "cargo build", BOTH);
+    let shown = front(&mut setup);
+    assert_eq!(shown.options.len(), 3);
+    assert!(setup.model.answer_permission_key("one", shown.version, 3));
+    assert_eq!(
+        selected(&answers.try_recv().expect("answered")).as_deref(),
+        Some("allow")
+    );
+    let saved = fs::read_to_string(personal_rules_path(&setup.config, &setup.root)).expect("saved");
+    assert!(saved.contains("\"Bash(cargo build)\""), "{saved}");
+}
+
+#[test]
+fn a_hidden_always_has_no_key() {
+    let mut setup = with_rules();
+    let answers = ask_bash(&setup, "rm -rf build/*", BOTH);
+    let shown = front(&mut setup);
+    assert_eq!(shown.always, None);
+    assert!(!setup.model.answer_permission_key("one", shown.version, 3));
+    assert!(answers.try_recv().is_err(), "nothing answered");
+}
