@@ -12,8 +12,8 @@
 | **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A, C Claude part, D core) merged. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Chunk B reviewed; chunk C done and merged at `d2e8560` (Gemini `set_mode default`, opencode ask config env, Codex `read-only` with header note; fake-agent tests only, real check in pending). Q-236 ok (regex kept), Q-237 ok: worker branch `worktree-agent-a5fce40f2159dd62a` (`7a03b6f`, guards also read `.claude/settings.local.json`) being merged. Next: wave close review of chunk C + Q-237 (diff since `8a90f1f`). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
-| **Check** | Full check green on the chunk C merge `d2e8560` (merge-branch.sh), 2026-12-08; CI green on `8a1e095` |
+| **Next step** | Chunk B reviewed; chunk C done and merged at `d2e8560` (Gemini `set_mode default`, opencode ask config env, Codex `read-only` with header note; fake-agent tests only, real check in pending). Q-236 ok (regex kept); Q-237 done and merged at `afc23b6` (guards also read `.claude/settings.local.json`; personal file in pending). Next: wave close review of chunk C + Q-237 (diff `8a90f1f..afc23b6`, gw-reviewer opus), fixes, then T8 close. Worker worktrees `.claude/worktrees/agent-a0ee…`/`agent-a5fc…` merged, to remove. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
+| **Check** | Full check green (`check.sh`) on `afc23b6`, 2026-12-08; CI green on `8a1e095` |
 
 ## For the next release
 
