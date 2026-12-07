@@ -1,0 +1,301 @@
+//! T8 done-when 4 (Q-208): the `PreToolUse` hooks of a workspace's `.claude/settings.json` run on an ACP agent's
+//! mapped request as Claude runs them, with scratch hook commands in a temporary workspace.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use gvade_core::approval::{
+    GuardNotice, GuardOutcome, Guards, Mapped, ToolCall, Verdict, tool_input,
+};
+use gvade_core::trust::{Gate, TrustStore};
+use serde_json::{Value, json};
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    worktree: PathBuf,
+}
+
+fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    let worktree = dir.path().join("worktree");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&worktree).unwrap();
+    Setup {
+        _dir: dir,
+        root,
+        worktree,
+    }
+}
+
+/// Writes `PreToolUse` entries of `(matcher, command, timeout)` into the root's settings.
+fn hooks(setup: &Setup, entries: &[(&str, &str, Option<u64>)]) {
+    let entries: Vec<Value> = entries
+        .iter()
+        .map(|(matcher, command, timeout)| {
+            let mut hook = json!({"type": "command", "command": command});
+            if let Some(timeout) = timeout {
+                hook["timeout"] = json!(timeout);
+            }
+            json!({"matcher": matcher, "hooks": [hook]})
+        })
+        .collect();
+    write_settings(setup, &json!({"hooks": {"PreToolUse": entries}}));
+}
+
+fn write_settings(setup: &Setup, value: &Value) {
+    let path = setup.root.join(".claude/settings.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
+}
+
+fn bash(command: &str) -> Mapped {
+    Mapped::Calls(vec![ToolCall::Bash {
+        command: command.to_owned(),
+    }])
+}
+
+fn run(setup: &Setup, mapped: &Mapped) -> GuardOutcome {
+    Guards::load(&setup.root).run(&setup.worktree, "session-1", mapped)
+}
+
+fn marker(setup: &Setup, name: &str) -> bool {
+    setup.worktree.join(name).exists()
+}
+
+#[test]
+fn matcher_picks_the_hooks_for_the_tool() {
+    let setup = setup();
+    hooks(
+        &setup,
+        &[
+            ("Bash", "touch exact", None),
+            ("Edit|Write", "touch edits", None),
+            ("Ba.*", "touch regex", None),
+            ("", "touch empty", None),
+            ("*", "touch star", None),
+            ("Bas", "touch prefix", None),
+        ],
+    );
+    let outcome = run(&setup, &bash("ls"));
+    assert_eq!(outcome, GuardOutcome::default());
+    for name in ["exact", "regex", "empty", "star"] {
+        assert!(marker(&setup, name), "{name} should have run");
+    }
+    for name in ["edits", "prefix"] {
+        assert!(!marker(&setup, name), "{name} should not have run");
+    }
+}
+
+#[test]
+fn exit_2_denies_with_stderr_and_the_script_name() {
+    let setup = setup();
+    let script = setup.root.join(".claude/hooks/careful.sh");
+    fs::create_dir_all(script.parent().unwrap()).unwrap();
+    fs::write(&script, "echo 'no rm here' >&2\nexit 2\n").unwrap();
+    let command = format!("bash '{}'", script.to_string_lossy().replace('\\', "/"));
+    hooks(&setup, &[("Bash", &command, None)]);
+    let decision = run(&setup, &bash("rm -rf x")).decision.unwrap();
+    assert_eq!(decision.verdict, Verdict::Deny);
+    assert_eq!(decision.guard, "careful.sh");
+    assert_eq!(decision.message, "no rm here");
+    assert_eq!(decision.command, command);
+}
+
+#[test]
+fn exit_0_json_gives_allow_deny_or_ask_with_its_reason() {
+    for (word, verdict) in [
+        ("allow", Verdict::Allow),
+        ("deny", Verdict::Deny),
+        ("ask", Verdict::Ask),
+    ] {
+        let setup = setup();
+        let output = json!({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": word,
+            "permissionDecisionReason": format!("said {word}"),
+        }});
+        let command = format!("echo '{output}'");
+        hooks(&setup, &[("Bash", &command, None)]);
+        let outcome = run(&setup, &bash("ls"));
+        let decision = outcome.decision.unwrap();
+        assert_eq!(decision.verdict, verdict);
+        assert_eq!(decision.message, format!("said {word}"));
+        assert!(outcome.notices.is_empty());
+    }
+}
+
+#[test]
+fn exit_0_with_garbage_or_empty_stdout_decides_nothing() {
+    let setup = setup();
+    hooks(
+        &setup,
+        &[
+            ("Bash", "echo 'not json {'", None),
+            ("Bash", "true", None),
+            ("Bash", r#"echo '{"other": 1}'"#, None),
+        ],
+    );
+    assert_eq!(run(&setup, &bash("ls")), GuardOutcome::default());
+}
+
+#[test]
+fn another_exit_code_is_a_notice_not_a_decision() {
+    let setup = setup();
+    hooks(&setup, &[("Bash", "echo broke >&2; exit 3", None)]);
+    let outcome = run(&setup, &bash("ls"));
+    assert_eq!(outcome.decision, None);
+    assert_eq!(
+        outcome.notices,
+        vec![GuardNotice::Failed {
+            guard: "echo".to_owned(),
+            code: Some(3),
+            stderr: "broke".to_owned(),
+        }]
+    );
+}
+
+#[test]
+fn a_hook_past_its_timeout_is_killed_with_a_notice() {
+    let setup = setup();
+    hooks(&setup, &[("Bash", "sleep 5", Some(1))]);
+    let started = Instant::now();
+    let outcome = run(&setup, &bash("ls"));
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(outcome.decision, None);
+    assert_eq!(
+        outcome.notices,
+        vec![GuardNotice::TimedOut {
+            guard: "sleep".to_owned(),
+            seconds: 1,
+        }]
+    );
+}
+
+#[test]
+fn the_hook_reads_claudes_json_in_the_worktree() {
+    let setup = setup();
+    hooks(
+        &setup,
+        &[(
+            "Edit",
+            r#"cat > stdin.json; printf '%s' "$CLAUDE_PROJECT_DIR" > project.txt; pwd -P > cwd.txt"#,
+            None,
+        )],
+    );
+    let file = setup.worktree.join("src/main.rs");
+    let call = ToolCall::Edit {
+        file_path: Some(file.clone()),
+    };
+    run(&setup, &Mapped::Calls(vec![call.clone()]));
+    let stdin: Value =
+        serde_json::from_slice(&fs::read(setup.worktree.join("stdin.json")).unwrap()).unwrap();
+    assert_eq!(
+        stdin,
+        json!({
+            "session_id": "session-1",
+            "cwd": setup.worktree.to_string_lossy(),
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Edit",
+            "tool_input": {"file_path": file.to_string_lossy()},
+        })
+    );
+    assert_eq!(stdin["tool_input"], tool_input(&call));
+    assert_eq!(
+        fs::read_to_string(setup.worktree.join("project.txt")).unwrap(),
+        setup.worktree.to_string_lossy()
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        Path::new(
+            fs::read_to_string(setup.worktree.join("cwd.txt"))
+                .unwrap()
+                .trim()
+        ),
+        fs::canonicalize(&setup.worktree).unwrap()
+    );
+}
+
+#[test]
+fn deny_beats_ask_beats_allow_across_hooks() {
+    let setup = setup();
+    let say = |word: &str| {
+        format!(
+            "echo '{}'",
+            json!({"hookSpecificOutput": {"permissionDecision": word, "permissionDecisionReason": word}})
+        )
+    };
+    hooks(
+        &setup,
+        &[
+            ("Bash", &say("allow"), None),
+            ("Bash", &say("ask"), None),
+            ("Bash", "echo stop >&2; exit 2", None),
+            ("Bash", &say("allow"), None),
+        ],
+    );
+    let decision = run(&setup, &bash("ls")).decision.unwrap();
+    assert_eq!(decision.verdict, Verdict::Deny);
+    assert_eq!(decision.message, "stop");
+
+    hooks(
+        &setup,
+        &[("Bash", &say("allow"), None), ("Bash", &say("ask"), None)],
+    );
+    assert_eq!(
+        run(&setup, &bash("ls")).decision.unwrap().verdict,
+        Verdict::Ask
+    );
+}
+
+#[test]
+fn no_settings_or_no_hooks_runs_nothing() {
+    let setup = setup();
+    assert!(Guards::load(&setup.root).is_empty());
+    assert_eq!(run(&setup, &bash("ls")), GuardOutcome::default());
+    write_settings(&setup, &json!({"permissions": {"allow": ["Bash(ls)"]}}));
+    assert!(Guards::load(&setup.root).is_empty());
+    assert_eq!(run(&setup, &bash("ls")), GuardOutcome::default());
+}
+
+#[test]
+fn an_unmapped_request_runs_no_guard() {
+    let setup = setup();
+    hooks(&setup, &[("", "touch ran", None)]);
+    for mapped in [Mapped::Unmapped, Mapped::ShellWithoutCommand] {
+        assert_eq!(run(&setup, &mapped), GuardOutcome::default());
+    }
+    assert!(!marker(&setup, "ran"));
+}
+
+#[test]
+fn a_settings_file_changed_since_trusted_runs_no_guard() {
+    let setup = setup();
+    let store = TrustStore::at(setup.root.parent().unwrap().join("trust.json"));
+    hooks(&setup, &[("Bash", "touch first", None)]);
+    match store.gate(&setup.root).unwrap() {
+        Gate::Ask(shown) => store.record(&shown).unwrap(),
+        Gate::Trusted => {}
+    }
+    let trusted = Guards::load_trusted(&setup.root, &store);
+    assert!(trusted.notices().is_empty());
+    trusted.run(&setup.worktree, "s", &bash("ls"));
+    assert!(marker(&setup, "first"));
+
+    hooks(&setup, &[("Bash", "touch second", None)]);
+    let outcome = Guards::load_trusted(&setup.root, &store).run(&setup.worktree, "s", &bash("ls"));
+    assert!(!marker(&setup, "second"));
+    assert_eq!(outcome.decision, None);
+    assert_eq!(
+        outcome.notices,
+        vec![GuardNotice::NotChecked {
+            path: setup.root.join(".claude/settings.json"),
+        }]
+    );
+}

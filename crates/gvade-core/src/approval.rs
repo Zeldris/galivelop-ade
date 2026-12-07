@@ -14,10 +14,14 @@ use crate::trust::{FileRead, TrustStore, read_file};
 
 use crate::agent::acp::RequestPermissionRequest;
 
+mod guard;
 mod request;
 mod rule;
 mod source;
 
+pub use guard::{
+    GuardDecision, GuardNotice, GuardOutcome, Guards, Verdict, guard_name, tool_input,
+};
 pub use request::{Mapped, map_request};
 pub use source::{
     Behavior, Source, append_allow, config_dir, personal_rules_path, source_paths, workspace_key,

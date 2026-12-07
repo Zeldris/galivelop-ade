@@ -13,6 +13,8 @@ agent-client-protocol-schema = { version = "=1.22.0", default-features = false, 
 ] }
 dirs = "6"
 jiff = "0.2"
+# Claude's hook matchers are regular expressions (`Edit|Write`, `mcp__.*`).
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["unbounded_depth"] }
 sha2 = "0.10"
