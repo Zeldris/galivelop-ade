@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::agent::acp::{
     ContentBlock, PlanEntryStatus, SessionUpdate, ToolCallStatus, ToolCallUpdateFields, ToolKind,
 };
+use crate::agent::permission::auto_approve_warning;
 use crate::agent::{AgentEvent, Spend};
 
 /// One entry of the transcript.
@@ -60,6 +61,8 @@ pub struct Transcript {
     /// Where the plan is in `entries`.
     plan: Option<usize>,
     spend: Option<Spend>,
+    /// The mode the agent last reported, with the warning its update carried ([`auto_approve_warning`]).
+    mode: Option<(String, Option<String>)>,
     version: u64,
 }
 
@@ -77,6 +80,16 @@ impl Transcript {
     /// The spend the agent reported at the end of its last turn, if it ever did.
     pub fn spend(&self) -> Option<&Spend> {
         self.spend.as_ref()
+    }
+
+    /// The mode the agent last reported (ACP `current_mode_update`), if it ever did.
+    pub fn mode(&self) -> Option<&str> {
+        self.mode.as_ref().map(|(mode, _)| mode.as_str())
+    }
+
+    /// The warning the last mode update carried, when the agent's adapter wrote one (Claude's auto-approve modes).
+    pub fn mode_warning(&self) -> Option<&str> {
+        self.mode.as_ref()?.1.as_deref()
     }
 
     /// A number that grows each time the entries or the spend may have changed: a view re-reads only when it did.
@@ -192,6 +205,12 @@ impl Transcript {
                         old.title.clone_from(title);
                     }
                 }
+            }
+            SessionUpdate::CurrentModeUpdate(update) => {
+                self.mode = Some((
+                    update.current_mode_id.0.to_string(),
+                    auto_approve_warning(update).map(str::to_owned),
+                ));
             }
             SessionUpdate::Plan(plan) => {
                 let items = plan

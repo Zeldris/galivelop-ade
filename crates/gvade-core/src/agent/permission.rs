@@ -20,6 +20,49 @@ pub fn auto_approve_warning(update: &CurrentModeUpdate) -> Option<&str> {
     update.meta.as_ref()?.get(AUTO_APPROVE_WARNING)?.as_str()
 }
 
+/// The modes in which `claude` approves calls by itself (done-when 8 of T8), with what each lets through unasked. The
+/// ask rules the adapter injects still send Edit, Write, MultiEdit, NotebookEdit and Bash to the ADE in every mode
+/// (ask rules come before the mode, and `bypassPermissions` honours them). Source: Claude Code's permission docs as
+/// summarised in `docs/research/approvals.md`, Q1 "Order of evaluation" and "Modes", read 2026-12-07.
+pub(crate) const CLAUDE_AUTO_APPROVE_MODES: [(&str, &str); 3] = [
+    (
+        "acceptEdits",
+        "would approve edits and file commands without asking; the ADE's ask rules still send them here",
+    ),
+    (
+        "bypassPermissions",
+        "approves every tool but edits and commands without asking: MCP tools, web fetches and reads",
+    ),
+    (
+        "auto",
+        "lets a classifier approve every tool but edits and commands without asking: MCP tools, web fetches and reads",
+    ),
+];
+
+/// The modes in which Gemini CLI approves calls by itself: `auto_edit` (edits) and `yolo` (everything). Source:
+/// `packages/cli/src/acp/acpUtils.ts` (`buildAvailableModes`) of <https://github.com/google-gemini/gemini-cli>, main
+/// branch, as summarised in `docs/research/approvals.md` "Gemini CLI", read 2026-12-07.
+const GEMINI_AUTO_APPROVE_MODES: [&str; 2] = ["auto_edit", "yolo"];
+
+/// The modes in which codex-acp approves calls by itself: `agent` (its default; a reviewer approves) and
+/// `agent-full-access` (never asks). Source: `src/AgentMode.ts` of <https://github.com/agentclientprotocol/codex-acp>,
+/// main branch, as summarised in `docs/research/approvals.md` "codex-acp", read 2026-12-07.
+const CODEX_AUTO_APPROVE_MODES: [&str; 2] = ["agent", "agent-full-access"];
+
+/// Whether `mode_id` is a mode in which `agent` (its id in the offered list) approves edits or commands by itself:
+/// the ADE never selects one, and a session that reports one is warned of (done-when 8 of T8). Another agent, or
+/// another mode, is not one.
+pub fn is_auto_approve(agent: &str, mode_id: &str) -> bool {
+    match agent {
+        "claude" => CLAUDE_AUTO_APPROVE_MODES
+            .iter()
+            .any(|(mode, _)| *mode == mode_id),
+        "gemini" => GEMINI_AUTO_APPROVE_MODES.contains(&mode_id),
+        "codex" => CODEX_AUTO_APPROVE_MODES.contains(&mode_id),
+        _ => false,
+    }
+}
+
 /// Decides on permission requests. It is called on the thread that reads the agent, so it must not block: a
 /// decision that takes time keeps the [`PermissionReply`] and uses it later. Dropping the reply leaves the request
 /// pending until the turn is cancelled.

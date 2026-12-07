@@ -44,6 +44,7 @@ fn main() {
             nothing_can_be_asked_before_the_session_starts,
             a_folder_that_is_relative_or_missing_is_refused,
             a_program_that_does_not_exist_is_reported_as_not_found,
+            the_mode_session_new_gives_arrives_as_a_mode_update,
         ],
     );
 }
@@ -104,6 +105,11 @@ impl Client {
     }
 
     fn new_session(&mut self) {
+        self.new_session_in(None);
+    }
+
+    /// Answers `session/new`, with the mode the session starts in when `mode` names one.
+    fn new_session_in(&mut self, mode: Option<&str>) {
         let (id, params) = self.request("session/new");
         let cwd = PathBuf::from(params["cwd"].as_str().expect("a folder"));
         assert!(cwd.is_absolute(), "{}", cwd.display());
@@ -113,7 +119,17 @@ impl Client {
             here.canonicalize().expect("the working folder")
         );
         assert_eq!(params["mcpServers"], json!([]));
-        send(json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": SESSION}}));
+        let mut result = json!({"sessionId": SESSION});
+        if let Some(mode) = mode {
+            result["modes"] = json!({
+                "currentModeId": mode,
+                "availableModes": [
+                    {"id": "read-only", "name": "Read Only"},
+                    {"id": mode, "name": mode}
+                ]
+            });
+        }
+        send(json!({"jsonrpc": "2.0", "id": id, "result": result}));
     }
 
     /// Waits for the client to close the input.
@@ -160,6 +176,11 @@ fn fake_agent(mode: &str) {
         return;
     }
     client.initialize(1);
+    if mode == "start-mode" {
+        client.new_session_in(Some("agent-full-access"));
+        client.drain();
+        return;
+    }
     client.new_session();
     match mode {
         "chunks" => {
@@ -628,4 +649,17 @@ fn a_program_that_does_not_exist_is_reported_as_not_found() {
             .contains("`gvade-no-such-program` was not found"),
         "{error}"
     );
+}
+
+/// Done-when 8 of T8: an agent that starts in a mode of its own (Codex's default `agent`, Gemini's settings) says so
+/// only in `session/new`; the client hands it on as a mode update, so the pane can warn of it with no update sent.
+fn the_mode_session_new_gives_arrives_as_a_mode_update() {
+    let session = start("start-mode");
+    match session.update() {
+        SessionUpdate::CurrentModeUpdate(update) => {
+            assert_eq!(update.current_mode_id.0.as_ref(), "agent-full-access");
+        }
+        other => panic!("a mode update, not {other:?}"),
+    }
+    session.close();
 }

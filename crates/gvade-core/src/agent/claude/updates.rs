@@ -14,7 +14,7 @@ use super::super::acp::{
     SessionUpdate, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
     ToolCallUpdateFields, ToolKind,
 };
-use super::super::permission::AUTO_APPROVE_WARNING;
+use super::super::permission::{AUTO_APPROVE_WARNING, CLAUDE_AUTO_APPROVE_MODES};
 
 /// The largest file whose text goes into a diff: it is read on the thread that reads `claude`.
 const DIFF_BYTES: u64 = 1 << 20;
@@ -27,25 +27,6 @@ const O_NONBLOCK: i32 = 0x4;
 
 /// The mode the adapter launches `claude` in, and the one it starts from.
 pub(super) const LAUNCH_MODE: &str = "default";
-
-/// The modes in which `claude` approves calls by itself (done-when 8 of T8), with what each lets through unasked. The
-/// ask rules the adapter injects still send Edit, Write, MultiEdit, NotebookEdit and Bash to the ADE in every mode
-/// (ask rules come before the mode, and `bypassPermissions` honours them). Source: Claude Code's permission docs as
-/// summarised in `docs/research/approvals.md`, Q1 "Order of evaluation" and "Modes", read 2026-12-07.
-const AUTO_APPROVE_MODES: [(&str, &str); 3] = [
-    (
-        "acceptEdits",
-        "would approve edits and file commands without asking; the ADE's ask rules still send them here",
-    ),
-    (
-        "bypassPermissions",
-        "approves every tool but edits and commands without asking: MCP tools, web fetches and reads",
-    ),
-    (
-        "auto",
-        "lets a classifier approve every tool but edits and commands without asking: MCP tools, web fetches and reads",
-    ),
-];
 
 /// The alias Claude Code gives `default` (same source).
 const DEFAULT_ALIAS: &str = "manual";
@@ -80,7 +61,10 @@ impl Mapper {
         }
         self.mode = mode.to_owned();
         let mut update = CurrentModeUpdate::new(mode.to_owned());
-        if let Some((_, effect)) = AUTO_APPROVE_MODES.iter().find(|(name, _)| *name == mode) {
+        if let Some((_, effect)) = CLAUDE_AUTO_APPROVE_MODES
+            .iter()
+            .find(|(name, _)| *name == mode)
+        {
             let warning = format!("Claude is in `{mode}` mode, which {effect}.");
             update = update.meta(Map::from_iter([(
                 AUTO_APPROVE_WARNING.to_owned(),

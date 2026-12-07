@@ -16,11 +16,11 @@ use common::*;
 use gvade::model::Model;
 use gvade::sessions::AskReason;
 use gvade_core::agent::acp::{
-    Meta, PermissionOption, PermissionOptionKind, RequestPermissionOutcome,
+    CurrentModeUpdate, Meta, PermissionOption, PermissionOptionKind, RequestPermissionOutcome,
     RequestPermissionRequest, SessionId, SessionUpdate, ToolCall, ToolCallLocation, ToolCallUpdate,
     ToolCallUpdateFields, ToolKind,
 };
-use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
+use gvade_core::agent::permission::{AUTO_APPROVE_WARNING, PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
 use gvade_core::approval::{RuleSet, append_allow, personal_rules_path};
 use gvade_core::git::GitCli;
@@ -73,6 +73,11 @@ fn with_rules() -> Setup {
 /// [`with_rules`] with `settings` as the root's `.claude/settings.json`; "Always" writes the personal file of the
 /// setup's own config folder.
 fn with_settings(settings: &str) -> Setup {
+    with_agent(settings, "fake")
+}
+
+/// [`with_settings`] for a session whose record names `agent`.
+fn with_agent(settings: &str, agent: &str) -> Setup {
     let dir = scratch();
     let root = repo(dir.path(), "project");
     let root = Workspace::open(&GitCli::default(), &root)
@@ -90,7 +95,7 @@ fn with_settings(settings: &str) -> Setup {
     let record = SessionRecord {
         id: "one".to_owned(),
         name: "work".to_owned(),
-        agent: "fake".to_owned(),
+        agent: agent.to_owned(),
         workspace_root: root.clone(),
         worktree: created.worktree,
         branch: created.branch,
@@ -555,4 +560,86 @@ fn a_hidden_always_has_no_key() {
     assert_eq!(shown.always, None);
     assert!(!setup.model.answer_permission_key("one", shown.version, 3));
     assert!(answers.try_recv().is_err(), "nothing answered");
+}
+
+/// The pane's mode warning after the agent reported `mode`.
+fn mode_warning(setup: &mut Setup, mode: &str) -> Option<String> {
+    setup
+        .events
+        .send(AgentEvent::Update(Box::new(
+            SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new(mode.to_owned())),
+        )))
+        .expect("sent");
+    setup.model.pump_sessions();
+    setup
+        .model
+        .session_view("one")
+        .expect("view")
+        .mode_warning()
+}
+
+/// T8 done-when 8: an agent that moves itself to a mode that approves by itself is warned of in the pane, for every
+/// agent, and the warning goes when it moves back to a mode that asks.
+#[test]
+fn a_mode_update_to_an_auto_approve_mode_warns_until_a_safe_mode() {
+    for (agent, risky, safe) in [
+        ("claude", "bypassPermissions", "default"),
+        ("gemini", "yolo", "default"),
+        ("codex", "agent-full-access", "read-only"),
+    ] {
+        let mut setup = with_agent(SETTINGS, agent);
+        assert_eq!(mode_warning(&mut setup, safe), None, "{agent}");
+        let warning = mode_warning(&mut setup, risky).expect(agent);
+        assert!(warning.contains(&format!("`{risky}`")), "{warning}");
+        assert!(warning.contains("without asking"), "{warning}");
+        assert_eq!(mode_warning(&mut setup, safe), None, "{agent} cleared");
+    }
+}
+
+/// The fallback names the agent as the person knows it, not by its id.
+#[test]
+fn the_mode_warning_names_the_agent() {
+    let mut setup = with_agent(SETTINGS, "codex");
+    let warning = mode_warning(&mut setup, "agent").expect("a warning");
+    assert!(warning.starts_with("Codex is in `agent` mode"), "{warning}");
+}
+
+/// The warning Claude's adapter writes in the update's meta (as `Mapper::mode` sends it) is the one shown, and it
+/// goes with the next update that carries none.
+#[test]
+fn the_adapter_warning_of_a_mode_update_is_the_one_shown() {
+    let mut setup = with_agent(SETTINGS, "claude");
+    let text = "Claude is in `acceptEdits` mode, which would approve edits without asking.";
+    let mut meta = Meta::new();
+    meta.insert(AUTO_APPROVE_WARNING.to_owned(), text.into());
+    let update = CurrentModeUpdate::new("acceptEdits".to_owned()).meta(meta);
+    setup
+        .events
+        .send(AgentEvent::Update(Box::new(
+            SessionUpdate::CurrentModeUpdate(update),
+        )))
+        .expect("sent");
+    setup.model.pump_sessions();
+    assert_eq!(
+        setup
+            .model
+            .session_view("one")
+            .expect("view")
+            .mode_warning()
+            .as_deref(),
+        Some(text)
+    );
+    assert_eq!(mode_warning(&mut setup, "default"), None);
+}
+
+/// The mode a session starts in reaches the pane as the first update the client sends (see `agent_client.rs`):
+/// one that approves by itself warns before any turn.
+#[test]
+fn a_session_that_starts_in_an_auto_approve_mode_warns_at_once() {
+    let mut setup = with_agent(SETTINGS, "gemini");
+    let warning = mode_warning(&mut setup, "yolo").expect("a warning");
+    assert!(
+        warning.starts_with("Gemini CLI is in `yolo` mode"),
+        "{warning}"
+    );
 }
