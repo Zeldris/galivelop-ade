@@ -1892,6 +1892,7 @@ dependencies = [
  "agent-client-protocol-schema",
  "dirs",
  "jiff 0.2.46",
+ "libc",
  "regex",
  "serde",
  "serde_json",

@@ -195,6 +195,15 @@ What is still open; the log only points here. Add and remove items in this file.
 - D2a fixes: the 9 new trust tests went red only by not compiling (API change), none by an assertion; no negative test that `Shown` cannot be built outside `gate()`; check whether this repo's own hooks give "command not understood" markers (D2b, when the dialog shows them). Sources of `HOOK_SETTINGS`, the workspace variables and `context.fileName` are [U, 2026-12-07]: verify with web access.
 - Trust list: `CLAUDE.md`/`GEMINI.md` of subfolders are not listed [U].
 - Trust list, not covered yet (D2a): `statusLine.command`, `apiKeyHelper`/`headersHelper`, `command`/`args` of `.mcp.json`, hooks in skill and agent frontmatter, Codex hooks.
+- T8 B1 review: matching hooks run one after another, so the worst wait is the sum of their timeouts (n×60 s); Claude runs them in parallel and drops identical commands. Spawn them all and join under one deadline.
+- T8 B1 review: `DEFAULT_TIMEOUT = 60` (`guard.rs`) carries no date or source, and Claude Code may have raised the command-hook default to 600 s (v2.1.x, unverified); check https://code.claude.com/docs/en/hooks, add date and URL, and update done-when 4 if it changed.
+- T8 B1 review: matchers use the `regex` crate, not JS RegExp: lookaround and backrefs give BadHook and that guard does not run (Q-236); unanchored search assumed to match Claude, not verified against its source.
+- T8 B1 review: exit 0 JSON reads only `hookSpecificOutput.permissionDecision`; Claude also honours `continue: false` and the deprecated top-level `decision: approve|block`.
+- T8 B1 review: hook stdin leaves out `transcript_path`, `permission_mode` and `tool_use_id`, and Edit/Write `tool_input` carries no `old_string`/`new_string`/`content`, so a hook that inspects the content sees nothing.
+- T8 B1 review: hooks come only from root `.claude/settings.json`, not `settings.local.json` or `~/.claude/settings.json`, which Claude also runs (Q-237 open).
+- T8 B1 review: hook stdout/stderr buffers have no size limit, so a hook that floods its output grows memory until it ends.
+- T8 B1 review: a `try_wait` error is reported as `GuardNotice::NotStarted`, not as its own notice.
+- T8 B1 review: on Windows `taskkill /T` cannot reach a process whose parent already ended (`x & exit 0` past the timeout); a Job object would; on unix a process that leaves the group (`setsid`) still holds the pipes and its reader thread is left behind.
 
 ## Workflow (for the workflow repo)
 

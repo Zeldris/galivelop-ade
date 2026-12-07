@@ -7,10 +7,13 @@
 //! thread.
 
 use std::collections::BTreeMap;
+#[cfg(any(windows, test))]
+use std::ffi::OsString;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -65,18 +68,57 @@ pub enum GuardNotice {
         code: Option<i32>,
         stderr: String,
     },
-    /// The hook could not be started (no `bash` on `PATH`, say).
+    /// The hook could not be started (no `bash` on `PATH`, no Git Bash on Windows).
     NotStarted { guard: String, error: String },
 }
 
-/// What running the guards gave: the winning decision, if any guard decided, and the notices.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// What running the guards gave; the caller reads it with [`Self::result`], so a file that was not checked cannot
+/// pass for "no guard objected".
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardOutcome {
-    pub decision: Option<GuardDecision>,
-    pub notices: Vec<GuardNotice>,
+    decision: Option<GuardDecision>,
+    notices: Vec<GuardNotice>,
+}
+
+/// What the guards say about a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardResult<'a> {
+    /// The settings file was not checked ([`GuardNotice::NotChecked`]) or could not be used
+    /// ([`GuardNotice::FileSkipped`]): its guards are unknown and none ran, so the caller asks the person.
+    NotChecked,
+    /// A guard decided (deny > ask > allow).
+    Decided(&'a GuardDecision),
+    /// Every matching guard that could run gave no decision. `hook_errors` counts the guards that gave no answer
+    /// (a bad entry, a failure, a timeout, not started): as in Claude, such an error is a notice, not a denial, and
+    /// the caller shows [`GuardOutcome::notices`].
+    NoObjection { hook_errors: usize },
 }
 
 impl GuardOutcome {
+    /// What the guards say; see [`GuardResult`].
+    pub fn result(&self) -> GuardResult<'_> {
+        let unknown = |notice: &&GuardNotice| {
+            matches!(
+                notice,
+                GuardNotice::NotChecked { .. } | GuardNotice::FileSkipped { .. }
+            )
+        };
+        if self.notices.iter().any(|n| unknown(&n)) {
+            return GuardResult::NotChecked;
+        }
+        match &self.decision {
+            Some(decision) => GuardResult::Decided(decision),
+            None => GuardResult::NoObjection {
+                hook_errors: self.notices.len(),
+            },
+        }
+    }
+
+    /// What to show the person: files skipped, bad entries and hooks that gave no answer.
+    pub fn notices(&self) -> &[GuardNotice] {
+        &self.notices
+    }
+
     fn decide(&mut self, decision: GuardDecision) {
         // The first guard of the strongest verdict keeps it.
         if self
@@ -138,8 +180,9 @@ pub struct Guards {
 }
 
 impl Guards {
-    /// The guards of `root`'s `.claude/settings.json`, read whatever its trust.
-    pub fn load(root: &Path) -> Self {
+    /// The guards of `root`'s `.claude/settings.json`, read **whatever its trust**: it would run commands the
+    /// person never trusted, so the ADE reads guards with [`Self::load_trusted`]; this is for tests and tools.
+    pub fn load_untrusted(root: &Path) -> Self {
         let path = root.join(SETTINGS);
         match fs::read(&path) {
             Ok(bytes) => Self::parse(&path, &bytes),
@@ -148,7 +191,7 @@ impl Guards {
         }
     }
 
-    /// [`Self::load`], only while the file's content is the one `store` trusted for `root` (as
+    /// [`Self::load_untrusted`], only while the file's content is the one `store` trusted for `root` (as
     /// [`super::RuleSet::load_trusted`] reads rules, Q-232): otherwise no guard runs, with
     /// [`GuardNotice::NotChecked`]. The file is read once, so the bytes parsed are the bytes hashed.
     pub fn load_trusted(root: &Path, store: &TrustStore) -> Self {
@@ -331,7 +374,16 @@ pub fn guard_name(command: &str) -> String {
 
 fn run_hook(hook: &Hook, worktree: &Path, input: &[u8], outcome: &mut GuardOutcome) {
     let guard = guard_name(&hook.command);
-    let mut command = Command::new("bash");
+    let bash = match bash_program() {
+        Ok(bash) => bash,
+        Err(error) => {
+            outcome
+                .notices
+                .push(GuardNotice::NotStarted { guard, error });
+            return;
+        }
+    };
+    let mut command = Command::new(bash);
     command
         .arg("-c")
         .arg(&hook.command)
@@ -340,6 +392,12 @@ fn run_hook(hook: &Hook, worktree: &Path, input: &[u8], outcome: &mut GuardOutco
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // A group leader, so a timeout kills every process the hook started (REVIEW.md, "Hooks and scripts").
+        command.process_group(0);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -365,36 +423,49 @@ fn run_hook(hook: &Hook, worktree: &Path, input: &[u8], outcome: &mut GuardOutco
             let _ = stdin.write_all(&input);
         });
     }
-    let reader = |pipe: Option<Box<dyn Read + Send>>| {
+    // Each reader sends `(is_stderr, bytes)` at its pipe's end, so they are waited for against the hook's deadline.
+    let (sender, ends) = mpsc::channel();
+    let reader = |pipe: Option<Box<dyn Read + Send>>, is_stderr: bool| {
+        let sender = sender.clone();
         thread::spawn(move || {
             let mut bytes = Vec::new();
             if let Some(mut pipe) = pipe {
                 let _ = pipe.read_to_end(&mut bytes);
             }
-            bytes
-        })
+            let _ = sender.send((is_stderr, bytes));
+        });
     };
-    let stdout = reader(
+    reader(
         child
             .stdout
             .take()
             .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        false,
     );
-    let stderr = reader(
+    reader(
         child
             .stderr
             .take()
             .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        true,
     );
+    drop(sender);
     let deadline = Instant::now() + Duration::from_secs(hook.timeout);
+    let timed_out = |child: &mut Child, outcome: &mut GuardOutcome, guard: String| {
+        kill_group(child);
+        // A reader still blocked (a process that left the group holds its pipe) is left behind.
+        outcome.notices.push(GuardNotice::TimedOut {
+            guard,
+            seconds: hook.timeout,
+        });
+    };
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() >= deadline => break None,
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() >= deadline => return timed_out(&mut child, outcome, guard),
             Ok(None) => thread::sleep(POLL),
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_group(&mut child);
                 outcome.notices.push(GuardNotice::NotStarted {
                     guard,
                     error: e.to_string(),
@@ -403,18 +474,19 @@ fn run_hook(hook: &Hook, worktree: &Path, input: &[u8], outcome: &mut GuardOutco
             }
         }
     };
-    let Some(status) = status else {
-        let _ = child.kill();
-        let _ = child.wait();
-        // The readers are left behind: a process the hook started may still hold its pipes open.
-        outcome.notices.push(GuardNotice::TimedOut {
-            guard,
-            seconds: hook.timeout,
-        });
-        return;
-    };
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = String::from_utf8_lossy(&stderr.join().unwrap_or_default())
+    // `bash` ended, but a process it left in the background (`x & exit 0`) may still hold its pipes: the hook ends
+    // when they close, within the same deadline.
+    let (mut stdout, mut stderr) = (None, None);
+    while stdout.is_none() || stderr.is_none() {
+        match ends.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((false, bytes)) => stdout = Some(bytes),
+            Ok((true, bytes)) => stderr = Some(bytes),
+            Err(RecvTimeoutError::Timeout) => return timed_out(&mut child, outcome, guard),
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let stdout = stdout.unwrap_or_default();
+    let stderr = String::from_utf8_lossy(&stderr.unwrap_or_default())
         .trim()
         .to_owned();
     match status.code() {
@@ -440,6 +512,63 @@ fn run_hook(hook: &Hook, worktree: &Path, input: &[u8], outcome: &mut GuardOutco
             stderr,
         }),
     }
+}
+
+/// The `bash` a hook runs in, as Claude: Git Bash on Windows (never WSL's `System32\bash.exe`, which `Command`
+/// finds before `PATH`), else `bash` on `PATH`.
+fn bash_program() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    {
+        let path = std::env::var_os("PATH")
+            .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+            .unwrap_or_default();
+        git_bash(std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH"), &path).ok_or_else(|| {
+            "Git Bash not found: set CLAUDE_CODE_GIT_BASH_PATH or put Git for Windows' git.exe on PATH".to_owned()
+        })
+    }
+    #[cfg(not(windows))]
+    Ok(PathBuf::from("bash"))
+}
+
+/// Git Bash: `variable` (`CLAUDE_CODE_GIT_BASH_PATH`) when set, if it names a file; else `bin\bash.exe` of the Git
+/// install holding the first `git.exe` of `path` (`<git>\cmd`, `<git>\bin` or `<git>\mingw64\bin`).
+#[cfg(any(windows, test))]
+fn git_bash(variable: Option<OsString>, path: &[PathBuf]) -> Option<PathBuf> {
+    if let Some(bash) = variable.filter(|v| !v.is_empty()).map(PathBuf::from) {
+        return bash.is_file().then_some(bash);
+    }
+    let dir = path.iter().find(|dir| dir.join("git.exe").is_file())?;
+    dir.ancestors()
+        .take(3)
+        .map(|dir| dir.join("bin").join("bash.exe"))
+        .find(|bash| bash.is_file())
+}
+
+/// Kills the hook's whole process group (it was started as its leader), then the hook itself if it still runs.
+fn kill_group(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(pgid) = i32::try_from(child.id()) {
+        // SAFETY: `kill` takes plain integers; a negative pid signals the group the hook leads.
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // The process tree of the hook; a process whose parent already ended is out of the tree's reach.
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID"])
+            .arg(child.id().to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // brand: allowed, a Windows process creation flag, not a colour
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// The `hookSpecificOutput.permissionDecision` of a hook's stdout and its reason; `None` when it gave none (empty
@@ -485,5 +614,36 @@ mod tests {
         assert!(!Matcher::parse("Edit").unwrap().matches("NotebookEdit"));
         assert!(Matcher::parse("Ba.*").unwrap().matches("Bash"));
         assert!(Matcher::parse("(").is_err());
+    }
+
+    #[test]
+    fn git_bash_comes_from_the_variable_or_from_git_on_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = dir.path().join("Git");
+        let file = |path: PathBuf| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "").unwrap();
+            path
+        };
+        let bash = file(git.join("bin/bash.exe"));
+        file(git.join("cmd/git.exe"));
+        file(git.join("bin/git.exe"));
+        file(git.join("mingw64/bin/git.exe"));
+        let wsl = file(dir.path().join("System32/bash.exe"));
+        let system32 = dir.path().join("System32");
+        // WSL's bash first on PATH is never taken: only the Git install's.
+        for git_dir in ["cmd", "bin", "mingw64/bin"] {
+            let path = [system32.clone(), git.join(git_dir)];
+            assert_eq!(git_bash(None, &path), Some(bash.clone()), "{git_dir}");
+        }
+        assert_eq!(git_bash(None, std::slice::from_ref(&system32)), None);
+        // The variable wins, and a variable naming nothing finds nothing.
+        let path = [git.join("cmd")];
+        assert_eq!(git_bash(Some(wsl.clone().into()), &path), Some(wsl));
+        assert_eq!(
+            git_bash(Some(dir.path().join("missing.exe").into()), &path),
+            None
+        );
+        assert_eq!(git_bash(Some(OsString::new()), &path), Some(bash));
     }
 }

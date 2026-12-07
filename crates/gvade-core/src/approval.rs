@@ -20,7 +20,7 @@ mod rule;
 mod source;
 
 pub use guard::{
-    GuardDecision, GuardNotice, GuardOutcome, Guards, Verdict, guard_name, tool_input,
+    GuardDecision, GuardNotice, GuardOutcome, GuardResult, Guards, Verdict, guard_name, tool_input,
 };
 pub use request::{Mapped, map_request};
 pub use source::{

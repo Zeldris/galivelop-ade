@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gvade_core::approval::{
-    GuardNotice, GuardOutcome, Guards, Mapped, ToolCall, Verdict, tool_input,
+    GuardDecision, GuardNotice, GuardOutcome, GuardResult, Guards, Mapped, ToolCall, Verdict,
+    tool_input,
 };
 use gvade_core::trust::{Gate, TrustStore};
 use serde_json::{Value, json};
@@ -58,7 +59,16 @@ fn bash(command: &str) -> Mapped {
 }
 
 fn run(setup: &Setup, mapped: &Mapped) -> GuardOutcome {
-    Guards::load(&setup.root).run(&setup.worktree, "session-1", mapped)
+    Guards::load_untrusted(&setup.root).run(&setup.worktree, "session-1", mapped)
+}
+
+const CLEAR: GuardResult = GuardResult::NoObjection { hook_errors: 0 };
+
+fn decided(outcome: &GuardOutcome) -> GuardDecision {
+    match outcome.result() {
+        GuardResult::Decided(decision) => decision.clone(),
+        other => panic!("no decision: {other:?}"),
+    }
 }
 
 fn marker(setup: &Setup, name: &str) -> bool {
@@ -80,7 +90,7 @@ fn matcher_picks_the_hooks_for_the_tool() {
         ],
     );
     let outcome = run(&setup, &bash("ls"));
-    assert_eq!(outcome, GuardOutcome::default());
+    assert_eq!(outcome.result(), CLEAR);
     for name in ["exact", "regex", "empty", "star"] {
         assert!(marker(&setup, name), "{name} should have run");
     }
@@ -97,7 +107,7 @@ fn exit_2_denies_with_stderr_and_the_script_name() {
     fs::write(&script, "echo 'no rm here' >&2\nexit 2\n").unwrap();
     let command = format!("bash '{}'", script.to_string_lossy().replace('\\', "/"));
     hooks(&setup, &[("Bash", &command, None)]);
-    let decision = run(&setup, &bash("rm -rf x")).decision.unwrap();
+    let decision = decided(&run(&setup, &bash("rm -rf x")));
     assert_eq!(decision.verdict, Verdict::Deny);
     assert_eq!(decision.guard, "careful.sh");
     assert_eq!(decision.message, "no rm here");
@@ -120,10 +130,10 @@ fn exit_0_json_gives_allow_deny_or_ask_with_its_reason() {
         let command = format!("echo '{output}'");
         hooks(&setup, &[("Bash", &command, None)]);
         let outcome = run(&setup, &bash("ls"));
-        let decision = outcome.decision.unwrap();
+        let decision = decided(&outcome);
         assert_eq!(decision.verdict, verdict);
         assert_eq!(decision.message, format!("said {word}"));
-        assert!(outcome.notices.is_empty());
+        assert!(outcome.notices().is_empty());
     }
 }
 
@@ -138,7 +148,7 @@ fn exit_0_with_garbage_or_empty_stdout_decides_nothing() {
             ("Bash", r#"echo '{"other": 1}'"#, None),
         ],
     );
-    assert_eq!(run(&setup, &bash("ls")), GuardOutcome::default());
+    assert_eq!(run(&setup, &bash("ls")).result(), CLEAR);
 }
 
 #[test]
@@ -146,10 +156,13 @@ fn another_exit_code_is_a_notice_not_a_decision() {
     let setup = setup();
     hooks(&setup, &[("Bash", "echo broke >&2; exit 3", None)]);
     let outcome = run(&setup, &bash("ls"));
-    assert_eq!(outcome.decision, None);
     assert_eq!(
-        outcome.notices,
-        vec![GuardNotice::Failed {
+        outcome.result(),
+        GuardResult::NoObjection { hook_errors: 1 }
+    );
+    assert_eq!(
+        outcome.notices(),
+        [GuardNotice::Failed {
             guard: "echo".to_owned(),
             code: Some(3),
             stderr: "broke".to_owned(),
@@ -168,13 +181,62 @@ fn a_hook_past_its_timeout_is_killed_with_a_notice() {
         "{:?}",
         started.elapsed()
     );
-    assert_eq!(outcome.decision, None);
     assert_eq!(
-        outcome.notices,
-        vec![GuardNotice::TimedOut {
+        outcome.result(),
+        GuardResult::NoObjection { hook_errors: 1 }
+    );
+    assert_eq!(
+        outcome.notices(),
+        [GuardNotice::TimedOut {
             guard: "sleep".to_owned(),
             seconds: 1,
         }]
+    );
+}
+
+#[test]
+fn a_background_child_holding_the_pipes_ends_at_the_timeout() {
+    let setup = setup();
+    hooks(&setup, &[("Bash", "sleep 5 & exit 0", Some(1))]);
+    let started = Instant::now();
+    let outcome = run(&setup, &bash("ls"));
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        outcome.notices(),
+        [GuardNotice::TimedOut {
+            guard: "sleep".to_owned(),
+            seconds: 1,
+        }]
+    );
+}
+
+#[test]
+fn a_timeout_kills_the_hooks_whole_process_group() {
+    let setup = setup();
+    // The subshell outlives a kill of `bash` alone and would touch the marker at 2 s.
+    hooks(
+        &setup,
+        &[("Bash", "(sleep 2; touch survived); sleep 5; true", Some(1))],
+    );
+    let started = Instant::now();
+    let outcome = run(&setup, &bash("ls"));
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(matches!(
+        outcome.notices(),
+        [GuardNotice::TimedOut { seconds: 1, .. }]
+    ));
+    std::thread::sleep(Duration::from_secs(4).saturating_sub(started.elapsed()));
+    assert!(
+        !marker(&setup, "survived"),
+        "a process of the hook outlived its timeout"
     );
 }
 
@@ -240,7 +302,7 @@ fn deny_beats_ask_beats_allow_across_hooks() {
             ("Bash", &say("allow"), None),
         ],
     );
-    let decision = run(&setup, &bash("ls")).decision.unwrap();
+    let decision = decided(&run(&setup, &bash("ls")));
     assert_eq!(decision.verdict, Verdict::Deny);
     assert_eq!(decision.message, "stop");
 
@@ -248,20 +310,17 @@ fn deny_beats_ask_beats_allow_across_hooks() {
         &setup,
         &[("Bash", &say("allow"), None), ("Bash", &say("ask"), None)],
     );
-    assert_eq!(
-        run(&setup, &bash("ls")).decision.unwrap().verdict,
-        Verdict::Ask
-    );
+    assert_eq!(decided(&run(&setup, &bash("ls"))).verdict, Verdict::Ask);
 }
 
 #[test]
 fn no_settings_or_no_hooks_runs_nothing() {
     let setup = setup();
-    assert!(Guards::load(&setup.root).is_empty());
-    assert_eq!(run(&setup, &bash("ls")), GuardOutcome::default());
+    assert!(Guards::load_untrusted(&setup.root).is_empty());
+    assert_eq!(run(&setup, &bash("ls")).result(), CLEAR);
     write_settings(&setup, &json!({"permissions": {"allow": ["Bash(ls)"]}}));
-    assert!(Guards::load(&setup.root).is_empty());
-    assert_eq!(run(&setup, &bash("ls")), GuardOutcome::default());
+    assert!(Guards::load_untrusted(&setup.root).is_empty());
+    assert_eq!(run(&setup, &bash("ls")).result(), CLEAR);
 }
 
 #[test]
@@ -269,7 +328,7 @@ fn an_unmapped_request_runs_no_guard() {
     let setup = setup();
     hooks(&setup, &[("", "touch ran", None)]);
     for mapped in [Mapped::Unmapped, Mapped::ShellWithoutCommand] {
-        assert_eq!(run(&setup, &mapped), GuardOutcome::default());
+        assert_eq!(run(&setup, &mapped).result(), CLEAR);
     }
     assert!(!marker(&setup, "ran"));
 }
@@ -291,11 +350,31 @@ fn a_settings_file_changed_since_trusted_runs_no_guard() {
     hooks(&setup, &[("Bash", "touch second", None)]);
     let outcome = Guards::load_trusted(&setup.root, &store).run(&setup.worktree, "s", &bash("ls"));
     assert!(!marker(&setup, "second"));
-    assert_eq!(outcome.decision, None);
+    assert_eq!(outcome.result(), GuardResult::NotChecked);
     assert_eq!(
-        outcome.notices,
-        vec![GuardNotice::NotChecked {
+        outcome.notices(),
+        [GuardNotice::NotChecked {
             path: setup.root.join(".claude/settings.json"),
         }]
     );
+}
+
+#[test]
+fn a_file_not_checked_is_never_no_objection() {
+    let setup = setup();
+    let store = TrustStore::at(setup.root.parent().unwrap().join("trust.json"));
+    hooks(&setup, &[("Bash", "true", None)]);
+    // Never trusted: no guard runs, and the caller must ask.
+    let outcome = Guards::load_trusted(&setup.root, &store).run(&setup.worktree, "s", &bash("ls"));
+    assert_eq!(outcome.result(), GuardResult::NotChecked);
+    assert!(matches!(
+        outcome.notices(),
+        [GuardNotice::NotChecked { .. }]
+    ));
+    // A settings file that cannot be read gives no guards either.
+    let path = setup.root.join(".claude/settings.json");
+    fs::write(&path, "{ not json").unwrap();
+    let outcome = run(&setup, &bash("ls"));
+    assert_eq!(outcome.result(), GuardResult::NotChecked);
+    assert!(matches!(outcome.notices(), [GuardNotice::FileSkipped { path: p, .. }] if *p == path));
 }
