@@ -170,6 +170,9 @@ struct Queue {
     rules: Option<RulesLoader>,
     /// Transcript lines of requests resolved without the person, not yet taken by the model.
     resolved: Vec<String>,
+    /// How many requests were resolved without the person: its own counter, so a request the person never saw does
+    /// not make their answer to the one they see stale ([`Requests::answer_seen`]).
+    resolved_count: u64,
 }
 
 impl Drop for Queue {
@@ -210,7 +213,7 @@ impl Requests {
                     Route::Allow(by) => {
                         match option_of(request, acp::PermissionOptionKind::AllowOnce) {
                             Some(option) => {
-                                requests.resolve(strings::allowed_by(&by));
+                                requests.resolve(strings::allowed_by(&by, &title(request)));
                                 reply.select(option);
                                 return;
                             }
@@ -220,7 +223,7 @@ impl Requests {
                         }
                     }
                     Route::Deny(by) => {
-                        requests.resolve(strings::denied_by(&by));
+                        requests.resolve(strings::denied_by(&by, &title(request)));
                         match option_of(request, acp::PermissionOptionKind::RejectOnce) {
                             Some(option) => reply.select(option),
                             None => reply.cancel(),
@@ -239,7 +242,12 @@ impl Requests {
     fn resolve(&self, line: String) {
         let mut queue = self.queue();
         queue.resolved.push(line);
-        queue.version += 1;
+        queue.resolved_count += 1;
+    }
+
+    /// Changes each time a request is resolved without the person.
+    pub fn resolved_version(&self) -> u64 {
+        self.queue().resolved_count
     }
 
     /// The transcript lines of the requests resolved without the person since the last call, oldest first.
@@ -252,12 +260,7 @@ impl Requests {
         let queue = self.queue();
         let (request, _, reason) = queue.waiting.front()?;
         Some(PermissionAsk {
-            title: request
-                .tool_call
-                .fields
-                .title
-                .clone()
-                .unwrap_or_else(|| request.tool_call.tool_call_id.to_string()),
+            title: title(request),
             options: request
                 .options
                 .iter()
@@ -333,6 +336,16 @@ impl Requests {
     pub fn pending(&self) -> bool {
         !self.queue().waiting.is_empty()
     }
+}
+
+/// What the agent wants to do: the tool call's title, or its id when it has none.
+fn title(request: &acp::RequestPermissionRequest) -> String {
+    request
+        .tool_call
+        .fields
+        .title
+        .clone()
+        .unwrap_or_else(|| request.tool_call.tool_call_id.to_string())
 }
 
 /// The id of the first option of `kind` the agent offered.

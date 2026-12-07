@@ -17,7 +17,8 @@ use gvade::model::Model;
 use gvade::sessions::AskReason;
 use gvade_core::agent::acp::{
     PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    SessionId, ToolCallLocation, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    SessionId, SessionUpdate, ToolCall, ToolCallLocation, ToolCallUpdate, ToolCallUpdateFields,
+    ToolKind,
 };
 use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
@@ -55,7 +56,7 @@ struct Setup {
     model: Model,
     desk: PermissionDesk,
     worktree: PathBuf,
-    _events: Sender<AgentEvent>,
+    events: Sender<AgentEvent>,
     _dir: tempfile::TempDir,
 }
 
@@ -105,7 +106,7 @@ fn with_rules() -> Setup {
         model,
         desk,
         worktree,
-        _events: sender,
+        events: sender,
         _dir: dir,
     }
 }
@@ -177,7 +178,7 @@ fn an_allow_rule_answers_allow_once_and_leaves_a_line() {
         Some("allow")
     );
     assert_eq!(reason(&mut setup), None, "nothing reaches the person");
-    assert_eq!(notes(&mut setup), ["Allowed by `Edit(/src/**)`"]);
+    assert_eq!(notes(&mut setup), ["Allowed by `Edit(/src/**)`: Do it"]);
 }
 
 #[test]
@@ -189,7 +190,7 @@ fn a_deny_rule_answers_reject_once_and_leaves_a_line() {
         Some("deny")
     );
     assert_eq!(reason(&mut setup), None, "nothing reaches the person");
-    assert_eq!(notes(&mut setup), ["Denied by `Edit(/secret/**)`"]);
+    assert_eq!(notes(&mut setup), ["Denied by `Edit(/secret/**)`: Do it"]);
 }
 
 #[test]
@@ -231,4 +232,53 @@ fn the_box_says_why_it_asks() {
         gvade::strings::ask_reason(&AskReason::NotChecked),
         "Rules and guards not checked."
     );
+}
+
+#[test]
+fn a_request_a_rule_resolves_does_not_make_the_shown_answer_stale() {
+    let mut setup = with_rules();
+    let held = ask(&setup, ToolKind::Edit, Some("other/b.txt"));
+    setup.model.pump_sessions();
+    let shown = setup
+        .model
+        .session_view("one")
+        .expect("view")
+        .permission
+        .expect("pending");
+    // Between the box being drawn and the click, a rule settles another request.
+    let allowed = ask(&setup, ToolKind::Edit, Some("src/main.rs"));
+    assert!(allowed.try_recv().is_ok(), "the rule answered it");
+    assert!(
+        setup.model.answer_permission("one", shown.version, 0),
+        "the click on the request seen still goes through"
+    );
+    assert_eq!(
+        selected(&held.try_recv().expect("answered")).as_deref(),
+        Some("allow")
+    );
+}
+
+#[test]
+fn the_rule_line_lands_under_the_tool_call_it_is_about() {
+    let mut setup = with_rules();
+    setup
+        .events
+        .send(AgentEvent::Update(Box::new(SessionUpdate::ToolCall(
+            ToolCall::new("t", "Do it"),
+        ))))
+        .expect("sent");
+    let _answers = ask(&setup, ToolKind::Edit, Some("src/main.rs"));
+    setup.model.pump_sessions();
+    let view = setup.model.session_view("one").expect("view");
+    let kinds: Vec<&str> = view
+        .transcript
+        .entries()
+        .iter()
+        .map(|entry| match entry {
+            Entry::Tool(_) => "tool",
+            Entry::Note(_) => "note",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(kinds, ["tool", "note"]);
 }

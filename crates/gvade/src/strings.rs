@@ -654,22 +654,22 @@ pub fn permission_ask(title: &str, queued: usize) -> String {
 }
 
 /// The transcript line of a request a rule or a guard allowed without the person (T8 done-when 11).
-pub fn allowed_by(by: &crate::sessions::Resolver) -> String {
+pub fn allowed_by(by: &crate::sessions::Resolver, title: &str) -> String {
     match by {
-        crate::sessions::Resolver::Rule(rule) => format!("Allowed by `{rule}`"),
+        crate::sessions::Resolver::Rule(rule) => format!("Allowed by `{rule}`: {title}"),
     }
 }
 
 /// The transcript line of a request a rule or a guard denied without the person (T8 done-when 11).
-pub fn denied_by(by: &crate::sessions::Resolver) -> String {
+pub fn denied_by(by: &crate::sessions::Resolver, title: &str) -> String {
     match by {
-        crate::sessions::Resolver::Rule(rule) => format!("Denied by `{rule}`"),
+        crate::sessions::Resolver::Rule(rule) => format!("Denied by `{rule}`: {title}"),
     }
 }
 
-/// The transcript line of a request a guard denied (chunk B wires it): its name and what it said.
-pub fn denied_by_guard(name: &str, message: &str) -> String {
-    format!("Denied by guard `{name}`: {message}")
+/// The transcript line of a request a guard denied (chunk B wires it): its name, what it said and the request.
+pub fn denied_by_guard(name: &str, message: &str, title: &str) -> String {
+    format!("Denied by guard `{name}`: {message} ({title})")
 }
 
 /// Why the permission box asks the person, under the request.
