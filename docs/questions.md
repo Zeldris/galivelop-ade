@@ -1918,3 +1918,59 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: in 0.1 the ADE does not offer the agents' auto-approve modes (Claude acceptEdits/bypassPermissions/auto, Gemini auto_edit/yolo, Codex agent/full-access); the person gets speed from rules and 'always' instead, so guards never get skipped
 - Answer: ok
 - Answered: 2026-12-07
+
+## Q-214
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 D trust list: table Q3 names no exact folder for Gemini's extensions and .toml commands nor Claude's subagents; the worker used .gemini/extensions, .gemini/commands and .claude/agents. Keep them?
+- Recommendation: Confirm: .gemini/extensions, .gemini/commands and .claude/agents (folders, hashed whole)
+
+## Q-215
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 D trust list: left out what is not a file of the workspace (@skills-dir plugins, AGENTS.md of parent folders, opencode 'instructions' globs, Codex skills marked [U]). Log as pending?
+- Recommendation: Log them as pending (outside the workspace or [U]); the gate lists only files inside the workspace
+
+## Q-216
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 D trust list: trust is one path→hash map per workspace. Listing only the offered agents marks an uninstalled agent's files as Gone and asks again. a) keep the offered agents only (as done-when 9 says) b) all four agents of table Q3
+- Recommendation: b: compute the list over the four agents of table Q3, not only the offered ones, so an agent installed or removed does not re-ask for files already trusted; one path→hash map per workspace stays
+
+## Q-217
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 C Claude: no recording shows Claude changing mode after init; the worker assumed system/status.permissionMode (the SDK's SDKStatusMessage) and tests use hand-made lines. Log a real-install check as pending?
+- Recommendation: Log as pending: record a real mode change from Claude (who: the person, on the Deck) and fix the parser if the line differs
+
+## Q-218
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 C Claude: --settings gets inline JSON; nobody checked that a Windows .cmd shim passes it intact. Log it as a Windows pending check?
+- Recommendation: Add it to T8 'Pending outside the tests' (Windows machine); if the .cmd shim mangles the JSON, switch to a temp file
+
+## Q-219
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 C Claude: Task (subagent tool) is not in the auto-allowed list, only TodoWrite and TaskCreate/Get/List/Update. Keep it so?
+- Recommendation: Keep Task (the subagent tool) asking: it starts an agent that can edit; only the to-do tools Q-212 names skip the person
+
+## Q-220
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 A rules: .claude/settings.local.json is read from the workspace (where Claude keeps it), not from the config folder. Keep it so?
+- Recommendation: Yes: read the workspace's own .claude/settings.local.json (where Claude keeps it, gitignored), from the workspace root, not the session worktree; T8.md is reworded to say so
+
+## Q-221
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 A rules: an unreadable rules file gives a notice and turns off all allow rules while it lasts (fail closed). Confirm?
+- Recommendation: Confirm: an unreadable rules file gives a notice and turns off every allow rule (fail closed); deny and ask rules of readable files still apply
