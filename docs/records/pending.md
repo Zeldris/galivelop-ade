@@ -198,3 +198,5 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## Workflow (for the workflow repo)
 
+- D2b minors (review `4993b56`): `Model::new` and `app`/`app_with`/`app_offering` default to `TrustGate::Off` (fail open for a new constructor; default to `Unavailable`, tests opt into `Off`); Gemini system settings paths in `sessions.rs` cite only Q-229, no date or source (check on real installs, also `system-defaults.json`/`GEMINI_CLI_SYSTEM_DEFAULTS_PATH` and `%ProgramData%`); `trust.json` path built by hand beside the state file instead of `TrustStore::in_config_dir`, `trust_gate()` untested.
+- D2b leftovers (`85eb6de`): a start whose gate answer arrives after `end_all` can open the dialog during exit and leave its worktree; the trust-after-close and late-start discard paths in `model.rs` have no test red without them; no gate `TrustError` test after the worktree is prepared; the core trust unit test uses a fixed temp folder per process; trust records from before the worktree entries ask once more.
