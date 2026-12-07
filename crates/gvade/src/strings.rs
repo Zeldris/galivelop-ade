@@ -662,6 +662,9 @@ pub fn permission_ask(title: &str, queued: usize) -> String {
 pub fn allowed_by(by: &crate::sessions::Resolver, title: &str) -> String {
     match by {
         crate::sessions::Resolver::Rule(rule) => format!("Allowed by `{rule}`: {title}"),
+        crate::sessions::Resolver::Guard { name, .. } => {
+            format!("Allowed by guard `{name}`: {title}")
+        }
     }
 }
 
@@ -669,10 +672,11 @@ pub fn allowed_by(by: &crate::sessions::Resolver, title: &str) -> String {
 pub fn denied_by(by: &crate::sessions::Resolver, title: &str) -> String {
     match by {
         crate::sessions::Resolver::Rule(rule) => format!("Denied by `{rule}`: {title}"),
+        crate::sessions::Resolver::Guard { name, message } => denied_by_guard(name, message, title),
     }
 }
 
-/// The transcript line of a request a guard denied (chunk B wires it): its name, what it said and the request.
+/// The transcript line of a request a guard denied (T8 done-when 4): its name, what it said and the request.
 pub fn denied_by_guard(name: &str, message: &str, title: &str) -> String {
     format!("Denied by guard `{name}`: {message} ({title})")
 }
@@ -688,10 +692,11 @@ pub fn ask_reason(reason: &crate::sessions::AskReason) -> String {
         }
         AskReason::Unmapped => "No rule reads this kind of request.".to_owned(),
         AskReason::NotChecked => "Rules and guards not checked.".to_owned(),
+        AskReason::GuardAsk { guard, message } => guard_asks(guard, message),
     }
 }
 
-/// Why the permission box asks the person when a guard asks (chunk B wires it): its name and what it said.
+/// Why the permission box asks the person when a guard asks (T8 done-when 4): its name and what it said.
 pub fn guard_asks(name: &str, message: &str) -> String {
     format!("The guard `{name}` asks you: {message}")
 }
@@ -712,6 +717,43 @@ pub fn always_not_saved(rule: &str, error: &str) -> String {
 /// A notice about the approval rules, such as a settings file that could not be read.
 pub fn rules_notice(notice: &gvade_core::approval::Notice) -> String {
     format!("Approval rules: {notice}")
+}
+
+/// A notice about the guards (T8 done-when 4): a settings file not used, a bad hook entry, or a hook that gave no
+/// answer; none of them blocks the request.
+pub fn guard_notice(notice: &gvade_core::approval::GuardNotice) -> String {
+    use gvade_core::approval::GuardNotice;
+    match notice {
+        GuardNotice::FileSkipped { path, reason } => {
+            format!("Guards: {} skipped ({reason})", path.display())
+        }
+        GuardNotice::NotChecked { path } => format!(
+            "Guards: {} changed since it was trusted; its guards do not run",
+            path.display()
+        ),
+        GuardNotice::BadHook { matcher, reason } => {
+            format!("Guards: a hook for `{matcher}` skipped ({reason})")
+        }
+        GuardNotice::TimedOut { guard, seconds } => {
+            format!("Guard `{guard}` gave no answer within {seconds} s and was stopped")
+        }
+        GuardNotice::Failed {
+            guard,
+            code: Some(code),
+            stderr,
+        } => format!(
+            "Guard `{guard}` failed with exit code {code}: {}",
+            stderr.trim()
+        ),
+        GuardNotice::Failed {
+            guard,
+            code: None,
+            stderr,
+        } => format!("Guard `{guard}` ended by a signal: {}", stderr.trim()),
+        GuardNotice::NotStarted { guard, error } => {
+            format!("Guard `{guard}` could not start: {error}")
+        }
+    }
 }
 
 /// One option of the permission box, with the key that picks it.

@@ -9,12 +9,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
 use gvade_core::agent::{Agent, AgentError, acp};
-use gvade_core::approval::{Decision, PersonReason, RuleSet, append_allow, config_dir};
+use gvade_core::approval::{
+    Decision, GuardResult, Guards, PersonReason, RuleSet, Verdict, append_allow, config_dir,
+    map_request,
+};
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::remove_forced;
 use gvade_core::session::lock::{
@@ -118,8 +123,11 @@ pub enum AskReason {
     NoAllowOnce(String),
     /// Its kind has no shape the rules can read.
     Unmapped,
-    /// Rules and guards were not checked: the shell command is not known, or no rules could be read.
+    /// Rules and guards were not checked: the shell command is not known, no rules could be read, or the guards'
+    /// settings file was not checked.
     NotChecked,
+    /// A guard asks (T8 done-when 4): its name and what it said.
+    GuardAsk { guard: String, message: String },
 }
 
 /// What resolved a request without the person.
@@ -127,10 +135,11 @@ pub enum AskReason {
 pub enum Resolver {
     /// A rule: its text.
     Rule(String),
-    // Chunk B adds `Guard { name, message }` here (`strings::denied_by_guard`).
+    /// A guard that denied it (T8 done-when 4): its name and what it said.
+    Guard { name: String, message: String },
 }
 
-/// Where a permission request goes: rules first, then (chunk B) the guards, then the person.
+/// Where a permission request goes: rules first, then the guards ([`with_guards`]), then the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     Allow(Resolver),
@@ -143,16 +152,86 @@ pub fn route(rules: Option<&RuleSet>, request: &acp::RequestPermissionRequest) -
     let Some(rules) = rules else {
         return Route::Person(AskReason::NotChecked);
     };
-    let by_rules = match rules.decide_request(request) {
+    match rules.decide_request(request) {
         Decision::Allow(rule) => Route::Allow(Resolver::Rule(rule.text)),
         Decision::Deny(rule) => Route::Deny(Resolver::Rule(rule.text)),
         Decision::Ask(rule) => Route::Person(AskReason::AskRule(rule.text)),
         Decision::Person(PersonReason::NoRule) => Route::Person(AskReason::NoRule),
         Decision::Person(PersonReason::Unmapped) => Route::Person(AskReason::Unmapped),
         Decision::Person(PersonReason::NotChecked) => Route::Person(AskReason::NotChecked),
-    };
-    // Chunk B: the guards run here, between the rules and the person; a guard's deny or ask overrides this route.
-    by_rules
+    }
+}
+
+/// Joins the rules' route with what the guards said (T8 done-when 4, Q-231): a deny rule stands (the guards do not
+/// run for it); a guard's deny denies; guards not checked, or rules not checked, go to the person not checked; a
+/// guard's ask goes to the person with its reason; otherwise the rules' route stands, so a guard's allow never skips
+/// an ask rule and never allows a request no rule allowed.
+pub fn with_guards(by_rules: Route, guards: GuardResult<'_>) -> Route {
+    match (by_rules, guards) {
+        (deny @ Route::Deny(_), _) => deny,
+        (_, GuardResult::Decided(decision)) if decision.verdict == Verdict::Deny => {
+            Route::Deny(Resolver::Guard {
+                name: decision.guard.clone(),
+                message: decision.message.clone(),
+            })
+        }
+        (_, GuardResult::NotChecked) | (Route::Person(AskReason::NotChecked), _) => {
+            Route::Person(AskReason::NotChecked)
+        }
+        (_, GuardResult::Decided(decision)) if decision.verdict == Verdict::Ask => {
+            Route::Person(AskReason::GuardAsk {
+                guard: decision.guard.clone(),
+                message: decision.message.clone(),
+            })
+        }
+        (by_rules, _) => by_rules,
+    }
+}
+
+/// Reads a session's guards for each request, fresh, as its rules are read.
+pub type GuardsLoader = Arc<dyn Fn() -> Guards + Send + Sync>;
+
+/// The `PreToolUse` guards of a session (T8 done-when 4): how to read them, and where and as which session they
+/// run.
+#[derive(Clone)]
+pub struct SessionGuards {
+    pub load: GuardsLoader,
+    /// Where the hooks run: the session's worktree.
+    pub worktree: PathBuf,
+    /// The `session_id` the hooks are given.
+    pub session_id: String,
+}
+
+/// The guards of a session of `agent`: the workspace root's `.claude/settings.json`, read as its rules are (with a
+/// trust store, only while the file is the trusted one, Q-232), run in `worktree`. `None` for Claude Code, which
+/// runs its own hooks (T8 done-when 5).
+pub fn session_guards(
+    agent: &str,
+    root: &Path,
+    worktree: &Path,
+    session_id: &str,
+    trust: Option<TrustStore>,
+) -> Option<SessionGuards> {
+    if agent == "claude" {
+        return None;
+    }
+    let root = root.to_path_buf();
+    Some(SessionGuards {
+        load: Arc::new(move || match &trust {
+            Some(store) => Guards::load_trusted(&root, store),
+            None => Guards::load_untrusted(&root),
+        }),
+        worktree: worktree.to_path_buf(),
+        session_id: session_id.to_owned(),
+    })
+}
+
+/// A request waiting for its session's guards, on the guards' own thread.
+struct GuardJob {
+    request: acp::RequestPermissionRequest,
+    reply: PermissionReply,
+    rules: Option<RuleSet>,
+    by_rules: Route,
 }
 
 /// Reads the rules for each request, fresh, so a rule written since applies; `None` when they cannot be read.
@@ -240,6 +319,10 @@ struct Queue {
     notices: Vec<String>,
     /// Every rules notice queued so far: each is told once, not on every request.
     told: HashSet<String>,
+    /// Every notice about reading the guards queued so far, told once as the rules' are.
+    told_guards: HashSet<String>,
+    /// The thread that runs the session's guards, one request after another in their order; none: no guards.
+    guards: Option<Sender<GuardJob>>,
 }
 
 impl Drop for Queue {
@@ -266,6 +349,35 @@ impl Requests {
         self.queue().rules = Some(rules);
     }
 
+    /// Runs `guards` on each request no deny rule settled, from now on, on a thread of their own: the agent's reading
+    /// thread is not held while a hook runs, and the agent gets its answer when the guards end.
+    pub fn set_guards(&self, guards: SessionGuards) {
+        let (sender, jobs) = mpsc::channel::<GuardJob>();
+        // Weak: the thread must not keep the queue alive, so a session that goes away still cancels what waits.
+        let queue: Weak<Mutex<Queue>> = Arc::downgrade(&self.0);
+        thread::spawn(move || {
+            for job in jobs {
+                let loaded = (guards.load)();
+                let mapped = map_request(&job.request, &guards.worktree);
+                let outcome = loaded.run(&guards.worktree, &guards.session_id, &mapped);
+                let Some(queue) = queue.upgrade() else {
+                    job.reply.cancel();
+                    return;
+                };
+                let requests = Requests(queue);
+                let read = loaded.notices().len();
+                requests.tell_guards(loaded.notices().iter().map(strings::guard_notice));
+                // A hook that gave no answer is a line of this request in the transcript, not a lasting notice.
+                for notice in outcome.notices().iter().skip(read) {
+                    requests.resolve(strings::guard_notice(notice));
+                }
+                let route = with_guards(job.by_rules, outcome.result());
+                requests.settle(&job.request, job.reply, job.rules.as_ref(), route);
+            }
+        });
+        self.queue().guards = Some(sender);
+    }
+
     /// Writes the rules "Always" adds with `writer` from now on.
     pub fn set_writer(&self, writer: RuleWriter) {
         self.queue().writer = Some(writer);
@@ -284,7 +396,44 @@ impl Requests {
                 if let Some(rules) = &rules {
                     requests.tell(rules.notices().iter().map(strings::rules_notice));
                 }
-                let reason = match route(rules.as_ref(), request) {
+                let by_rules = route(rules.as_ref(), request);
+                let guards = match by_rules {
+                    // A deny rule settles it: no guard runs.
+                    Route::Deny(_) => None,
+                    _ => requests.queue().guards.clone(),
+                };
+                match guards {
+                    Some(guards) => {
+                        let job = GuardJob {
+                            request: request.clone(),
+                            reply,
+                            rules,
+                            by_rules,
+                        };
+                        if let Err(mpsc::SendError(job)) = guards.send(job) {
+                            // The guards' thread is gone: nothing was checked.
+                            let route = Route::Person(AskReason::NotChecked);
+                            requests.settle(&job.request, job.reply, job.rules.as_ref(), route);
+                        }
+                    }
+                    None => requests.settle(request, reply, rules.as_ref(), by_rules),
+                }
+            },
+        )
+    }
+
+    /// Answers `request` by `route`, or holds it for the person.
+    fn settle(
+        &self,
+        request: &acp::RequestPermissionRequest,
+        reply: PermissionReply,
+        rules: Option<&RuleSet>,
+        route: Route,
+    ) {
+        let requests = self;
+        {
+            {
+                let reason = match route {
                     Route::Allow(by) => {
                         match option_of(request, acp::PermissionOptionKind::AllowOnce) {
                             Some(option) => {
@@ -293,7 +442,9 @@ impl Requests {
                                 return;
                             }
                             None => match by {
-                                Resolver::Rule(text) => AskReason::NoAllowOnce(text),
+                                Resolver::Rule(text) | Resolver::Guard { name: text, .. } => {
+                                    AskReason::NoAllowOnce(text)
+                                }
                             },
                         }
                     }
@@ -309,18 +460,19 @@ impl Requests {
                 };
                 // "Always" only where its rule is for this call alone and allow-once can answer it (Q-226).
                 let always = rules
-                    .as_ref()
                     .filter(|_| option_of(request, acp::PermissionOptionKind::AllowOnce).is_some())
-                    // An `ask` rule wins over any allow: the saved rule would never apply.
-                    .filter(|_| !matches!(reason, AskReason::AskRule(_)))
+                    // An `ask` rule or a guard's ask wins over any allow: the saved rule would never apply.
+                    .filter(|_| {
+                        !matches!(reason, AskReason::AskRule(_) | AskReason::GuardAsk { .. })
+                    })
                     .and_then(|rules| rules.always_rule_request(request).ok());
                 let mut queue = requests.queue();
                 queue
                     .waiting
                     .push_back((request.clone(), reply, reason, always));
                 queue.version += 1;
-            },
-        )
+            }
+        }
     }
 
     fn resolve(&self, line: String) {
@@ -337,6 +489,18 @@ impl Requests {
         queue.told.retain(|told| notices.contains(told));
         for notice in notices {
             if queue.told.insert(notice.clone()) {
+                queue.notices.push(notice);
+            }
+        }
+    }
+
+    /// [`Self::tell`] for the notices about reading the guards, with a told set of their own.
+    fn tell_guards(&self, notices: impl Iterator<Item = String>) {
+        let notices: Vec<String> = notices.collect();
+        let mut queue = self.queue();
+        queue.told_guards.retain(|told| notices.contains(told));
+        for notice in notices {
+            if queue.told_guards.insert(notice.clone()) {
                 queue.notices.push(notice);
             }
         }
@@ -379,7 +543,8 @@ impl Requests {
         self.queue().resolved_count
     }
 
-    /// The transcript lines of the requests resolved without the person since the last call, oldest first.
+    /// The transcript lines of the requests resolved without the person, and of hooks that gave no answer, since the
+    /// last call, oldest first.
     pub fn take_resolved(&self) -> Vec<String> {
         std::mem::take(&mut self.queue().resolved)
     }
@@ -591,6 +756,7 @@ fn launch_with(
     let Prepared {
         id,
         root,
+        agent,
         make_agent,
         prompt,
         created,
@@ -599,7 +765,10 @@ fn launch_with(
     } = prepared;
     let mut agent_box = make_agent();
     let requests = Requests::default();
-    requests.set_rules(session_rules(&root, &created.worktree, trust));
+    requests.set_rules(session_rules(&root, &created.worktree, trust.clone()));
+    if let Some(guards) = session_guards(&agent, &root, &created.worktree, &id, trust) {
+        requests.set_guards(guards);
+    }
     requests.set_writer(session_rule_writer(&root));
     let events = match agent_box.start_session(&created.worktree, requests.policy()) {
         Ok(events) => events,
