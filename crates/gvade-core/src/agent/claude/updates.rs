@@ -11,8 +11,8 @@ use serde_json::{Map, Value};
 
 use super::super::acp::{
     ContentChunk, CurrentModeUpdate, Diff, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus,
-    SessionUpdate, ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
-    ToolKind,
+    SessionUpdate, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
+    ToolCallUpdateFields, ToolKind,
 };
 use super::super::permission::AUTO_APPROVE_WARNING;
 
@@ -216,6 +216,21 @@ fn delta(event: &Value) -> Option<SessionUpdate> {
         "thinking_delta" => chunk(&delta["thinking"]).map(SessionUpdate::AgentThoughtChunk),
         _ => None,
     }
+}
+
+/// Where a file tool works: the `file_path` of `Edit`, `MultiEdit`, `Write` and `Read`, the `notebook_path` of
+/// `NotebookEdit`, so the rules see an edit's path (T8 chunk A2). Other tools have none.
+pub(super) fn locations(name: &str, input: &Value) -> Vec<ToolCallLocation> {
+    let key = match name {
+        "Edit" | "MultiEdit" | "Write" | "Read" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        _ => return Vec::new(),
+    };
+    input[key]
+        .as_str()
+        .filter(|path| !path.is_empty())
+        .map(|path| vec![ToolCallLocation::new(path)])
+        .unwrap_or_default()
 }
 
 /// The ACP kind of a tool.

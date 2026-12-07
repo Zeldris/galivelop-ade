@@ -26,6 +26,7 @@ use gvade_core::agent::claude::ClaudeAgent;
 use gvade_core::agent::permission::{PermissionPolicy, PermissionReply, auto_approve_warning};
 use gvade_core::agent::process::ProcessEnd;
 use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
+use gvade_core::approval::{Mapped, ToolCall as RuleCall, map_request};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -89,6 +90,7 @@ fn main() {
             a_recorded_permission_allowed_answers_with_the_input,
             a_recorded_permission_rejected_is_denied,
             the_task_list_tools_are_allowed_without_asking,
+            an_edit_request_carries_its_path_for_the_rules,
             a_mode_that_approves_by_itself_carries_a_warning,
             a_mode_reported_again_or_one_that_asks_has_no_warning,
             manual_is_the_default_mode_under_another_name,
@@ -1498,6 +1500,63 @@ fn the_task_list_tools_are_allowed_without_asking() {
     assert_eq!(session.turn_end().0, StopReason::EndTurn);
     session.finish();
     assert!(asked.lock().expect("the requests").is_empty());
+}
+
+/// T8 chunk A2: an edit's permission request names its path, so the rules map it to `Edit {file_path}`.
+fn an_edit_request_carries_its_path_for_the_rules() {
+    let tools = [
+        (
+            "Edit",
+            json!({"file_path": "/w/a.rs", "old_string": "a", "new_string": "b"}),
+        ),
+        ("Write", json!({"file_path": "/w/b.rs", "content": "b"})),
+        ("MultiEdit", json!({"file_path": "/w/c.rs", "edits": []})),
+        (
+            "NotebookEdit",
+            json!({"notebook_path": "/w/d.ipynb", "new_source": "x"}),
+        ),
+        ("Bash", json!({"command": "ls"})),
+    ];
+    let mut lines = Vec::new();
+    for (number, (name, input)) in tools.iter().enumerate() {
+        let id = format!("r{number}");
+        lines.push(can_use_tool(&id, &id, name, input.clone()));
+        lines.push(denied(&id));
+    }
+    lines.push(success());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let policy = move |request: &RequestPermissionRequest, reply: PermissionReply| {
+        seen.lock()
+            .expect("the requests")
+            .push(map_request(request, Path::new("/elsewhere")));
+        reply.select("reject");
+    };
+    let mut session = Session::hand_made_with(session_of(lines), Arc::new(policy));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    for _ in &tools {
+        session.permission();
+    }
+    assert_eq!(session.turn_end().0, StopReason::EndTurn);
+    session.finish();
+    let edit = |path: &str| {
+        Mapped::Calls(vec![RuleCall::Edit {
+            file_path: Some(PathBuf::from(path)),
+        }])
+    };
+    let bash = Mapped::Calls(vec![RuleCall::Bash {
+        command: "ls".to_owned(),
+    }]);
+    assert_eq!(
+        *asked.lock().expect("the requests"),
+        [
+            edit("/w/a.rs"),
+            edit("/w/b.rs"),
+            edit("/w/c.rs"),
+            edit("/w/d.ipynb"),
+            bash
+        ]
+    );
 }
 
 fn mode_line(mode: &str) -> Value {
