@@ -2029,28 +2029,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-226
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 A2: a Bash command containing '*' gets no 'Always' rule (no escape exists in Claude's Bash syntax). Should the box hide 'Always' in that case?
 - Recommendation: Yes: chunk E hides 'Always' for a Bash command with '*' (Claude's Bash rules have no escape for it), and keeps allow-once
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-227
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 A2: approving a Write call with 'Always' saves Write(<path>), not Edit(<path>). Keep it so?
 - Recommendation: Keep Write(<path>): it is narrower than Edit(<path>), which Claude also applies to writes
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-228
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D2a: a hook script outside the workspace is listed only if it exists and is a regular file; '~/...' always. Keep it so?
 - Recommendation: Keep it: an outside hook script is listed only when it exists as a regular file (so /dev/null is not), '~/...' always; /usr/bin/python3 shows as 'outside'
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-229
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D2b: which Gemini user/system settings files does the gate read for context.fileName?
 - Recommendation: Both: ~/.gemini/settings.json and /etc/gemini-cli/settings.json, so a context.fileName set there is listed too
+- Answer: ok
+- Answered: 2026-12-07

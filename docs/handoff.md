@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A, C Claude part, D core) merged. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T8 wave 2: A2 (`46353bf`) and D2a (`3a4b997`, trust core) merged, check green. Next: D2b (trust dialog in `gvade`, gate at session start, Q-229), then E. B and the other agents' parts of C after. Q-226..Q-229 wait for the person. Wave 1 and 2 minors in `docs/records/pending.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
+| **Next step** | T8 wave 2: A2 (`46353bf`) and D2a (`3a4b997`, trust core) merged, check green. Next: D2b (trust dialog in `gvade`, gate at session start; Q-229 answered: both `~/.gemini/settings.json` and the system settings file), dealt to a worker; then E. B and the other agents' parts of C after. Q-226..Q-229 answered (recommendations taken, 2026-12-07). Wave 1 and 2 minors in `docs/records/pending.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
 | **Check** | Full check green on `3a4b997` (merge-branch of D2a, related tests too), 2026-12-07 |
 
 ## For the next release
