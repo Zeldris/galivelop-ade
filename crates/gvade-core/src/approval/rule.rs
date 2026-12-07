@@ -111,12 +111,16 @@ fn bash_pattern(spec: &str) -> Result<BashPattern, String> {
 }
 
 fn path_pattern(spec: &str) -> Result<PathPattern, String> {
-    // A `\` takes the next character as it is (`\*`, `\?`, `\[`, `\\`), as in `.gitignore`; it cannot escape `/`.
+    // A `\` takes the next character as it is, as in `.gitignore`, but only before `*`, `?`, `[`, `]`, `\` or a
+    // space: any other (a Windows path such as `C:\Users\me\.env`) is not understood, so it gives a notice.
     let mut chars = spec.chars();
     while let Some(c) = chars.next() {
         match c {
-            '\\' if matches!(chars.next(), None | Some('/')) => {
-                return Err("a `\\` must be followed by a character other than `/`".to_owned());
+            '\\' if !matches!(chars.next(), Some('*' | '?' | '[' | ']' | '\\' | ' ')) => {
+                return Err(
+                    "a `\\` escapes only `*`, `?`, `[`, `]`, `\\` and a space; other escapes are not understood"
+                        .to_owned(),
+                );
             }
             '[' | ']' => return Err("character classes are not understood".to_owned()),
             _ => {}

@@ -214,6 +214,13 @@ impl RuleSet {
         self
     }
 
+    /// Where a relative path starts: the session worktree, or the root without one.
+    fn base(&self) -> &Path {
+        self.worktree
+            .as_ref()
+            .map_or(&self.root_path, |worktree| &worktree.path)
+    }
+
     /// `path` moved from the worktree onto the root (`real`: a path with its links followed, onto the real root).
     fn onto_root(&self, path: &Path, real: bool) -> PathBuf {
         let Some(worktree) = &self.worktree else {
@@ -257,7 +264,12 @@ impl RuleSet {
                 let Some(path) = call.file_path() else {
                     return Err("the call names no path".to_owned());
                 };
-                let parts = rule::components(&self.onto_root(path, false));
+                // Names that are not UTF-8 would be read lossily, and two of them could share a rule.
+                if path.to_str().is_none() {
+                    return Err("the path is not valid UTF-8".to_owned());
+                }
+                let path = self.base().join(path);
+                let parts = rule::components(&self.onto_root(&path, false));
                 let pattern = match parts.strip_prefix(&self.root[..]) {
                     Some(inside) if !inside.is_empty() => format!("/{}", escape_parts(inside)),
                     Some(_) => return Err("the call names the workspace itself".to_owned()),
@@ -405,21 +417,37 @@ impl RuleSet {
     /// path as given and with every link followed: deny and ask rules match either, and allow rules apply only when
     /// both name the same place (a link out of the workspace goes to the person). A file call with no path is never
     /// allowed: it goes to the person, rules not checked. A path in the session worktree is checked as the same
-    /// relative path of the root ([`RuleSet::with_worktree`]).
+    /// relative path of the root ([`RuleSet::with_worktree`]): deny and ask rules match it moved or not, allow rules
+    /// only moved, and with a worktree a path of the root outside it is never allowed (the person's own copy). A
+    /// relative path is taken from the worktree, or the root without one.
     pub fn decide(&self, call: &ToolCall) -> Decision {
-        let real = call.file_path().map(|path| {
-            let resolved = self.onto_root(&rule::resolve(path), true);
-            (call.with_path(resolved.clone()), resolved)
-        });
-        let moved = call
+        let joined = call
             .file_path()
-            .map(|path| call.with_path(self.onto_root(path, false)));
-        let call = moved.as_ref().unwrap_or(call);
+            .filter(|path| path.is_relative())
+            .map(|path| call.with_path(self.base().join(path)));
+        let given = joined.as_ref().unwrap_or(call);
+        let given_real = given
+            .file_path()
+            .map(|path| given.with_path(rule::resolve(path)));
+        let real = given_real
+            .as_ref()
+            .and_then(ToolCall::file_path)
+            .map(|path| {
+                let resolved = self.onto_root(path, true);
+                (call.with_path(resolved.clone()), resolved)
+            });
+        let moved = given
+            .file_path()
+            .map(|path| given.with_path(self.onto_root(path, false)));
+        let call = moved.as_ref().unwrap_or(given);
         let lexical = self.bases();
         let real_bases = self.real_bases();
-        let mut checks = vec![(call, &lexical)];
+        let mut checks = vec![(call, &lexical), (given, &lexical)];
         if let Some((real_call, _)) = &real {
             checks.push((real_call, &real_bases));
+        }
+        if let Some(given_real) = &given_real {
+            checks.push((given_real, &real_bases));
         }
         for behavior in [Behavior::Deny, Behavior::Ask] {
             if let Some(rule) = checks.iter().find_map(|(c, b)| self.find(behavior, c, b)) {
@@ -447,6 +475,21 @@ impl RuleSet {
                 return Decision::Person(PersonReason::NoRule);
             }
         }
+        if let (Some(worktree), Some(path), Some(real_path)) = (
+            &self.worktree,
+            given.file_path(),
+            given_real.as_ref().and_then(ToolCall::file_path),
+        ) {
+            let lexical_path = rule::components(path);
+            let real_path = rule::components(real_path);
+            let in_main_copy = (lexical_path.starts_with(&self.root)
+                && !lexical_path.starts_with(&worktree.lexical))
+                || (real_path.starts_with(&self.real_root)
+                    && !real_path.starts_with(&worktree.real));
+            if in_main_copy {
+                return Decision::Person(PersonReason::NoRule);
+            }
+        }
         if let ToolCall::Bash { command } = call
             && (rule::nests(command) || rule::indirect(command))
             && self
@@ -466,11 +509,7 @@ impl RuleSet {
 
     /// What the rules say about an ACP request, mapped with [`map_request`]: of several calls, the strictest.
     pub fn decide_request(&self, request: &RequestPermissionRequest) -> Decision {
-        let base = self
-            .worktree
-            .as_ref()
-            .map_or(&self.root_path, |worktree| &worktree.path);
-        match map_request(request, base) {
+        match map_request(request, self.base()) {
             Mapped::Unmapped => Decision::Person(PersonReason::Unmapped),
             Mapped::ShellWithoutCommand => Decision::Person(PersonReason::NotChecked),
             Mapped::Calls(calls) => calls

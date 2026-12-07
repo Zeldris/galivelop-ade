@@ -662,7 +662,15 @@ fn worktree_paths_are_matched_as_the_roots() {
     let set = RuleSet::load(&root, &config).with_worktree(&wt);
     assert!(set.notices().is_empty(), "{:?}", set.notices());
     assert!(is_allow(&set.decide(&edit(wt.join("src/a.rs")))));
-    assert!(is_allow(&set.decide(&edit(root.join("src/a.rs")))));
+    // The person's own copy, outside the session worktree, is never allowed; deny still applies to it.
+    assert_eq!(
+        set.decide(&edit(root.join("src/a.rs"))),
+        Decision::Person(PersonReason::NoRule)
+    );
+    assert!(matches!(
+        set.decide(&edit(root.join("secret"))),
+        Decision::Deny(_)
+    ));
     assert!(matches!(
         set.decide(&edit(wt.join("secret"))),
         Decision::Deny(_)
@@ -882,5 +890,72 @@ fn escaped_path_patterns_are_understood() {
     for (rule, reason) in [(r"Edit(/a\/b)", "`\\`"), (r"Edit(/a\)", "`\\`")] {
         let error = set.add(Source::Repo, Behavior::Allow, rule).unwrap_err();
         assert!(error.contains(reason), "{rule}: {error}");
+    }
+}
+
+/// Review of A2: deny and ask rules see a worktree path as given too, not only moved onto the root.
+#[test]
+fn deny_rules_naming_the_worktree_itself_still_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    let wt = dir.path().join("wt");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&wt).unwrap();
+    let mut set = RuleSet::new(&root)
+        .with_home(Some(dir.path()))
+        .with_worktree(&wt);
+    set.add(Source::Repo, Behavior::Allow, "Edit").unwrap();
+    set.add(
+        Source::Repo,
+        Behavior::Deny,
+        &format!("Edit({}/x)", root_pattern(&wt)),
+    )
+    .unwrap();
+    set.add(Source::Repo, Behavior::Ask, "Edit(~/wt/y)")
+        .unwrap();
+    assert!(matches!(set.decide(&edit(wt.join("x"))), Decision::Deny(_)));
+    assert!(matches!(set.decide(&edit(wt.join("y"))), Decision::Ask(_)));
+    assert!(is_allow(&set.decide(&edit(wt.join("z")))));
+}
+
+/// Review of A2: a relative path is the worktree's (the root's without one), for rules and for "Always".
+#[test]
+fn relative_paths_start_at_the_worktree() {
+    let r = root();
+    let wt = std::env::temp_dir().join("gvade-approval").join("wt");
+    let mut set = RuleSet::new(&r).with_worktree(&wt);
+    set.add(Source::Repo, Behavior::Allow, "Edit(/src/**)")
+        .unwrap();
+    assert!(is_allow(&set.decide(&edit(PathBuf::from("src/a.rs")))));
+    let relative = edit(PathBuf::from("src/a.rs"));
+    assert_eq!(set.always_rule(&relative), Ok("Edit(/src/a.rs)".to_owned()));
+    assert_eq!(
+        RuleSet::new(&r).always_rule(&relative),
+        Ok("Edit(/src/a.rs)".to_owned())
+    );
+}
+
+/// Review of A2: a name that is not UTF-8 gets no "Always" rule (read lossily, two names would share it).
+#[cfg(unix)]
+#[test]
+fn a_path_that_is_not_utf8_has_no_always_rule() {
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::OsStr::from_bytes(b"\xff");
+    let error = RuleSet::new(&root())
+        .always_rule(&edit(root().join(name)))
+        .unwrap_err();
+    assert!(error.contains("UTF-8"), "{error}");
+}
+
+/// Review of A2: only `\*`, `\?`, `\[`, `\]`, `\\` and `\ ` are escapes; a Windows-style path is a notice.
+#[test]
+fn a_windows_style_rule_is_not_understood() {
+    let mut set = RuleSet::new(&root());
+    for rule in [r"Edit(C:\Users\me\.env)", r"Read(a\b)"] {
+        let error = set.add(Source::Repo, Behavior::Deny, rule).unwrap_err();
+        assert!(error.contains("not understood"), "{rule}: {error}");
+    }
+    for rule in [r"Edit(/a\ )", r"Edit(/a\\b)", r"Edit(/\[x\])", r"Edit(/\?)"] {
+        set.add(Source::Repo, Behavior::Deny, rule).unwrap();
     }
 }
