@@ -40,8 +40,14 @@ pub const PROGRAM: &str = "claude";
 /// How long `claude --version` has to answer.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What `claude` is launched with (done-when 7 of T6).
-const FLAGS: [&str; 8] = [
+/// The settings `claude` is launched with, as inline JSON (done-when 6 of T8): edits and commands always reach the
+/// permission prompt tool, even where the repo's settings allow them, so the ADE's own rules decide.
+const SETTINGS: &str =
+    r#"{"permissions":{"ask":["Edit","Write","MultiEdit","NotebookEdit","Bash"]}}"#;
+
+/// What `claude` is launched with (done-when 7 of T6, 6 of T8). The ADE never selects a mode that approves calls by
+/// itself.
+const FLAGS: [&str; 12] = [
     "--output-format",
     "stream-json",
     "--verbose",
@@ -50,6 +56,10 @@ const FLAGS: [&str; 8] = [
     "--include-partial-messages",
     "--permission-prompt-tool",
     "stdio",
+    "--permission-mode",
+    "default",
+    "--settings",
+    SETTINGS,
 ];
 
 /// Claude Code and its one session.
@@ -339,7 +349,16 @@ impl Handler {
             .and_then(Value::as_str)
             .ok_or_else(|| malformed("it is not an object with a `type`"))?;
         match kind {
-            "system" if message["subtype"] == "init" => self.init(&message)?,
+            "system" => {
+                if message["subtype"] == "init" {
+                    self.init(&message)?;
+                }
+                if let Some(update) = self.mapper.mode(&message) {
+                    self.shared
+                        .lock()
+                        .send(AgentEvent::Update(Box::new(update)));
+                }
+            }
             "stream_event" | "assistant" | "user" => {
                 // Mapped before the lock is taken: it may read a file.
                 let updates = self.mapper.updates(kind, &message);
