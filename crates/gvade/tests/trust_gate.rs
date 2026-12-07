@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use common::*;
-use gvade::model::{Model, SharedGit, StartState};
+use gvade::model::{ExitRequest, Model, SharedGit, StartState};
 use gvade::sessions::{StartRequest, TrustGate, TrustLine, gemini_system_settings};
 use gvade::strings;
 use gvade_core::agent::permission::PermissionPolicy;
@@ -227,6 +227,42 @@ fn assert_taken_back(place: &Place, name: &str) {
     assert!(!worktree.exists(), "{} is left", worktree.display());
     let branches = git(&place.root, &["branch", "--list", &format!("*{name}")]);
     assert_eq!(branches.trim(), "", "branches left: {branches}");
+}
+
+#[test]
+fn exiting_with_the_dialog_open_takes_its_worktree_back_before_the_window_closes() {
+    let mut place = place();
+    let ticket = place.model.start_session(request(&place.root, "first"));
+    settle(&mut place.model);
+    assert!(place.model.trust_dialog().is_some());
+
+    assert_eq!(place.model.request_exit(), ExitRequest::Exit);
+    assert!(place.model.trust_dialog().is_none());
+    assert!(!place.model.exit_ready(), "the worktree is still there");
+    settle(&mut place.model);
+    assert!(place.model.exit_ready());
+    assert!(!started(&place.model, ticket));
+    assert_eq!(rows(&place), 0);
+    assert_taken_back(&place, "first");
+}
+
+#[test]
+fn closing_the_workspace_with_the_dialog_open_takes_its_worktree_back() {
+    let mut place = place();
+    let ticket = place.model.start_session(request(&place.root, "first"));
+    settle(&mut place.model);
+    assert!(place.model.trust_dialog().is_some());
+
+    let root = place.root.clone();
+    place.model.close(&root);
+    assert!(place.model.trust_dialog().is_none());
+    settle(&mut place.model);
+    assert!(!started(&place.model, ticket));
+    assert_taken_back(&place, "first");
+    // Trusting afterwards has nothing to start.
+    place.model.trust_workspace();
+    settle(&mut place.model);
+    assert!(!place.dir.path().join("config").join("trust.json").exists());
 }
 
 #[test]

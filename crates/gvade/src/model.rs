@@ -652,6 +652,8 @@ pub struct Model {
     trust: TrustGate,
     /// The start held back by the trust dialog, while it is open.
     trust_ask: Option<TrustAsk>,
+    /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
+    exit_discard: Option<u64>,
 }
 
 /// What asking to close a workspace came to (T7 done-when 8 and 17).
@@ -825,6 +827,7 @@ impl Model {
             exit_ready: false,
             trust: TrustGate::Off,
             trust_ask: None,
+            exit_discard: None,
             sessions: BTreeMap::new(),
             presences: BTreeMap::new(),
             listings: BTreeMap::new(),
@@ -940,7 +943,13 @@ impl Model {
                 number,
                 written,
             } => self.answered(&root, ticket, number, written),
-            Answer::Started { ticket, result } => self.started(ticket, result),
+            Answer::Started { ticket, result } => {
+                if self.exit_discard == Some(ticket) {
+                    self.exit_discard = None;
+                    self.exit_ready = true;
+                }
+                self.started(ticket, result)
+            }
             Answer::Gated {
                 ticket,
                 prepared,
@@ -951,6 +960,12 @@ impl Model {
                         ticket,
                         prepared,
                         reason: strings::TRUST_BUSY.to_owned(),
+                    });
+                } else if !self.sessions.contains_key(prepared.root()) {
+                    self.queue(Work::Discard {
+                        ticket,
+                        prepared,
+                        reason: strings::TRUST_CANCELLED.to_owned(),
                     });
                 } else {
                     let dialog = TrustDialog::of(&shown);
@@ -1205,7 +1220,16 @@ impl Model {
         );
         self.requests.clear();
         self.exiting = false;
-        self.exit_ready = true;
+        // A start held back by the trust dialog owns a locked worktree and a branch: they go before the window does.
+        if let Some(ask) = self.trust_ask.take() {
+            self.exit_discard = Some(ask.ticket);
+            self.queue(Work::Discard {
+                ticket: ask.ticket,
+                prepared: ask.prepared,
+                reason: strings::TRUST_CANCELLED.to_owned(),
+            });
+        }
+        self.exit_ready = self.exit_discard.is_none();
         self.save();
     }
 
@@ -1235,6 +1259,19 @@ impl Model {
         );
         for id in &ids {
             self.requests.remove(id);
+        }
+        // A start held back by the trust dialog in this workspace does not outlive it: its worktree goes too.
+        if self
+            .trust_ask
+            .as_ref()
+            .is_some_and(|ask| ask.prepared.root() == root)
+            && let Some(ask) = self.trust_ask.take()
+        {
+            self.queue(Work::Discard {
+                ticket: ask.ticket,
+                prepared: ask.prepared,
+                reason: strings::TRUST_CANCELLED.to_owned(),
+            });
         }
         if self.closing.as_deref() == Some(root) {
             self.closing = None;
@@ -1564,8 +1601,10 @@ impl Model {
         let Some(ask) = self.trust_ask.take() else {
             return;
         };
+        let open = self.sessions.contains_key(ask.prepared.root());
         let work = match self.trust.clone() {
-            TrustGate::Store(store) => Work::Trust {
+            // Its workspace was closed meanwhile: nothing starts there.
+            TrustGate::Store(store) if open => Work::Trust {
                 ticket: ask.ticket,
                 prepared: ask.prepared,
                 shown: ask.shown,
