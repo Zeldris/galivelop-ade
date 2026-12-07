@@ -275,6 +275,8 @@ fn auto_approve_modes_are_classified_per_agent() {
         ("gemini", "plan", false),
         ("codex", "agent", true),
         ("codex", "agent-full-access", true),
+        // Q-235: it runs commands inside its sandbox without asking.
+        ("codex", "workspace-write", true),
         ("codex", "read-only", false),
         // A mode id is only auto-approve for the agent that has it.
         ("gemini", "bypassPermissions", false),

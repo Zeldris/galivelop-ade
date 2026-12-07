@@ -44,10 +44,11 @@ pub(crate) const CLAUDE_AUTO_APPROVE_MODES: [(&str, &str); 3] = [
 /// branch, as summarised in `docs/research/approvals.md` "Gemini CLI", read 2026-12-07.
 const GEMINI_AUTO_APPROVE_MODES: [&str; 2] = ["auto_edit", "yolo"];
 
-/// The modes in which codex-acp approves calls by itself: `agent` (its default; a reviewer approves) and
-/// `agent-full-access` (never asks). Source: `src/AgentMode.ts` of <https://github.com/agentclientprotocol/codex-acp>,
-/// main branch, as summarised in `docs/research/approvals.md` "codex-acp", read 2026-12-07.
-const CODEX_AUTO_APPROVE_MODES: [&str; 2] = ["agent", "agent-full-access"];
+/// The modes in which codex-acp approves calls by itself: `workspace-write` (runs commands inside its sandbox without
+/// asking, Q-235), `agent` (its default; a reviewer approves) and `agent-full-access` (never asks). Source:
+/// `src/AgentMode.ts` of <https://github.com/agentclientprotocol/codex-acp>, main branch, as summarised in
+/// `docs/research/approvals.md` "codex-acp", read 2026-12-07.
+const CODEX_AUTO_APPROVE_MODES: [&str; 3] = ["workspace-write", "agent", "agent-full-access"];
 
 /// Whether `mode_id` is a mode in which `agent` (its id in the offered list) approves edits or commands by itself:
 /// the ADE never selects one, and a session that reports one is warned of (done-when 8 of T8). Another agent, or

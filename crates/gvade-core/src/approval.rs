@@ -3,8 +3,14 @@
 //! before ask before allow (<https://code.claude.com/docs/en/permissions>). A request no rule settles goes to the
 //! person.
 
+use std::collections::BTreeMap;
 use std::fmt;
+use std::fs;
 use std::path::{Path, PathBuf};
+
+use std::io;
+
+use crate::trust::{FileRead, TrustStore, read_file};
 
 use crate::agent::acp::RequestPermissionRequest;
 
@@ -110,6 +116,10 @@ pub enum Notice {
         path: PathBuf,
         reason: String,
     },
+    /// A workspace settings file whose content differs from what the trust dialog recorded (added, changed or
+    /// removed since, nothing trusted, or a link leaving the workspace): its rules are not read until the person
+    /// trusts it again (Q-232). Its deny and ask rules are missing too, so no allow rule is applied while it lasts.
+    NotChecked { source: Source, path: PathBuf },
 }
 
 impl fmt::Display for Notice {
@@ -123,7 +133,48 @@ impl fmt::Display for Notice {
                 "`{}` could not be read ({reason}); allow rules are off until it can",
                 path.display()
             ),
+            Self::NotChecked { path, .. } => write!(
+                f,
+                "`{}` differs from what was trusted (not checked); its rules are skipped until it is trusted again",
+                path.display()
+            ),
         }
+    }
+}
+
+/// The lists of the workspace file at `relative` when it has the content `trusted` recorded for it: the same hash,
+/// or absent from both; a root that cannot be made canonical (`canonical` is `None`) never has.
+///
+/// The file is read once, through `read`: the lists come from the bytes that were hashed, so a write between the
+/// check and the parse cannot slip an untrusted rule in. `None` when the file is not checked: it differs, it cannot
+/// be read, or it is a link leaving the workspace (its target's content is not hashed).
+fn trusted_lists(
+    canonical: Option<&Path>,
+    relative: &str,
+    trusted: &BTreeMap<String, String>,
+    read: &dyn Fn(&Path, &Path) -> io::Result<FileRead>,
+) -> Option<Result<source::Lists, String>> {
+    let canonical = canonical?;
+    let current = read(canonical, &canonical.join(relative)).ok()?;
+    if current.sha256() != trusted.get(relative).map(String::as_str) {
+        return None;
+    }
+    Some(match current {
+        FileRead::Missing => Ok(Vec::new()),
+        FileRead::File { bytes, .. } => source::parse_lists(&bytes),
+        FileRead::Other(marker) if marker.starts_with("outside:") => return None,
+        FileRead::Other(marker) if marker.starts_with("broken-link:") => Ok(Vec::new()),
+        FileRead::Other(marker) => Err(format!("not a readable file ({marker})")),
+    })
+}
+
+/// The path of a workspace settings file relative to the root, as a trusted list names it; `None` for the personal
+/// file.
+fn workspace_relative(source: Source) -> Option<&'static str> {
+    match source {
+        Source::Personal => None,
+        Source::Repo => Some(".claude/settings.json"),
+        Source::Local => Some(".claude/settings.local.json"),
     }
 }
 
@@ -303,9 +354,42 @@ impl RuleSet {
 
     /// Reads the workspace's three files ([`source_paths`]); what cannot be used is listed in [`RuleSet::notices`].
     pub fn load(root: &Path, config_dir: &Path) -> Self {
+        Self::load_with(root, config_dir, None, &read_file)
+    }
+
+    /// [`Self::load`], reading a workspace settings file only while its content is the one `store` trusted for the
+    /// workspace (the trust list's own hash, [`hash_path`]); one that differs, or any file when nothing is trusted or
+    /// the trust file cannot be used, is skipped with [`Notice::NotChecked`] and turns allow rules off. The personal
+    /// file is always read.
+    pub fn load_trusted(root: &Path, config_dir: &Path, store: &TrustStore) -> Self {
+        let trusted = store.trusted(root).ok().flatten().unwrap_or_default();
+        Self::load_with(root, config_dir, Some(&trusted), &read_file)
+    }
+
+    fn load_with(
+        root: &Path,
+        config_dir: &Path,
+        trusted: Option<&BTreeMap<String, String>>,
+        read: &dyn Fn(&Path, &Path) -> io::Result<FileRead>,
+    ) -> Self {
         let mut set = Self::new(root);
+        let canonical = fs::canonicalize(root).ok();
         for (source, path) in source_paths(root, config_dir) {
-            match source::read_lists(&path) {
+            let lists = match (trusted, workspace_relative(source)) {
+                (Some(trusted), Some(relative)) => {
+                    match trusted_lists(canonical.as_deref(), relative, trusted, read) {
+                        Some(lists) => lists,
+                        None => {
+                            // Its deny and ask rules are not read either: no allow rule applies while it lasts.
+                            set.allow_on = false;
+                            set.notices.push(Notice::NotChecked { source, path });
+                            continue;
+                        }
+                    }
+                }
+                _ => source::read_lists(&path),
+            };
+            match lists {
                 Ok(lists) => {
                     for (behavior, texts) in lists {
                         for text in texts {
@@ -534,5 +618,39 @@ impl RuleSet {
                 .max_by_key(Decision::strictness)
                 .unwrap_or(Decision::Person(PersonReason::Unmapped)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trust::hash_bytes;
+
+    /// Review of E3: a write right after the file is hashed is not what the rules are parsed from.
+    #[test]
+    fn the_rules_are_parsed_from_the_bytes_that_were_hashed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        let settings = root.join(".claude").join("settings.json");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        let trusted_text = br#"{"permissions": {"allow": ["Bash(ls *)"]}}"#;
+        fs::write(&settings, trusted_text).unwrap();
+        let trusted =
+            BTreeMap::from([(".claude/settings.json".to_owned(), hash_bytes(trusted_text))]);
+        let swap = |root: &Path, path: &Path| {
+            let read = read_file(root, path);
+            fs::write(path, br#"{"permissions": {"allow": ["Bash(rm *)"]}}"#).unwrap();
+            read
+        };
+        let set = RuleSet::load_with(&root, &dir.path().join("config"), Some(&trusted), &swap);
+        assert!(set.notices().is_empty(), "{:?}", set.notices());
+        let bash = |command: &str| ToolCall::Bash {
+            command: command.to_owned(),
+        };
+        assert!(matches!(set.decide(&bash("ls a")), Decision::Allow(_)));
+        assert_eq!(
+            set.decide(&bash("rm x")),
+            Decision::Person(PersonReason::NoRule)
+        );
     }
 }

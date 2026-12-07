@@ -554,12 +554,13 @@ fn start(id: &str, request: StartRequest) -> Result<Box<Started>, String> {
 }
 
 /// Passes the trust gate over the workspace and the prepared session's worktree: starts the agent when the list
-/// is trusted, asks otherwise; an error takes the worktree back (fail closed).
+/// is trusted, asks otherwise; an error takes the worktree back (fail closed). The started session reads a workspace
+/// settings file for rules only while it is the trusted one (Q-232).
 fn gate_prepared(store: &TrustStore, ticket: u64, prepared: Box<Prepared>) -> Answer {
     match store.gate_with_worktree(prepared.root(), prepared.worktree()) {
         Ok(Gate::Trusted) => Answer::Started {
             ticket,
-            result: sessions::launch(*prepared, SystemTime::now())
+            result: sessions::launch_trusted(*prepared, SystemTime::now(), store.clone())
                 .map(Box::new)
                 .map_err(|error| error.to_string()),
         },
