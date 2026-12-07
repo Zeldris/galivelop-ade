@@ -103,7 +103,12 @@ pub(super) fn read_lists(path: &Path) -> Result<Lists, String> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error.to_string()),
     };
-    let value: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    parse_lists(text.as_bytes())
+}
+
+/// The rule texts of a file's content, by behaviour, or why it cannot be used.
+pub(super) fn parse_lists(bytes: &[u8]) -> Result<Lists, String> {
+    let value: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
     let Some(object) = value.as_object() else {
         return Err("not a JSON object".to_owned());
     };

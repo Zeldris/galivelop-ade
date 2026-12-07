@@ -329,9 +329,12 @@ impl Requests {
         queue.resolved_count += 1;
     }
 
-    /// Queues each notice not told before.
+    /// Queues each notice of the rules just read that was not told before. A notice the rules no longer give is
+    /// forgotten, so it is told again if it comes back (a file edited, reverted and edited again).
     fn tell(&self, notices: impl Iterator<Item = String>) {
+        let notices: Vec<String> = notices.collect();
         let mut queue = self.queue();
+        queue.told.retain(|told| notices.contains(told));
         for notice in notices {
             if queue.told.insert(notice.clone()) {
                 queue.notices.push(notice);

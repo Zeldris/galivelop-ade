@@ -11,7 +11,7 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -446,6 +446,66 @@ fn hash_file(file: &Path) -> String {
         Ok(hex(&hasher.finalize()))
     });
     hashed.unwrap_or_else(|error| format!("unreadable:{:?}", error.kind()))
+}
+
+/// The hash of `bytes`, as [`hash_path`] gives it for a regular file with that content.
+pub fn hash_bytes(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+/// A workspace path read once: what [`hash_path`] would give, and for a regular file the very bytes hashed, so a
+/// reader parses what was checked and not a later version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileRead {
+    /// Nothing is there.
+    Missing,
+    /// A regular file, or a link to one inside the workspace: its hash and the bytes hashed.
+    File { sha256: String, bytes: Vec<u8> },
+    /// Anything else, with its hash or marker (`outside:…`, `unreadable:…`, `special:…`, a folder's hash…).
+    Other(String),
+}
+
+impl FileRead {
+    /// The hash or marker, `None` when nothing is there: what a trusted list holds for the path.
+    pub fn sha256(&self) -> Option<&str> {
+        match self {
+            Self::Missing => None,
+            Self::File { sha256, .. } | Self::Other(sha256) => Some(sha256),
+        }
+    }
+}
+
+/// Reads `path` inside `workspace` once (see [`FileRead`]); the hash is the one [`hash_path`] gives.
+pub fn read_file(workspace: &Path, path: &Path) -> io::Result<FileRead> {
+    let root = fs::canonicalize(workspace)?;
+    Ok(match Node::of(&root, path) {
+        None => FileRead::Missing,
+        Some(Node::File(file)) => read_regular(&file),
+        Some(_) => match hashed(&root, "", path) {
+            Some(file) => FileRead::Other(file.sha256),
+            None => FileRead::Missing,
+        },
+    })
+}
+
+/// [`hash_file`], keeping the bytes read.
+fn read_regular(file: &Path) -> FileRead {
+    let read = fs::File::open(file).and_then(|mut opened| {
+        let metadata = opened.metadata()?;
+        if !metadata.is_file() {
+            return Ok(FileRead::Other(format!(
+                "special:{}",
+                special(&metadata.file_type())
+            )));
+        }
+        let mut bytes = Vec::new();
+        opened.read_to_end(&mut bytes)?;
+        Ok(FileRead::File {
+            sha256: hash_bytes(&bytes),
+            bytes,
+        })
+    });
+    read.unwrap_or_else(|error| FileRead::Other(format!("unreadable:{:?}", error.kind())))
 }
 
 fn hex(bytes: &[u8]) -> String {

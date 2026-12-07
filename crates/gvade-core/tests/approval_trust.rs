@@ -1,5 +1,6 @@
 //! T8 E3 (Q-232): a workspace settings file whose content differs from what the trust dialog recorded is not read
-//! for approval rules, with a "not checked" notice, until it is trusted again; the personal file is always read.
+//! for approval rules, with a "not checked" notice and allow rules off, until it is trusted again; the personal file
+//! is always read.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,7 +8,7 @@ use std::path::{Path, PathBuf};
 use gvade_core::approval::{
     Decision, Notice, PersonReason, RuleSet, Source, ToolCall, personal_rules_path,
 };
-use gvade_core::trust::{Gate, TrustStore};
+use gvade_core::trust::{FileRead, Gate, TrustStore, hash_path, read_file};
 use serde_json::{Value, json};
 
 struct Setup {
@@ -17,6 +18,7 @@ struct Setup {
     store: TrustStore,
 }
 
+/// A workspace whose personal file allows `cargo` and denies `curl`.
 fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("repo");
@@ -25,7 +27,7 @@ fn setup() -> Setup {
     let store = TrustStore::at(dir.path().join("trust.json"));
     write(
         &personal_rules_path(&config, &root),
-        json!({"permissions": {"allow": ["Bash(cargo *)"]}}),
+        json!({"permissions": {"allow": ["Bash(cargo *)"], "deny": ["Bash(curl *)"]}}),
     );
     Setup {
         _dir: dir,
@@ -84,6 +86,20 @@ fn not_checked(set: &RuleSet) -> Vec<Source> {
         .collect()
 }
 
+/// A request the rules leave to the person.
+fn to_person(set: &RuleSet, command: &str) {
+    assert_eq!(
+        set.decide(&bash(command)),
+        Decision::Person(PersonReason::NoRule),
+        "{command}"
+    );
+}
+
+/// The personal file's rules are read: its deny applies.
+fn personal_read(set: &RuleSet) {
+    assert!(matches!(set.decide(&bash("curl x")), Decision::Deny(_)));
+}
+
 #[test]
 fn a_changed_workspace_file_is_skipped_until_trusted_again() {
     let setup = setup();
@@ -97,17 +113,37 @@ fn a_changed_workspace_file_is_skipped_until_trusted_again() {
     write(&repo(&setup), allow("Bash(rm *)"));
     let set = load(&setup);
     assert_eq!(not_checked(&set), [Source::Repo]);
-    assert_eq!(
-        set.decide(&bash("rm x")),
-        Decision::Person(PersonReason::NoRule)
-    );
-    // The personal file is always read.
-    assert!(matches!(set.decide(&bash("cargo b")), Decision::Allow(_)));
+    to_person(&set, "rm x");
+    personal_read(&set);
 
     trust(&setup);
     let set = load(&setup);
     assert!(set.notices().is_empty(), "{:?}", set.notices());
     assert!(matches!(set.decide(&bash("rm x")), Decision::Allow(_)));
+}
+
+/// Review of E3: a skipped file's deny rules are missing too, so a personal allow does not approve what it denied.
+#[test]
+fn a_skipped_file_turns_personal_allow_rules_off() {
+    let setup = setup();
+    write(
+        &personal_rules_path(&setup.config, &setup.root),
+        json!({"permissions": {"allow": ["Bash(*)"]}}),
+    );
+    write(
+        &repo(&setup),
+        json!({"permissions": {"deny": ["Bash(rm *)"]}}),
+    );
+    trust(&setup);
+    assert!(matches!(
+        load(&setup).decide(&bash("rm -rf x")),
+        Decision::Deny(_)
+    ));
+
+    write(&repo(&setup), json!({"permissions": {"deny": []}}));
+    let set = load(&setup);
+    assert_eq!(not_checked(&set), [Source::Repo]);
+    to_person(&set, "rm -rf x");
 }
 
 #[test]
@@ -130,10 +166,8 @@ fn a_file_added_after_the_dialog_is_skipped() {
     write(&local(&setup), allow("Bash(rm *)"));
     let set = load(&setup);
     assert_eq!(not_checked(&set), [Source::Local]);
-    assert_eq!(
-        set.decide(&bash("rm x")),
-        Decision::Person(PersonReason::NoRule)
-    );
+    to_person(&set, "rm x");
+    personal_read(&set);
 }
 
 #[test]
@@ -163,24 +197,63 @@ fn with_nothing_trusted_workspace_files_are_skipped() {
     write(&repo(&setup), allow("Bash(rm *)"));
     let set = load(&setup);
     assert_eq!(not_checked(&set), [Source::Repo]);
-    assert!(matches!(set.decide(&bash("cargo b")), Decision::Allow(_)));
+    to_person(&set, "rm x");
+    personal_read(&set);
 }
 
-#[cfg(unix)]
+/// A path the rules cannot read as a file (a folder here, unreadable whoever runs the test): once it differs from
+/// the trusted file it is not checked; trusted as it is, it is skipped as unreadable with allow rules off.
 #[test]
-fn a_file_made_unreadable_after_the_dialog_is_skipped() {
-    use std::os::unix::fs::PermissionsExt;
+fn a_path_that_is_not_a_readable_file_is_not_used() {
     let setup = setup();
     write(&local(&setup), allow("Bash(rm *)"));
     trust(&setup);
-    fs::set_permissions(local(&setup), fs::Permissions::from_mode(0o000)).unwrap();
-    if fs::read(local(&setup)).is_ok() {
-        return; // Running as a user that reads anything (root): nothing to check.
-    }
+    fs::remove_file(local(&setup)).unwrap();
+    fs::create_dir_all(local(&setup).join("inner")).unwrap();
     let set = load(&setup);
     assert_eq!(not_checked(&set), [Source::Local]);
+    to_person(&set, "rm x");
+
+    trust(&setup);
+    let set = load(&setup);
+    assert!(
+        matches!(
+            set.notices(),
+            [Notice::FileSkipped { source: Source::Local, reason, .. }] if reason.contains("not a readable file")
+        ),
+        "{:?}",
+        set.notices()
+    );
+    to_person(&set, "cargo b");
+}
+
+/// Review of E3: a settings file that is a link leaving the workspace is not a source of rules, even trusted: its
+/// target's content is not hashed.
+#[cfg(unix)]
+#[test]
+fn a_settings_link_leaving_the_workspace_is_not_checked() {
+    let setup = setup();
+    let outside = setup.root.parent().unwrap().join("outside.json");
+    write(&outside, allow("Bash(rm *)"));
+    fs::create_dir_all(setup.root.join(".claude")).unwrap();
+    std::os::unix::fs::symlink(&outside, repo(&setup)).unwrap();
+    trust(&setup);
+    let set = load(&setup);
+    assert_eq!(not_checked(&set), [Source::Repo]);
+    to_person(&set, "rm x");
+}
+
+/// The single read hashes as the trust list does.
+#[test]
+fn a_file_read_once_hashes_as_the_trust_list() {
+    let setup = setup();
+    write(&repo(&setup), allow("Bash(ls *)"));
+    let root = fs::canonicalize(&setup.root).unwrap();
+    let path = root.join(".claude/settings.json");
+    let read = read_file(&root, &path).unwrap();
+    assert!(matches!(&read, FileRead::File { bytes, .. } if *bytes == fs::read(&path).unwrap()));
     assert_eq!(
-        set.decide(&bash("rm x")),
-        Decision::Person(PersonReason::NoRule)
+        read.sha256().map(str::to_owned),
+        hash_path(&root, &path).unwrap()
     );
 }

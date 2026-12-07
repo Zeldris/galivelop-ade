@@ -13,13 +13,15 @@ use std::sync::{Arc, Mutex};
 
 use common::*;
 use gvade::model::{ExitRequest, Model, SharedGit, StartState};
-use gvade::sessions::{StartRequest, TrustGate, TrustLine, gemini_system_settings};
+use gvade::sessions::{
+    Requests, StartRequest, TrustGate, TrustLine, gemini_system_settings, rules_loader_in,
+};
 use gvade::strings;
 use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent, acp};
 use gvade_core::git::GitCli;
 use gvade_core::state::StateFile;
-use gvade_core::trust::{Change, TrustStore};
+use gvade_core::trust::{Change, Gate, TrustStore};
 use gvade_core::workspace::Workspace;
 use tempfile::TempDir;
 
@@ -501,4 +503,43 @@ fn a_root_settings_file_changed_after_trust_is_not_checked_in_the_session() {
         "{:?}",
         place.model.notices()
     );
+}
+
+/// Review of E3: a file edited, reverted and edited again is told "not checked" again, not once per session.
+#[test]
+fn a_not_checked_notice_is_told_again_after_the_file_was_clean() {
+    let dir = scratch();
+    let root = repo(dir.path(), "project");
+    let root = Workspace::open(&GitCli::default(), &root)
+        .expect("opens")
+        .root;
+    let settings = root.join(".claude").join("settings.json");
+    fs::create_dir_all(settings.parent().expect("folder")).expect("folder");
+    let trusted = r#"{"permissions": {"allow": ["Bash(ls *)"]}}"#;
+    let edited = r#"{"permissions": {"allow": ["Bash(rm *)"]}}"#;
+    fs::write(&settings, trusted).expect("writes");
+    let store = TrustStore::at(dir.path().join("trust.json"));
+    if let Gate::Ask(shown) = store.gate(&root).expect("gate") {
+        store.record(&shown).expect("records");
+    }
+    let requests = Requests::default();
+    requests.set_rules(rules_loader_in(
+        Some(dir.path().join("config")),
+        &root,
+        &root,
+        Some(store),
+    ));
+    let told = |content: &str| {
+        fs::write(&settings, content).expect("writes");
+        let _ = ask_bash(requests.policy(), "ls a");
+        requests
+            .take_notices()
+            .iter()
+            .filter(|notice| notice.contains("(not checked)"))
+            .count()
+    };
+    assert_eq!(told(edited), 1);
+    assert_eq!(told(edited), 0, "told once while it lasts");
+    assert_eq!(told(trusted), 0);
+    assert_eq!(told(edited), 1, "told again after it was clean");
 }
