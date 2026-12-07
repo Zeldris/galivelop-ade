@@ -2089,3 +2089,17 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Re-read per request, but a workspace settings file whose content differs from what the trust dialog recorded is skipped with a notice ("not checked") until the person trusts it again; the personal file (where 'Always' writes) is always read
 - Answer: ok
 - Answered: 2026-12-07
+
+## Q-233
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 E2a: the 'Always' button has no key, while the agent's options have digits 1..9. Should it get one?
+- Recommendation: Yes: the next free digit after the agent's options (shown in the button label), so the box stays keyboard-only like the rest
+
+## Q-234
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 E2a: Q-227 (Always on a Write saves Write(<path>)) is never reached from ACP, because the request mapping turns every edit into Edit. Leave it so, or map Claude's Write calls to Write?
+- Recommendation: Leave it: ACP edits map to Edit, so Always saves Edit(<path>) for them; Write(<path>) applies only where a request arrives as Write (Claude's own shape). Note it in T8.md under done-when 12
