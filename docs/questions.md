@@ -1858,49 +1858,63 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-207
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: Where do T8 approval rules live and who applies them: a: the ADE makes every agent ask and applies one set of rules itself (repo .claude/settings.json permissions plus personal overrides per repo in the app data folder), what is left goes to the person; b: each agent applies its own rules and the ADE only answers what reaches it
 - Recommendation: a: one rule engine in gvade-core for every agent: the ADE forces each agent to ask (Claude: default mode plus injected ask rules for Edit, Write, MultiEdit, NotebookEdit and Bash via --settings; Gemini: session/set_mode default; opencode: edit and shell set to ask through its config env; Codex: see the next question), then resolves each request with deny > ask > allow from .claude/settings.json permissions plus a personal file per repo in the app data folder; what no rule resolves goes to the person. settings.local.json is read as personal, never written
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-208
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: How do the workflow guards run for agents other than Claude (ADR 0004): a: the ADE runs the repo's PreToolUse hook commands itself with Claude-shaped hook JSON mapped from the ACP request; b: ask Galivelop-workflow for guard entry points outside Claude Code's hook runner and wait for them
 - Recommendation: a: run the repo's PreToolUse hooks from .claude/settings.json for ACP agents, with Claude-shaped JSON on stdin (execute -> Bash with rawInput.command; edit -> Edit/Write with the path from locations), honouring deny/ask/allow and exit 2 (block, with the hook's message shown); Claude runs them itself, so the ADE does not repeat them; when the input cannot be built (Gemini shell has no rawInput), the request goes to the person marked 'guards not run'. No workflow change needed now
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-209
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: Codex (codex-acp) has no mode where every shell command asks: a: Codex sessions run in its read-only mode, as ADR 0004 says for agents that cannot be stopped; b: let it run in workspace-write and accept the weaker guarantee
 - Recommendation: a: Codex sessions start in its read-only mode (every write asks; read-only commands run unasked, which cannot change the worktree), and the session header says 'read-only: Codex cannot ask before every command'; a later task can lift it if execpolicy asks are verified
+- Answer: ok (for now; a real test with Codex is logged as pending for when the ADE versions close, to look for a way to make every Codex action ask; the first MVP is Claude)
+- Answered: 2026-12-07
 
 ## Q-210
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: Trust gate for repos (Q-146): a: per workspace, listing the per-agent repo files that exist with their hash, asked before the first session and again when a hash changes, no session until trusted; b: one trust flag per workspace with no file list; c: also offer a session with the repo's config turned off (claude --setting-sources user, OPENCODE_DISABLE_PROJECT_CONFIG, Gemini untrusted)
 - Recommendation: a: a gate per workspace (repo root): before the first session, list the files each offered agent loads from the repo (table Q3 of docs/research/approvals.md) that exist, with their hash, and ask to trust; hashes kept in the app data folder; a change in any of them asks again before the next session starts (running sessions are not stopped, the pane says the config changed). No session until trusted; running with the repo config off goes to 'Not here'
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-211
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: Where does 'allow always' go: a: into the ADE's personal rules for that repo, never into the agent's or the repo's files; b: pass it to the agent (Claude updatedPermissions to session or localSettings, opencode always)
 - Recommendation: a: the person's 'always' becomes an allow rule in the personal file of that repo (app data), shown and removable in settings later; the ADE never sends updatedPermissions to Claude nor writes the repo's settings files
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-212
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: The TodoWrite permission request for a call never announced (Q-162): a: the adapter allows TodoWrite and Task* by itself; b: show it to the person as any other request
 - Recommendation: a: the Claude adapter allows TodoWrite and the Task* tools at once without asking the person (they have no side effects and docs say they need no permission), and the record says why (Q-162)
+- Answer: ok
+- Answered: 2026-12-07
 
 ## Q-213
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: Agent modes that approve by themselves: a: not offered in 0.1 (all approval goes through the ADE's rules); b: offered with a warning that guards may not run
 - Recommendation: a: in 0.1 the ADE does not offer the agents' auto-approve modes (Claude acceptEdits/bypassPermissions/auto, Gemini auto_edit/yolo, Codex agent/full-access); the person gets speed from rules and 'always' instead, so guards never get skipped
+- Answer: ok
+- Answered: 2026-12-07

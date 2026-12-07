@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) in design: selector says Opus high, grilling + domain-modeling. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T8 design. `docs/research/approvals.md` is committed. Design questions Q-207 to Q-213 are open in `docs/questions.md` (rule engine and sources; guards for ACP agents; Codex read-only; trust gate; where 'always' goes; TodoWrite; auto-approve modes). When answered (`questions.py answer`), write `docs/tasks/T8.md` from them and the research. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
+| **Next step** | T8 design: Q-207 to Q-213 answered (all as recommended; Q-209 Codex read-only for now, a real Codex test is pending for when the ADE versions close; the first MVP is Claude). Write `docs/tasks/T8.md` from those answers and `docs/research/approvals.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
 | **Check** | `agent_transport` rerun alone on 2026-12-07: 19 passed, so the morning's `NotFound` failures were interference from concurrent cargo runs. No code changed since the green CI of `752a7c2` |
 
 ## For the next release
