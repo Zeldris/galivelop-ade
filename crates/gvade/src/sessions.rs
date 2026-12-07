@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
 use gvade_core::agent::{Agent, AgentError, acp};
+use gvade_core::approval::{Decision, PersonReason, RuleSet, config_dir};
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::remove_forced;
 use gvade_core::session::lock::{
@@ -97,20 +98,84 @@ pub struct PermissionAsk {
     pub queued: usize,
     /// The queue's version when this request was in front: an answer carries it, so it lands only on what was seen.
     pub version: u64,
+    /// Why the request reached the person and was not resolved before (T8 done-when 11).
+    pub reason: AskReason,
 }
 
-type Held = (acp::RequestPermissionRequest, PermissionReply);
+/// Why a permission request reaches the person (T8 done-when 11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskReason {
+    /// No rule matches it.
+    NoRule,
+    /// An `ask` rule matches it: its text.
+    AskRule(String),
+    /// An allow rule matches it, but the agent offered no allow-once option to answer it with: the rule's text.
+    NoAllowOnce(String),
+    /// Its kind has no shape the rules can read.
+    Unmapped,
+    /// Rules and guards were not checked: the shell command is not known, or no rules could be read.
+    NotChecked,
+}
+
+/// What resolved a request without the person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resolver {
+    /// A rule: its text.
+    Rule(String),
+    // Chunk B adds `Guard { name, message }` here (`strings::denied_by_guard`).
+}
+
+/// Where a permission request goes: rules first, then (chunk B) the guards, then the person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    Allow(Resolver),
+    Deny(Resolver),
+    Person(AskReason),
+}
+
+/// Routes `request` by the rules (`None`: they could not be read, so nothing is checked and the person decides).
+pub fn route(rules: Option<&RuleSet>, request: &acp::RequestPermissionRequest) -> Route {
+    let Some(rules) = rules else {
+        return Route::Person(AskReason::NotChecked);
+    };
+    let by_rules = match rules.decide_request(request) {
+        Decision::Allow(rule) => Route::Allow(Resolver::Rule(rule.text)),
+        Decision::Deny(rule) => Route::Deny(Resolver::Rule(rule.text)),
+        Decision::Ask(rule) => Route::Person(AskReason::AskRule(rule.text)),
+        Decision::Person(PersonReason::NoRule) => Route::Person(AskReason::NoRule),
+        Decision::Person(PersonReason::Unmapped) => Route::Person(AskReason::Unmapped),
+        Decision::Person(PersonReason::NotChecked) => Route::Person(AskReason::NotChecked),
+    };
+    // Chunk B: the guards run here, between the rules and the person; a guard's deny or ask overrides this route.
+    by_rules
+}
+
+/// Reads the rules for each request, fresh, so a rule written since applies; `None` when they cannot be read.
+pub type RulesLoader = Arc<dyn Fn() -> Option<RuleSet> + Send + Sync>;
+
+/// The rules of a session: the workspace root's files and the person's own, matched against its worktree (Q-220).
+/// With no config folder nothing is read and every request goes to the person, not checked (fail closed).
+pub fn session_rules(root: &Path, worktree: &Path) -> RulesLoader {
+    let (root, worktree) = (root.to_path_buf(), worktree.to_path_buf());
+    Arc::new(move || config_dir().map(|dir| RuleSet::load(&root, &dir).with_worktree(&worktree)))
+}
+
+type Held = (acp::RequestPermissionRequest, PermissionReply, AskReason);
 
 #[derive(Default)]
 struct Queue {
     waiting: VecDeque<Held>,
     version: u64,
+    /// The rules requests are routed by; with none, each goes to the person, not checked.
+    rules: Option<RulesLoader>,
+    /// Transcript lines of requests resolved without the person, not yet taken by the model.
+    resolved: Vec<String>,
 }
 
 impl Drop for Queue {
     /// Fail closed: a request nobody answered is answered `cancelled` when its session goes away.
     fn drop(&mut self) {
-        for (_, reply) in self.waiting.drain(..) {
+        for (_, reply, _) in self.waiting.drain(..) {
             reply.cancel();
         }
     }
@@ -126,22 +191,64 @@ impl Requests {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The policy to start the agent with: it only holds each request, it answers none.
+    /// Routes the requests by `rules` from now on.
+    pub fn set_rules(&self, rules: RulesLoader) {
+        self.queue().rules = Some(rules);
+    }
+
+    /// The policy to start the agent with: a request an allow or deny rule settles is answered with the agent's
+    /// allow-once or reject-once option and leaves a transcript line ([`Self::take_resolved`]); any other is held
+    /// for the person with the reason.
     pub fn policy(&self) -> Arc<dyn PermissionPolicy> {
         let requests = self.clone();
         Arc::new(
             move |request: &acp::RequestPermissionRequest, reply: PermissionReply| {
+                let loader = requests.queue().rules.clone();
+                // Read outside the lock: the files are read on each request.
+                let rules = loader.and_then(|load| load());
+                let reason = match route(rules.as_ref(), request) {
+                    Route::Allow(by) => match option_of(request, acp::PermissionOptionKind::AllowOnce) {
+                        Some(option) => {
+                            requests.resolve(strings::allowed_by(&by));
+                            reply.select(option);
+                            return;
+                        }
+                        None => match by {
+                            Resolver::Rule(text) => AskReason::NoAllowOnce(text),
+                        },
+                    },
+                    Route::Deny(by) => {
+                        requests.resolve(strings::denied_by(&by));
+                        match option_of(request, acp::PermissionOptionKind::RejectOnce) {
+                            Some(option) => reply.select(option),
+                            None => reply.cancel(),
+                        };
+                        return;
+                    }
+                    Route::Person(reason) => reason,
+                };
                 let mut queue = requests.queue();
-                queue.waiting.push_back((request.clone(), reply));
+                queue.waiting.push_back((request.clone(), reply, reason));
                 queue.version += 1;
             },
         )
     }
 
+    fn resolve(&self, line: String) {
+        let mut queue = self.queue();
+        queue.resolved.push(line);
+        queue.version += 1;
+    }
+
+    /// The transcript lines of the requests resolved without the person since the last call, oldest first.
+    pub fn take_resolved(&self) -> Vec<String> {
+        std::mem::take(&mut self.queue().resolved)
+    }
+
     /// The request in front, if any.
     pub fn front(&self) -> Option<PermissionAsk> {
         let queue = self.queue();
-        let (request, _) = queue.waiting.front()?;
+        let (request, _, reason) = queue.waiting.front()?;
         Some(PermissionAsk {
             title: request
                 .tool_call
@@ -156,6 +263,7 @@ impl Requests {
                 .collect(),
             queued: queue.waiting.len() - 1,
             version: queue.version,
+            reason: reason.clone(),
         })
     }
 
@@ -163,14 +271,14 @@ impl Requests {
     /// returned, when there is no request or no such option.
     pub fn answer(&self, index: usize) -> bool {
         let mut queue = self.queue();
-        let Some((request, _)) = queue.waiting.front() else {
+        let Some((request, _, _)) = queue.waiting.front() else {
             return false;
         };
         let Some(option) = request.options.get(index) else {
             return false;
         };
         let option = option.option_id.clone();
-        let Some((_, reply)) = queue.waiting.pop_front() else {
+        let Some((_, reply, _)) = queue.waiting.pop_front() else {
             return false;
         };
         queue.version += 1;
@@ -185,14 +293,14 @@ impl Requests {
         if queue.version != version {
             return false;
         }
-        let Some((request, _)) = queue.waiting.front() else {
+        let Some((request, _, _)) = queue.waiting.front() else {
             return false;
         };
         let Some(option) = request.options.get(index) else {
             return false;
         };
         let option = option.option_id.clone();
-        let Some((_, reply)) = queue.waiting.pop_front() else {
+        let Some((_, reply, _)) = queue.waiting.pop_front() else {
             return false;
         };
         queue.version += 1;
@@ -209,7 +317,7 @@ impl Requests {
             }
             queue.waiting.drain(..).collect()
         };
-        for (_, reply) in held {
+        for (_, reply, _) in held {
             reply.cancel();
         }
     }
@@ -223,6 +331,18 @@ impl Requests {
     pub fn pending(&self) -> bool {
         !self.queue().waiting.is_empty()
     }
+}
+
+/// The id of the first option of `kind` the agent offered.
+fn option_of(
+    request: &acp::RequestPermissionRequest,
+    kind: acp::PermissionOptionKind,
+) -> Option<acp::PermissionOptionId> {
+    request
+        .options
+        .iter()
+        .find(|option| option.kind == kind)
+        .map(|option| option.option_id.clone())
 }
 
 /// Starts a session: its branch and worktree, the worktree locked for this process, then the agent in it. Blocks.
@@ -316,6 +436,7 @@ pub fn launch(prepared: Prepared, now: SystemTime) -> Result<Started, StartError
     } = prepared;
     let mut agent_box = make_agent();
     let requests = Requests::default();
+    requests.set_rules(session_rules(&root, &created.worktree));
     let events = match agent_box.start_session(&created.worktree, requests.policy()) {
         Ok(events) => events,
         Err(error) => {

@@ -2251,6 +2251,15 @@ impl Model {
             // Nothing more can arrive: the empty queue goes too.
             self.requests.remove(&id);
         }
+        // What the rules resolved without the person goes into the transcript, in order (T8 done-when 11).
+        for (id, requests) in &self.requests {
+            let lines = requests.take_resolved();
+            if let Some(live) = self.live.get_mut(id) {
+                for line in lines {
+                    live.note(&line);
+                }
+            }
+        }
         let seen: u64 = self.requests.values().map(Requests::version).sum();
         let arrived = std::mem::replace(&mut self.requests_seen, seen) != seen;
         if !self.has_live_sessions() {

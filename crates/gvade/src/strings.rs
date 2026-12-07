@@ -653,6 +653,44 @@ pub fn permission_ask(title: &str, queued: usize) -> String {
     }
 }
 
+/// The transcript line of a request a rule or a guard allowed without the person (T8 done-when 11).
+pub fn allowed_by(by: &crate::sessions::Resolver) -> String {
+    match by {
+        crate::sessions::Resolver::Rule(rule) => format!("Allowed by `{rule}`"),
+    }
+}
+
+/// The transcript line of a request a rule or a guard denied without the person (T8 done-when 11).
+pub fn denied_by(by: &crate::sessions::Resolver) -> String {
+    match by {
+        crate::sessions::Resolver::Rule(rule) => format!("Denied by `{rule}`"),
+    }
+}
+
+/// The transcript line of a request a guard denied (chunk B wires it): its name and what it said.
+pub fn denied_by_guard(name: &str, message: &str) -> String {
+    format!("Denied by guard `{name}`: {message}")
+}
+
+/// Why the permission box asks the person, under the request.
+pub fn ask_reason(reason: &crate::sessions::AskReason) -> String {
+    use crate::sessions::AskReason;
+    match reason {
+        AskReason::NoRule => "No rule covers this request.".to_owned(),
+        AskReason::AskRule(rule) => format!("The rule `{rule}` asks you."),
+        AskReason::NoAllowOnce(rule) => format!(
+            "The rule `{rule}` allows it, but the agent offers no allow-once option."
+        ),
+        AskReason::Unmapped => "No rule reads this kind of request.".to_owned(),
+        AskReason::NotChecked => "Rules and guards not checked.".to_owned(),
+    }
+}
+
+/// Why the permission box asks the person when a guard asks (chunk B wires it): its name and what it said.
+pub fn guard_asks(name: &str, message: &str) -> String {
+    format!("The guard `{name}` asks you: {message}")
+}
+
 /// One option of the permission box, with the key that picks it.
 /// Only options 1..9 have a key: the others show their name alone.
 pub fn permission_option(number: usize, name: &str) -> String {

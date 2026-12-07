@@ -130,6 +130,11 @@ impl LiveSession {
         self.transcript.push_user(text);
     }
 
+    /// Records a line of the ADE's own in the transcript ([`crate::session::transcript::Entry::Note`]).
+    pub fn note(&mut self, text: &str) {
+        self.transcript.push_note(text);
+    }
+
     /// Reads every event waiting and records the state it leads to in `app`. Returns the state now.
     pub fn pump(&mut self, app: &mut AppState, now: SystemTime) -> Option<SessionState> {
         self.pump_changes(app, now);

@@ -226,6 +226,11 @@ impl Component for PermissionBox {
                 LETRA_85,
                 OSCURO.tinta,
             ))
+            .child(text(
+                strings::ask_reason(&self.ask.reason),
+                LETRA_75,
+                OSCURO.texto_3,
+            ))
             .child(buttons)
     }
 }
@@ -237,6 +242,7 @@ fn entry(entry: &Entry) -> Element {
         Entry::Agent(words) => text(words.clone(), LETRA_85, OSCURO.tinta).into_element(),
         Entry::Thought(words) => Thought(words.clone()).into_element(),
         Entry::Tool(tool) => tool_line(tool),
+        Entry::Note(line) => text(line.clone(), LETRA_75, OSCURO.texto_3).into_element(),
         Entry::Trimmed(count) => {
             text(strings::history_trimmed(*count), LETRA_75, OSCURO.texto_3).into_element()
         }
