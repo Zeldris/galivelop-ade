@@ -8,12 +8,12 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t7-sessions`, merged into `version/0.1.0` by PR #3 (`752a7c2`); the next task starts its own branch from `version/0.1.0` |
-| **Phase / task** | `0.1` (shell). T4, T5, T6, T7 and T37 done and in `version/0.1.0` (T6 by PR #1, T7 by PR #3: agent sessions, record `docs/tasks/T7.md`, retro `docs/records/retro-2026-12-06-t7.md`; open minors in `docs/records/pending.md`, the `model.rs` ones swept by T40 in `0.2`). Compaction budget: 2 |
+| **Branch** | `t8-approvals`, from `version/0.1.0` (`752a7c2`) plus the T7 log commit (`3d45d3c`); `t7-sessions` is merged and can be deleted |
+| **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) in design: selector says Opus high, grilling + domain-modeling. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T8 (approvals and guard parity): new branch `t8-approvals` from `version/0.1.0` (`752a7c2`), its record `docs/tasks/T8.md` with the `gw-selector` skill. `t7-sessions` is merged and can be deleted. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
-| **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
+| **Next step** | T8 design. Inputs read: ADR 0004, roadmap row, Q-146, Q-162, R3/R4 in `docs/research/agent-tools.md`, `agent/permission.rs`, `gvade/src/sessions.rs` (the person answers every request today), this repo's PreToolUse hooks. The repo manifest is T25, so T8 rules come from `.claude/settings.json` plus personal overrides. A research subagent was writing `docs/research/approvals.md` (per-agent permission modes, order of rules/hooks/prompt tool in Claude, trust-gate file list per agent): if the file exists uncommitted, read and commit it; else relaunch it. Then ask the numbered design questions (rule sources; guards run by the ADE for ACP agents with Claude-shaped hook JSON; agents that cannot be stopped; trust gate keyed by repo and re-asked when hooks/MCP config change; TodoWrite allowed by the adapter) and write `docs/tasks/T8.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
+| **Check** | Start-of-session full check on 2026-12-07 failed in 13 `gvade-core` `agent_transport` tests with `NotFound` spawning a child, while a `pre-push` full test run and other repos' cargo builds ran at the same time; likely interference, not code (no code changed since the green CI of `752a7c2`). Rerun `bash tools/cargo.sh test -p gvade-core --test agent_transport --locked` alone to confirm |
 
 ## For the next release
 
