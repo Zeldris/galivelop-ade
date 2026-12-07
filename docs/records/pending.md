@@ -8,6 +8,7 @@ What is still open; the log only points here. Add and remove items in this file.
 - T1 Windows figures: the person runs the `measure` script of `spike/t1-footprint` on another machine with Windows (Q-48); not blocking T2, the MVP is Linux.
 - T16: pin the release runner to `ubuntu-24.04` (not `ubuntu-latest`) so host binaries keep glibc at or below SteamOS's 2.43 (ADR 0006).
 - T8 · Q-209 (decided 2026-12-07, when the ADE versions close): a real test with Codex (codex-acp) in the ADE, looking for a way to make every Codex command ask (execpolicy rules, hooks, a newer approval policy) so it leaves read-only mode; until then Codex runs read-only. The first MVP is Claude; the other agents follow step by step.
+- T8 · Q-237: PreToolUse hooks from the person's ~/.claude/settings.json are not run by the ADE in 0.1; only the workspace's `.claude/settings.json` and `.claude/settings.local.json` are (trust-gated). Reading the personal file needs its own trust path; revisit after 0.1.
 - T16: `#![windows_subsystem = "windows"]` in `crates/gvade/src/main.rs` for release builds, else Windows opens a console behind the app.
 - `install`/`setup` in `.claude/gw.json` are empty: a cloud session with no cargo and no box fails at `tools/cargo.sh`; add a rustup install there when the project is worked from the cloud.
 - T33 · T3 review, minor (brand scan, `crates/gvade/tests/brand.rs`): `#` plus 3/4/6/8 hex digits in any string is a hex colour (`"PR #482"`, `"#cafe"`); accept only `#rrggbb`/`#rrggbbaa` or a `#` that starts the string.
