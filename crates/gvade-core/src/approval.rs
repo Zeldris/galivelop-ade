@@ -36,6 +36,32 @@ impl ToolCall {
             Self::Read { .. } => "Read",
         }
     }
+
+    fn is_file(&self) -> bool {
+        !matches!(self, Self::Bash { .. })
+    }
+
+    /// The path of a file call, when it has one.
+    pub fn file_path(&self) -> Option<&Path> {
+        match self {
+            Self::Bash { .. } => None,
+            Self::Edit { file_path } | Self::Write { file_path } | Self::Read { file_path } => {
+                file_path.as_deref()
+            }
+        }
+    }
+
+    fn with_path(&self, path: PathBuf) -> Self {
+        let file_path = Some(path);
+        match self {
+            Self::Bash { command } => Self::Bash {
+                command: command.clone(),
+            },
+            Self::Edit { .. } => Self::Edit { file_path },
+            Self::Write { .. } => Self::Write { file_path },
+            Self::Read { .. } => Self::Read { file_path },
+        }
+    }
 }
 
 /// A rule as read: its text, the file it came from and what it does.
@@ -120,6 +146,9 @@ pub struct RuleSet {
     root: Vec<String>,
     root_path: PathBuf,
     home: Option<Vec<String>>,
+    /// The root and home with every link followed ([`rule::resolve`]).
+    real_root: Vec<String>,
+    real_home: Option<Vec<String>>,
     rules: Vec<Rule>,
     notices: Vec<Notice>,
     allow_on: bool,
@@ -132,6 +161,8 @@ impl RuleSet {
             root: rule::components(root),
             root_path: root.to_path_buf(),
             home: dirs::home_dir().map(|home| rule::components(&home)),
+            real_root: rule::components(&rule::resolve(root)),
+            real_home: dirs::home_dir().map(|home| rule::components(&rule::resolve(&home))),
             rules: Vec::new(),
             notices: Vec::new(),
             allow_on: true,
@@ -177,6 +208,7 @@ impl RuleSet {
     /// The same set with another home folder for `~/` patterns (`None`: they match nothing).
     pub fn with_home(mut self, home: Option<&Path>) -> Self {
         self.home = home.map(rule::components);
+        self.real_home = home.map(|home| rule::components(&rule::resolve(home)));
         self
     }
 
@@ -207,32 +239,48 @@ impl RuleSet {
         }
     }
 
-    /// The rule of `behavior` that matches `call`. A command matches a deny or ask rule when the whole line or any of
-    /// its simple commands does; it matches allow only when every simple command has an allow rule and nothing is
-    /// substituted into it, or when an allow rule takes the whole line as it is (Claude checks each subcommand of a
-    /// compound command separately).
-    fn find(&self, behavior: Behavior, call: &ToolCall) -> Option<&Rule> {
-        let bases = self.bases();
+    fn real_bases(&self) -> rule::Bases<'_> {
+        rule::Bases {
+            root: &self.real_root,
+            home: self.real_home.as_deref(),
+        }
+    }
+
+    /// The rule of `behavior` that matches `call`. A command matches a deny or ask rule when the whole line, or any
+    /// of its simple commands in any of its [`rule::command_forms`], does; it matches allow only when every simple
+    /// command has an allow rule as written and nothing is substituted into it, or when an allow rule takes the whole
+    /// line as it is and the line nests nothing while `Bash` deny or ask rules exist (Claude checks each subcommand
+    /// of a compound command separately, also inside subshells and substitutions).
+    fn find(&self, behavior: Behavior, call: &ToolCall, bases: &rule::Bases<'_>) -> Option<&Rule> {
         let mut rules = self.rules.iter().filter(|r| r.behavior == behavior);
         let ToolCall::Bash { command } = call else {
-            return rules.find(|r| r.matcher.matches(call, &bases));
+            return rules.find(|r| r.matcher.matches(call, bases));
         };
         let pieces = rule::segments(command);
         let piece_call = |piece: &str| ToolCall::Bash {
             command: piece.to_owned(),
         };
         if behavior != Behavior::Allow {
+            let forms: Vec<ToolCall> = pieces
+                .iter()
+                .flat_map(|piece| rule::command_forms(piece))
+                .map(|form| piece_call(&form))
+                .collect();
             return rules.find(|r| {
-                r.matcher.matches(call, &bases)
-                    || pieces
-                        .iter()
-                        .any(|p| r.matcher.matches(&piece_call(p), &bases))
+                r.matcher.matches(call, bases) || forms.iter().any(|f| r.matcher.matches(f, bases))
             });
+        }
+        let guarded = self
+            .rules
+            .iter()
+            .any(|r| r.behavior != Behavior::Allow && r.matcher.is_bash());
+        if guarded && rule::nests(command) {
+            return None;
         }
         let rules: Vec<&Rule> = rules.collect();
         if let Some(whole) = rules
             .iter()
-            .find(|r| r.matcher.is_whole_command() && r.matcher.matches(call, &bases))
+            .find(|r| r.matcher.is_whole_command() && r.matcher.matches(call, bases))
         {
             return Some(whole);
         }
@@ -243,22 +291,55 @@ impl RuleSet {
         for piece in &pieces {
             let found = rules
                 .iter()
-                .find(|r| r.matcher.matches(&piece_call(piece), &bases))?;
+                .find(|r| r.matcher.matches(&piece_call(piece), bases))?;
             first.get_or_insert(*found);
         }
         first
     }
 
-    /// What the rules say about one call: deny, then ask, then allow; else the person.
+    /// What the rules say about one call: deny, then ask, then allow; else the person. A file call is checked at its
+    /// path as given and with every link followed: deny and ask rules match either, and allow rules apply only when
+    /// both name the same place (a link out of the workspace goes to the person). A file call with no path is never
+    /// allowed: it goes to the person, rules not checked.
     pub fn decide(&self, call: &ToolCall) -> Decision {
-        if let Some(rule) = self.find(Behavior::Deny, call) {
-            return Decision::Deny(rule.clone());
+        let real = call.file_path().map(|path| {
+            let resolved = rule::resolve(path);
+            (call.with_path(resolved.clone()), resolved)
+        });
+        let lexical = self.bases();
+        let real_bases = self.real_bases();
+        let mut checks = vec![(call, &lexical)];
+        if let Some((real_call, _)) = &real {
+            checks.push((real_call, &real_bases));
         }
-        if let Some(rule) = self.find(Behavior::Ask, call) {
-            return Decision::Ask(rule.clone());
+        for behavior in [Behavior::Deny, Behavior::Ask] {
+            if let Some(rule) = checks.iter().find_map(|(c, b)| self.find(behavior, c, b)) {
+                return match behavior {
+                    Behavior::Deny => Decision::Deny(rule.clone()),
+                    _ => Decision::Ask(rule.clone()),
+                };
+            }
+        }
+        if call.is_file() && call.file_path().is_none() {
+            return Decision::Person(PersonReason::NotChecked);
+        }
+        if let (Some((_, resolved)), Some(path)) = (&real, call.file_path()) {
+            let given = rule::components(path);
+            let followed = rule::components(resolved);
+            let same = match (
+                given.strip_prefix(&self.root[..]),
+                followed.strip_prefix(&self.real_root[..]),
+            ) {
+                (Some(inside), Some(real_inside)) => inside == real_inside,
+                (None, None) => given == followed,
+                _ => false,
+            };
+            if !same {
+                return Decision::Person(PersonReason::NoRule);
+            }
         }
         if self.allow_on
-            && let Some(rule) = self.find(Behavior::Allow, call)
+            && let Some(rule) = self.find(Behavior::Allow, call, &lexical)
         {
             return Decision::Allow(rule.clone());
         }

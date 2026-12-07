@@ -3,7 +3,7 @@
 //! `Bash(<command>)`, `Bash(<prefix>:*)` / `Bash(<prefix> *)` (and `*` anywhere in the command), and
 //! `Edit`/`Write`/`Read(<gitignore-style path>)`. Anything else is refused with a reason, never guessed.
 
-use std::path::{Component, Path, Prefix};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use super::ToolCall;
 
@@ -96,8 +96,12 @@ fn bash_pattern(spec: &str) -> Result<BashPattern, String> {
     if spec == "*" {
         return Ok(BashPattern::Any);
     }
-    let prefix = spec.strip_suffix(":*").or_else(|| spec.strip_suffix(" *"));
-    match prefix {
+    // The legacy `:*` is the same as ` *`, also after another `*` (`Bash(git push * --force:*)`).
+    let spec = match spec.strip_suffix(":*") {
+        Some(stem) => format!("{stem} *"),
+        None => spec.to_owned(),
+    };
+    match spec.strip_suffix(" *") {
         Some(prefix) if !prefix.contains('*') && !prefix.trim().is_empty() => {
             Ok(BashPattern::Prefix(prefix.trim().to_owned()))
         }
@@ -203,6 +207,11 @@ impl Matcher {
         }
     }
 
+    /// Whether the rule is about `Bash`.
+    pub(super) fn is_bash(&self) -> bool {
+        matches!(self, Self::Bash(_)) || matches!(self, Self::Tool(name) if name == "Bash")
+    }
+
     /// Whether the rule approves the exact text of a command, operators and all: `Bash` and `Bash(*)`, or an exact
     /// command.
     pub(super) fn is_whole_command(&self) -> bool {
@@ -225,33 +234,38 @@ impl BashPattern {
                         .strip_prefix(prefix.as_str())
                         .is_some_and(|rest| rest.starts_with(char::is_whitespace))
             }
-            Self::Glob(glob) => wildcard(
-                &glob.chars().collect::<Vec<_>>(),
-                &command.chars().collect::<Vec<_>>(),
-                false,
-            ),
+            Self::Glob(glob) => {
+                let text: Vec<char> = command.chars().collect();
+                let glob_matches =
+                    |glob: &str| wildcard(&glob.chars().collect::<Vec<_>>(), &text, false);
+                // A trailing ` *` also matches nothing more, as a prefix does.
+                glob_matches(glob) || glob.strip_suffix(" *").is_some_and(glob_matches)
+            }
         }
     }
 }
 
-/// The simple commands of a shell line, split at `;`, `&`, `|` and new lines (so also `&&` and `||`), not at `>&`
-/// or `<&`. Quotes are not read: a separator inside quotes only makes more pieces, which can stop an allow rule
-/// from matching and never stops a deny or ask rule.
+/// The simple commands of a shell line, split at `;`, `&`, `|`, new lines (so also `&&`, `||` and `|&`),
+/// parentheses and backticks (so the inside of `$(...)`, `<(...)`, `` `...` `` and `(...)` is a piece of its own), but
+/// not at the redirections `>&`, `<&`, `&>` and `>|`. Quotes are not read: a separator inside quotes only makes more
+/// pieces, which can stop an allow rule from matching and never stops a deny or ask rule.
 pub(super) fn segments(command: &str) -> Vec<&str> {
     let mut pieces = Vec::new();
     let mut start = 0;
-    let mut previous = None;
-    for (index, c) in command.char_indices() {
+    let chars: Vec<(usize, char)> = command.char_indices().collect();
+    for (position, &(index, c)) in chars.iter().enumerate() {
+        let previous = position.checked_sub(1).map(|p| chars[p].1);
+        let next = chars.get(position + 1).map(|&(_, c)| c);
         let split = match c {
-            ';' | '|' | '\n' => true,
-            '&' => !matches!(previous, Some('>' | '<')),
+            ';' | '\n' | '(' | ')' | '`' => true,
+            '|' => previous != Some('>'),
+            '&' => !matches!(previous, Some('>' | '<')) && next != Some('>'),
             _ => false,
         };
         if split {
             pieces.push(&command[start..index]);
             start = index + c.len_utf8();
         }
-        previous = Some(c);
     }
     pieces.push(&command[start..]);
     pieces
@@ -261,11 +275,80 @@ pub(super) fn segments(command: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Programs that run the command after their own options: what follows them is checked too.
+const WRAPPERS: [&str; 8] = [
+    "sudo", "env", "command", "timeout", "nice", "nohup", "exec", "time",
+];
+
+/// The forms of one piece a deny or ask rule is checked against: the piece, and the piece from each word that can
+/// start the command it runs, past `{`, `}`, `!`, `$`, `VAR=value` assignments and, after a wrapper (`sudo -u bob`,
+/// `timeout 5`), every later word. Words are joined by one space.
+pub(super) fn command_forms(piece: &str) -> Vec<String> {
+    let words: Vec<&str> = piece.split_whitespace().collect();
+    let mut forms = vec![piece.to_owned()];
+    let mut reached = vec![false; words.len() + 1];
+    let mut queue = vec![0];
+    while let Some(mut start) = queue.pop() {
+        while words.get(start).is_some_and(|word| skippable(word)) {
+            start += 1;
+        }
+        if reached[start] {
+            continue;
+        }
+        reached[start] = true;
+        if start < words.len() {
+            forms.push(words[start..].join(" "));
+            if WRAPPERS.contains(&words[start]) {
+                queue.extend(start + 1..words.len());
+            }
+        }
+    }
+    forms
+}
+
+fn skippable(word: &str) -> bool {
+    if matches!(word, "{" | "}" | "!" | "$") {
+        return true;
+    }
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
 /// Whether a command runs another inside it (`$(...)`, backticks, `<(...)`, `>(...)`), which no prefix can vouch for.
 pub(super) fn substitutes(command: &str) -> bool {
     ["$(", "`", "<(", ">("]
         .iter()
         .any(|mark| command.contains(mark))
+}
+
+/// Whether a command substitutes or groups commands (`(...)`, `{ ...; }`): a rule that takes the whole line does not
+/// approve it while deny or ask rules for `Bash` exist, since a piece hidden in it could escape them.
+pub(super) fn nests(command: &str) -> bool {
+    substitutes(command) || command.contains(['(', ')', '{', '}'])
+}
+
+/// `path` with every link followed: the deepest part that exists is made canonical and the rest added to it. When
+/// nothing can be made canonical the path is returned as given.
+pub(super) fn resolve(path: &Path) -> PathBuf {
+    let mut existing = path;
+    let mut rest = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            let mut out = real;
+            out.extend(rest.iter().rev());
+            return out;
+        }
+        match (existing.file_name(), existing.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
 }
 
 impl PathPattern {

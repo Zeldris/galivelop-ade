@@ -20,8 +20,8 @@ pub enum Mapped {
 
 /// Maps `request` to Claude's tool shape: kind `execute` with `rawInput.command` → `Bash {command}`; kind `edit` →
 /// `Edit {file_path}` per location; `read` → `Read {file_path}` per location; anything else is unmapped. A relative
-/// location is taken from `root`. An edit or read with no location is one call with no path: only a bare `Edit` or
-/// `Read` rule matches it.
+/// location is taken from `root`. An edit or read with no location is one call with no path: a bare `Edit` or `Read`
+/// deny or ask rule matches it, and otherwise it goes to the person, rules not checked ([`super::RuleSet::decide`]).
 pub fn map_request(request: &RequestPermissionRequest, root: &Path) -> Mapped {
     let fields = &request.tool_call.fields;
     let paths = || -> Vec<Option<std::path::PathBuf>> {

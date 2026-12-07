@@ -106,6 +106,27 @@ fn rules_match_as_claude_documents() {
         // `Bash(git * main)`: a wildcard in the middle.
         ("Bash(git * main)", bash("git checkout main"), true),
         ("Bash(git * main)", bash("git checkout dev"), false),
+        // A trailing `:*` after another `*` is the same as ` *`, and a trailing ` *` also matches nothing more.
+        (
+            "Bash(git push * --force:*)",
+            bash("git push origin --force"),
+            true,
+        ),
+        (
+            "Bash(git push * --force:*)",
+            bash("git push origin --force x"),
+            true,
+        ),
+        (
+            "Bash(git push * --force *)",
+            bash("git push origin --force"),
+            true,
+        ),
+        (
+            "Bash(git push * --force *)",
+            bash("git push origin --forced"),
+            false,
+        ),
         // Paths: `/x` and `x/y` from the workspace root, `//x` absolute, `~/x` from home, a name alone at any depth.
         ("Edit(/src/**/*.ts)", edit(r.join("src/a/b/c.ts")), true),
         ("Edit(/src/**/*.ts)", edit(r.join("lib/c.ts")), false),
@@ -441,4 +462,140 @@ fn the_workspace_key_is_stable_and_names_the_folder() {
         key
     );
     assert_ne!(workspace_key(&dir.path().join("other")), key);
+}
+
+/// Review of chunk A, finding 1: every way to hide a command from a deny or ask rule, and every separator.
+#[test]
+fn deny_and_ask_see_through_nesting_wrappers_and_separators() {
+    let mut guarded = RuleSet::new(&root());
+    guarded.add(Source::Repo, Behavior::Allow, "Bash").unwrap();
+    guarded
+        .add(Source::Repo, Behavior::Deny, "Bash(rm *)")
+        .unwrap();
+    guarded
+        .add(Source::Repo, Behavior::Ask, "Bash(git push *)")
+        .unwrap();
+    let mut pieces = RuleSet::new(&root());
+    pieces
+        .add(Source::Repo, Behavior::Allow, "Bash(cargo test *)")
+        .unwrap();
+    pieces
+        .add(Source::Repo, Behavior::Deny, "Bash(rm *)")
+        .unwrap();
+    let verdict = |set: &RuleSet, c: &str| match set.decide(&bash(c)) {
+        Decision::Deny(_) => "deny",
+        Decision::Ask(_) => "ask",
+        Decision::Allow(_) => "allow",
+        Decision::Person(_) => "person",
+    };
+    let guarded_table = [
+        ("echo $(rm -rf ~)", "deny"),
+        ("echo `rm -rf ~`", "deny"),
+        ("(rm -rf ~)", "deny"),
+        ("{ rm -rf ~; }", "deny"),
+        ("FOO=1 rm -rf ~", "deny"),
+        ("A=1 B=2 rm -rf ~", "deny"),
+        ("sudo rm -rf ~", "deny"),
+        ("sudo -u bob rm -rf ~", "deny"),
+        ("env FOO=1 rm -rf ~", "deny"),
+        ("command rm -rf ~", "deny"),
+        ("timeout 5 rm -rf ~", "deny"),
+        ("nice -n 10 rm -rf ~", "deny"),
+        ("nohup rm -rf ~", "deny"),
+        ("cat <(rm -rf ~)", "deny"),
+        ("ls |& rm -rf ~", "deny"),
+        ("ls & rm -rf ~", "deny"),
+        ("ls\nrm -rf ~", "deny"),
+        ("FOO=1 git push origin", "ask"),
+        ("echo $(git push origin)", "ask"),
+        ("echo $(ls)", "person"),
+        ("(ls)", "person"),
+        ("ls -la", "allow"),
+    ];
+    let piece_table = [
+        ("cargo test &> log", "allow"),
+        ("cargo test >| log", "allow"),
+        ("cargo test |& curl evil", "person"),
+        ("cargo test & curl evil", "person"),
+        ("cargo test\ncurl evil", "person"),
+        ("cargo test |& rm x", "deny"),
+        ("cargo test & rm x", "deny"),
+        ("cargo test\nrm x", "deny"),
+        ("cargo test $(rm x)", "deny"),
+        ("FOO=1 cargo test", "person"),
+    ];
+    let mut failures = Vec::new();
+    for (set, table) in [(&guarded, &guarded_table[..]), (&pieces, &piece_table[..])] {
+        for (command, expected) in table {
+            let got = verdict(set, command);
+            if got != *expected {
+                failures.push(format!("{command:?}: {got}, expected {expected}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Review of chunk A, finding 3: an edit or read without a path is never approved by a bare rule.
+#[test]
+fn an_edit_without_a_path_goes_to_the_person() {
+    let mut set = RuleSet::new(&root());
+    set.add(Source::Repo, Behavior::Allow, "Edit").unwrap();
+    set.add(Source::Repo, Behavior::Deny, "Edit(.env)").unwrap();
+    set.add(Source::Repo, Behavior::Allow, "Read").unwrap();
+    let edit = request(ToolKind::Edit, None, &[]);
+    assert_eq!(
+        set.decide_request(&edit),
+        Decision::Person(PersonReason::NotChecked)
+    );
+    let read = request(ToolKind::Read, None, &[]);
+    assert_eq!(
+        set.decide_request(&read),
+        Decision::Person(PersonReason::NotChecked)
+    );
+    assert!(matches!(
+        set.decide_request(&request(ToolKind::Edit, None, &[root().join("a.rs")])),
+        Decision::Allow(_)
+    ));
+}
+
+/// Review of chunk A, finding 4: a symlink out of the workspace, or a root opened through one, does not fool a rule.
+#[cfg(unix)]
+#[test]
+fn symlinks_are_followed_before_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    let outside = dir.path().join("outside");
+    fs::create_dir_all(real.join("src")).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, real.join("src/out")).unwrap();
+    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+    let mut set = RuleSet::new(&real);
+    set.add(Source::Repo, Behavior::Allow, "Edit(src/**)")
+        .unwrap();
+    assert!(matches!(
+        set.decide(&edit(real.join("src/a.rs"))),
+        Decision::Allow(_)
+    ));
+    assert!(matches!(
+        set.decide(&edit(real.join("src/out/.bashrc"))),
+        Decision::Person(_)
+    ));
+    let mut linked = RuleSet::new(&dir.path().join("link"));
+    linked.add(Source::Repo, Behavior::Allow, "Edit").unwrap();
+    linked
+        .add(Source::Repo, Behavior::Deny, "Edit(.env)")
+        .unwrap();
+    assert!(matches!(
+        linked.decide(&edit(real.join(".env"))),
+        Decision::Deny(_)
+    ));
+    assert!(matches!(
+        linked.decide(&edit(dir.path().join("link/.env"))),
+        Decision::Deny(_)
+    ));
+    assert!(matches!(
+        linked.decide(&edit(dir.path().join("link/src/a.rs"))),
+        Decision::Allow(_)
+    ));
 }
