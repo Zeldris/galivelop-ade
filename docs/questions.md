@@ -2119,14 +2119,18 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-236
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 B1: the guard runner added the regex crate to gvade-core (Cargo.toml, one line in Cargo.lock) for Claude's regex hook matchers. Keep it?
 - Recommendation: Keep it: regex 1.13.2 was already in Cargo.lock (no new package) and Claude's matchers are regexes such as mcp__.*; hand-written matching would cover only part of them
+- Answer: ok
+- Answered: 2026-12-08
 
 ## Q-237
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 B2: hooks are read only from the workspace's .claude/settings.json. Should the ADE also run PreToolUse hooks from .claude/settings.local.json and/or the person's ~/.claude/settings.json?
 - Recommendation: B2 also reads hooks from the workspace's .claude/settings.local.json, through the same trusted read (the trust gate already hashes it), as Claude does; the person's user-level ~/.claude/settings.json stays out for 0.1 (logged as pending)
+- Answer: ok
+- Answered: 2026-12-08
