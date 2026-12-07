@@ -165,7 +165,8 @@ struct PermissionBox {
 impl Component for PermissionBox {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
-        let count = self.ask.options.len();
+        // "Always", when shown, takes the digit after the agent's options (Q-233).
+        let count = self.ask.options.len() + usize::from(self.ask.always.is_some());
         let version = self.ask.version;
         let id = self.id.clone();
         let a11y_id = use_a11y();
@@ -189,6 +190,31 @@ impl Component for PermissionBox {
                         model.write().answer_permission(&id, version, index);
                     })
                     .child(text(line, LETRA_85, OSCURO.tinta).width(Size::auto())),
+            );
+        }
+        if let Some(rule) = &self.ask.always {
+            let id = id.clone();
+            buttons = buttons.child(
+                rect()
+                    .a11y_focusable(true)
+                    .a11y_role(AccessibilityRole::Button)
+                    .a11y_alt(strings::permission_always(rule))
+                    .padding((ESPACIO_4, ESPACIO_12))
+                    .background(theme::color(OSCURO.superficie_2))
+                    .on_press(move |_| {
+                        model.write().answer_permission_always(&id, version);
+                    })
+                    .child(
+                        text(
+                            strings::permission_option(
+                                self.ask.options.len() + 1,
+                                strings::PERMISSION_ALWAYS,
+                            ),
+                            LETRA_85,
+                            OSCURO.tinta,
+                        )
+                        .width(Size::auto()),
+                    ),
             );
         }
         rect()

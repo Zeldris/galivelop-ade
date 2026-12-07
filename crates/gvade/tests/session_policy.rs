@@ -16,13 +16,13 @@ use common::*;
 use gvade::model::Model;
 use gvade::sessions::AskReason;
 use gvade_core::agent::acp::{
-    PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    SessionId, SessionUpdate, ToolCall, ToolCallLocation, ToolCallUpdate, ToolCallUpdateFields,
-    ToolKind,
+    Meta, PermissionOption, PermissionOptionKind, RequestPermissionOutcome,
+    RequestPermissionRequest, SessionId, SessionUpdate, ToolCall, ToolCallLocation, ToolCallUpdate,
+    ToolCallUpdateFields, ToolKind,
 };
 use gvade_core::agent::permission::{PermissionDesk, PermissionPolicy};
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
-use gvade_core::approval::RuleSet;
+use gvade_core::approval::{RuleSet, append_allow, personal_rules_path};
 use gvade_core::git::GitCli;
 use gvade_core::session::transcript::Entry;
 use gvade_core::session::{LiveSession, SessionRecord, create_session};
@@ -57,23 +57,29 @@ struct Setup {
     desk: PermissionDesk,
     worktree: PathBuf,
     events: Sender<AgentEvent>,
+    root: PathBuf,
+    config: PathBuf,
     _dir: tempfile::TempDir,
 }
+
+const SETTINGS: &str = r#"{"permissions": {"allow": ["Edit(/src/**)"], "deny": ["Edit(/secret/**)"], "ask": ["Edit(/docs/**)"]}}"#;
 
 /// A live session whose workspace root holds `.claude/settings.json` with one rule of each kind, and a config
 /// folder of its own with no personal rules.
 fn with_rules() -> Setup {
+    with_settings(SETTINGS)
+}
+
+/// [`with_rules`] with `settings` as the root's `.claude/settings.json`; "Always" writes the personal file of the
+/// setup's own config folder.
+fn with_settings(settings: &str) -> Setup {
     let dir = scratch();
     let root = repo(dir.path(), "project");
     let root = Workspace::open(&GitCli::default(), &root)
         .expect("opens")
         .root;
     fs::create_dir_all(root.join(".claude")).expect("folder");
-    fs::write(
-        root.join(".claude/settings.json"),
-        r#"{"permissions": {"allow": ["Edit(/src/**)"], "deny": ["Edit(/secret/**)"], "ask": ["Edit(/docs/**)"]}}"#,
-    )
-    .expect("settings");
+    fs::write(root.join(".claude/settings.json"), settings).expect("settings");
     let config = dir.path().join("config");
     let mut model = Model::load(Arc::new(GitCli::default()), None);
     model.open(&root).expect("opens");
@@ -97,9 +103,14 @@ fn with_rules() -> Setup {
     };
     model.add_live_session(record, live);
     let requests = model.requests("one");
-    let (rules_root, rules_worktree) = (root, worktree.clone());
+    let (rules_root, rules_config, rules_worktree) =
+        (root.clone(), config.clone(), worktree.clone());
     requests.set_rules(Arc::new(move || {
-        Some(RuleSet::load(&rules_root, &config).with_worktree(&rules_worktree))
+        Some(RuleSet::load(&rules_root, &rules_config).with_worktree(&rules_worktree))
+    }));
+    let (writer_root, writer_config) = (root.clone(), config.clone());
+    requests.set_writer(Arc::new(move |rule| {
+        append_allow(&writer_config, &writer_root, rule)
     }));
     let desk = PermissionDesk::new(requests.policy());
     Setup {
@@ -107,6 +118,8 @@ fn with_rules() -> Setup {
         desk,
         worktree,
         events: sender,
+        root,
+        config,
         _dir: dir,
     }
 }
@@ -281,4 +294,265 @@ fn the_rule_line_lands_under_the_tool_call_it_is_about() {
         })
         .collect();
     assert_eq!(kinds, ["tool", "note"]);
+}
+
+/// The agent runs `command` in a shell, offering `options` as `(id, kind)`.
+fn ask_bash(
+    setup: &Setup,
+    command: &str,
+    options: &[(&str, PermissionOptionKind)],
+) -> Receiver<RequestPermissionOutcome> {
+    let mut input = Meta::new();
+    input.insert("command".to_owned(), command.into());
+    // `Meta` holds `serde_json` values: an object is one, taken back out.
+    let mut holder = Meta::new();
+    holder.insert(String::new(), input.into());
+    let raw_input = holder.remove("").expect("value");
+    let fields = ToolCallUpdateFields::new()
+        .kind(ToolKind::Execute)
+        .title("Run it".to_owned())
+        .raw_input(raw_input);
+    let options = options
+        .iter()
+        .map(|(id, kind)| PermissionOption::new(id.to_string(), id.to_string(), *kind))
+        .collect();
+    let request = RequestPermissionRequest::new("s", ToolCallUpdate::new("t", fields), options);
+    let (sender, answers) = mpsc::channel();
+    setup.desk.ask(&request, move |outcome| {
+        let _ = sender.send(outcome);
+    });
+    answers
+}
+
+/// The request in front, after the pump has run.
+fn front(setup: &mut Setup) -> gvade::sessions::PermissionAsk {
+    setup.model.pump_sessions();
+    setup
+        .model
+        .session_view("one")
+        .expect("view")
+        .permission
+        .expect("a request waits")
+}
+
+const BOTH: &[(&str, PermissionOptionKind)] = &[
+    ("allow", PermissionOptionKind::AllowOnce),
+    ("always", PermissionOptionKind::AllowAlways),
+    ("deny", PermissionOptionKind::RejectOnce),
+];
+
+#[test]
+fn always_answers_allow_once_and_appends_the_exact_rule_to_the_personal_file_only() {
+    let mut setup = with_rules();
+    let answers = ask(&setup, ToolKind::Edit, Some("lib/a.rs"));
+    let shown = front(&mut setup);
+    assert_eq!(shown.always.as_deref(), Some("Edit(/lib/a.rs)"));
+    assert!(setup.model.answer_permission_always("one", shown.version));
+    assert_eq!(
+        selected(&answers.try_recv().expect("answered")).as_deref(),
+        Some("allow")
+    );
+    let saved = fs::read_to_string(personal_rules_path(&setup.config, &setup.root)).expect("saved");
+    assert_eq!(
+        saved.split_whitespace().collect::<String>(),
+        r#"{"permissions":{"allow":["Edit(/lib/a.rs)"]}}"#
+    );
+    assert_eq!(
+        fs::read_to_string(setup.root.join(".claude/settings.json")).expect("settings"),
+        SETTINGS,
+        "the repo's settings are never written"
+    );
+    assert!(!setup.root.join(".claude/settings.local.json").exists());
+    assert!(
+        !setup
+            .model
+            .notices()
+            .iter()
+            .any(|notice| notice.contains("not saved")),
+        "{:?}",
+        setup.model.notices()
+    );
+    // The rule applies from the next request on.
+    let again = ask(&setup, ToolKind::Edit, Some("lib/a.rs"));
+    assert_eq!(
+        selected(&again.try_recv().expect("answered")).as_deref(),
+        Some("allow")
+    );
+}
+
+#[test]
+fn always_answers_allow_once_never_allow_always_for_a_shell_command() {
+    let mut setup = with_rules();
+    let answers = ask_bash(&setup, "cargo test -q", BOTH);
+    let shown = front(&mut setup);
+    assert_eq!(shown.always.as_deref(), Some("Bash(cargo test -q)"));
+    assert!(setup.model.answer_permission_always("one", shown.version));
+    assert_eq!(
+        selected(&answers.try_recv().expect("answered")).as_deref(),
+        Some("allow")
+    );
+}
+
+#[test]
+fn always_is_hidden_for_a_shell_command_with_a_star() {
+    let mut setup = with_rules();
+    let answers = ask_bash(&setup, "rm -rf build/*", BOTH);
+    let shown = front(&mut setup);
+    assert_eq!(shown.always, None);
+    assert!(!setup.model.answer_permission_always("one", shown.version));
+    assert!(answers.try_recv().is_err(), "nothing answered");
+    assert!(!personal_rules_path(&setup.config, &setup.root).exists());
+}
+
+#[test]
+fn always_is_hidden_when_the_request_has_no_rule_of_its_own() {
+    let mut setup = with_rules();
+    // An edit naming the workspace itself: `always_rule` refuses it.
+    let _answers = ask(&setup, ToolKind::Edit, Some(""));
+    let shown = front(&mut setup);
+    assert_eq!(shown.always, None);
+    assert!(!setup.model.answer_permission_always("one", shown.version));
+}
+
+#[test]
+fn always_is_hidden_without_an_allow_once_option() {
+    let mut setup = with_rules();
+    let answers = ask_bash(
+        &setup,
+        "cargo build",
+        &[
+            ("always", PermissionOptionKind::AllowAlways),
+            ("deny", PermissionOptionKind::RejectOnce),
+        ],
+    );
+    let shown = front(&mut setup);
+    assert_eq!(shown.always, None);
+    assert!(!setup.model.answer_permission_always("one", shown.version));
+    assert!(answers.try_recv().is_err(), "nothing answered");
+}
+
+#[test]
+fn an_always_rule_that_cannot_be_written_gives_a_notice_and_still_allows_once() {
+    let mut setup = with_rules();
+    // The personal file's folder is a file: nothing can be written under it.
+    let path = personal_rules_path(&setup.config, &setup.root);
+    fs::create_dir_all(path.parent().unwrap().parent().unwrap()).expect("folder");
+    fs::write(path.parent().unwrap(), "not a folder").expect("blocker");
+    let answers = ask_bash(&setup, "cargo build", BOTH);
+    let shown = front(&mut setup);
+    assert!(setup.model.answer_permission_always("one", shown.version));
+    assert_eq!(
+        selected(&answers.try_recv().expect("answered")).as_deref(),
+        Some("allow")
+    );
+    let notices: Vec<&String> = setup
+        .model
+        .notices()
+        .iter()
+        .filter(|notice| notice.contains("not saved"))
+        .collect();
+    assert_eq!(notices.len(), 1, "{:?}", setup.model.notices());
+    assert!(
+        notices[0].starts_with("`Bash(cargo build)` was not saved to your rules ("),
+        "{notices:?}"
+    );
+}
+
+#[test]
+fn an_unreadable_settings_file_is_told_once() {
+    let mut setup = with_settings("{ not json");
+    let _first = ask(&setup, ToolKind::Edit, Some("src/a.rs"));
+    setup.model.pump_sessions();
+    let _second = ask(&setup, ToolKind::Edit, Some("src/b.rs"));
+    setup.model.pump_sessions();
+    let told: Vec<&String> = setup
+        .model
+        .notices()
+        .iter()
+        .filter(|notice| notice.contains("settings.json") && notice.contains("could not be read"))
+        .collect();
+    assert_eq!(told.len(), 1, "{:?}", setup.model.notices());
+    assert!(told[0].starts_with("Approval rules: "), "{told:?}");
+}
+
+#[test]
+fn always_on_a_withdrawn_or_stale_request_writes_nothing() {
+    let mut setup = with_rules();
+    let answers = ask(&setup, ToolKind::Edit, Some("lib/a.rs"));
+    let shown = front(&mut setup);
+    assert!(shown.always.is_some());
+    assert!(
+        !setup
+            .model
+            .answer_permission_always("one", shown.version + 1)
+    );
+    // The agent stops waiting: the request is withdrawn before the person picks.
+    setup.desk.cancel_turn();
+    let _ = answers.try_recv();
+    assert!(!setup.model.answer_permission_always("one", shown.version));
+    assert!(
+        !personal_rules_path(&setup.config, &setup.root).exists(),
+        "no lasting allow for a request nobody waits for"
+    );
+}
+
+#[test]
+fn always_is_hidden_when_an_ask_rule_sent_the_request() {
+    let mut setup = with_rules();
+    let answers = ask(&setup, ToolKind::Edit, Some("docs/a.md"));
+    let shown = front(&mut setup);
+    assert!(
+        matches!(shown.reason, AskReason::AskRule(_)),
+        "{:?}",
+        shown.reason
+    );
+    assert_eq!(shown.always, None);
+    assert!(!setup.model.answer_permission_always("one", shown.version));
+    assert!(answers.try_recv().is_err(), "nothing answered");
+}
+
+#[test]
+fn the_production_writer_writes_the_personal_file_and_fails_without_a_config_folder() {
+    let dir = scratch();
+    let root = dir.path().join("project");
+    fs::create_dir_all(&root).expect("root");
+    let config = dir.path().join("config");
+    let write = gvade::sessions::rule_writer_in(Some(config.clone()), &root);
+    assert!(write("Bash(cargo build)").expect("written"));
+    assert!(!write("Bash(cargo build)").expect("already there"));
+    let saved = fs::read_to_string(personal_rules_path(&config, &root)).expect("saved");
+    assert_eq!(
+        saved.split_whitespace().collect::<String>(),
+        r#"{"permissions":{"allow":["Bash(cargobuild)"]}}"#,
+        "the rule is the only one written (whitespace dropped)"
+    );
+    assert!(!root.join(".claude").exists(), "the repo is never written");
+    let none = gvade::sessions::rule_writer_in(None, &root);
+    let error = none("Bash(cargo build)").unwrap_err();
+    assert!(error.to_string().contains("no config folder"), "{error}");
+}
+
+#[test]
+fn the_key_after_the_options_answers_like_the_always_button() {
+    let mut setup = with_rules();
+    let answers = ask_bash(&setup, "cargo build", BOTH);
+    let shown = front(&mut setup);
+    assert_eq!(shown.options.len(), 3);
+    assert!(setup.model.answer_permission_key("one", shown.version, 3));
+    assert_eq!(
+        selected(&answers.try_recv().expect("answered")).as_deref(),
+        Some("allow")
+    );
+    let saved = fs::read_to_string(personal_rules_path(&setup.config, &setup.root)).expect("saved");
+    assert!(saved.contains("\"Bash(cargo build)\""), "{saved}");
+}
+
+#[test]
+fn a_hidden_always_has_no_key() {
+    let mut setup = with_rules();
+    let answers = ask_bash(&setup, "rm -rf build/*", BOTH);
+    let shown = front(&mut setup);
+    assert_eq!(shown.always, None);
+    assert!(!setup.model.answer_permission_key("one", shown.version, 3));
+    assert!(answers.try_recv().is_err(), "nothing answered");
 }
