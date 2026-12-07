@@ -2107,3 +2107,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Leave it: ACP edits map to Edit, so Always saves Edit(<path>) for them; Write(<path>) applies only where a request arrives as Write (Claude's own shape). Note it in T8.md under done-when 12
 - Answer: ok
 - Answered: 2026-12-07
+
+## Q-235
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 E2b: Codex 'workspace-write' runs commands inside its sandbox without asking. Should a mode update to it also show the auto-approve warning?
+- Recommendation: Yes, warn on Codex workspace-write too: it runs sandboxed commands without asking, which is what the warning is for; opencode has no auto-approve mode id to warn on (its asks come from its config env, chunk C)
