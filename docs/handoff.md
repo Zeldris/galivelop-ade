@@ -13,7 +13,7 @@
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
 | **Next step** | T8 wave 2: A2, D2a and D2b (trust dialog, gate over root + session worktree, Q-230 a) merged. Next: E (policy wiring, transcript lines, Always with Q-226/Q-227, auto-approve warning), then B and the other agents' parts of C. Minors in `docs/records/pending.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
-| **Check** | Full check green on `3a4b997` (merge-branch of D2a, related tests too), 2026-12-07 |
+| **Check** | Full check green on `c7167e5` (merge-branch of D2b, related tests too), 2026-12-07 |
 
 ## For the next release
 
