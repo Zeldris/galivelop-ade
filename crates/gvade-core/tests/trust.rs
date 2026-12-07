@@ -51,7 +51,7 @@ fn the_list_holds_each_agents_files_that_exist() {
         ["AGENTS.md", "CLAUDE.md", ".claude/skills"]
     );
     assert_eq!(paths(&listed[3]), [".codex", "AGENTS.md"]);
-    let claude_md = hash_path(&root.join("CLAUDE.md")).expect("a hash");
+    let claude_md = hash_path(root, &root.join("CLAUDE.md")).expect("a hash");
     assert_eq!(Some(listed[0].files[0].sha256.clone()), claude_md);
 }
 
@@ -59,13 +59,13 @@ fn the_list_holds_each_agents_files_that_exist() {
 fn a_file_is_hashed_with_sha256() {
     let workspace = tempfile::tempdir().expect("a folder");
     write(workspace.path(), "CLAUDE.md", "abc");
-    let hash = hash_path(&workspace.path().join("CLAUDE.md")).expect("a hash");
+    let hash = hash_path(workspace.path(), &workspace.path().join("CLAUDE.md")).expect("a hash");
     assert_eq!(
         hash.as_deref(),
         Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     );
     assert_eq!(
-        hash_path(&workspace.path().join("none")).expect("no error"),
+        hash_path(workspace.path(), &workspace.path().join("none")).expect("no error"),
         None
     );
 }
@@ -81,11 +81,11 @@ fn a_folder_hash_does_not_depend_on_the_order_files_were_written() {
     for name in names.iter().rev() {
         write(two.path(), name, name);
     }
-    let first = hash_path(one.path()).expect("a hash");
-    assert_eq!(first, hash_path(two.path()).expect("a hash"));
+    let first = hash_path(one.path(), one.path()).expect("a hash");
+    assert_eq!(first, hash_path(two.path(), two.path()).expect("a hash"));
     // The path is part of the hash: the same content under another name differs.
     fs::rename(two.path().join("c.md"), two.path().join("d.md")).expect("a rename");
-    assert_ne!(first, hash_path(two.path()).expect("a hash"));
+    assert_ne!(first, hash_path(two.path(), two.path()).expect("a hash"));
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn a_folder_hash_covers_its_files_sorted_by_slash_separated_path() {
         ));
     }
     assert_eq!(
-        hash_path(folder.path()).expect("a hash"),
+        hash_path(folder.path(), folder.path()).expect("a hash"),
         Some(hex(&expected.finalize()))
     );
 }
@@ -206,4 +206,115 @@ fn a_corrupt_trust_file_counts_as_not_trusted_with_its_error() {
         store.check(workspace.path(), &current).status,
         Status::Trusted
     );
+}
+
+#[test]
+fn a_file_under_a_folder_that_is_a_file_counts_as_absent() {
+    let workspace = tempfile::tempdir().expect("a folder");
+    write(workspace.path(), ".claude", "a file, not a folder");
+    write(workspace.path(), "AGENTS.md", "agents");
+    let listed = list(workspace.path(), &ALL).expect("a list");
+    assert!(paths(&listed[0]).is_empty());
+    assert_eq!(paths(&listed[3]), ["AGENTS.md"]);
+}
+
+#[cfg(unix)]
+mod unix {
+    use std::os::unix::fs::symlink;
+    use std::process::Command;
+
+    use super::*;
+
+    fn hash_of(listed: &[AgentFiles], path: &str) -> String {
+        flatten(listed).remove(path).expect(path)
+    }
+
+    #[test]
+    fn editing_the_target_of_a_linked_file_changes_the_list() {
+        let config = tempfile::tempdir().expect("a folder");
+        let workspace = tempfile::tempdir().expect("a folder");
+        let root = workspace.path();
+        write(root, "docs/x.md", "first");
+        symlink("docs/x.md", root.join("CLAUDE.md")).expect("a link");
+        let store = TrustStore::in_config_dir(config.path());
+        let before = list(root, &["claude"]).expect("a list");
+        assert_eq!(
+            Some(hash_of(&before, "CLAUDE.md")),
+            hash_path(root, &root.join("docs/x.md")).expect("a hash")
+        );
+        store.record(root, &before).expect("recorded");
+        write(root, "docs/x.md", "second");
+        let after = list(root, &["claude"]).expect("a list");
+        assert_eq!(
+            store.check(root, &after).status,
+            Status::Changed(vec![("CLAUDE.md".to_owned(), Change::Changed)])
+        );
+    }
+
+    #[test]
+    fn a_link_inside_a_hashed_folder_is_followed_and_a_loop_is_marked() {
+        let workspace = tempfile::tempdir().expect("a folder");
+        let root = workspace.path();
+        write(root, "shared/SKILL.md", "first");
+        write(root, ".claude/skills/own.md", "own");
+        symlink("../../shared", root.join(".claude/skills/linked")).expect("a link");
+        symlink("..", root.join(".claude/skills/up")).expect("a loop");
+        let before = hash_of(&list(root, &["claude"]).expect("a list"), ".claude/skills");
+        write(root, "shared/SKILL.md", "second");
+        let after = hash_of(&list(root, &["claude"]).expect("a list"), ".claude/skills");
+        assert_ne!(before, after);
+    }
+
+    #[test]
+    fn a_link_leaving_the_workspace_is_marked_with_its_target() {
+        let outside = tempfile::tempdir().expect("a folder");
+        let workspace = tempfile::tempdir().expect("a folder");
+        write(outside.path(), "CLAUDE.md", "elsewhere");
+        let target = outside.path().join("CLAUDE.md");
+        symlink(&target, workspace.path().join("CLAUDE.md")).expect("a link");
+        let listed = list(workspace.path(), &["claude"]).expect("a list");
+        assert_eq!(
+            hash_of(&listed, "CLAUDE.md"),
+            format!("outside:{}", target.display())
+        );
+    }
+
+    #[test]
+    fn a_link_to_the_workspace_is_the_same_workspace() {
+        let config = tempfile::tempdir().expect("a folder");
+        let workspace = tempfile::tempdir().expect("a folder");
+        let links = tempfile::tempdir().expect("a folder");
+        write(workspace.path(), "CLAUDE.md", "claude");
+        let link = links.path().join("ws");
+        symlink(workspace.path(), &link).expect("a link");
+        let store = TrustStore::in_config_dir(config.path());
+        let current = list(&link, &ALL).expect("a list");
+        store.record(&link, &current).expect("recorded");
+        assert_eq!(
+            store.check(workspace.path(), &current).status,
+            Status::Trusted
+        );
+    }
+
+    #[test]
+    fn a_fifo_is_marked_without_being_opened() {
+        let workspace = tempfile::tempdir().expect("a folder");
+        let root = workspace.path();
+        write(root, ".codex/config.toml", "x = 1");
+        let made = Command::new("mkfifo")
+            .arg(root.join(".codex/pipe"))
+            .status();
+        if !made.is_ok_and(|status| status.success()) {
+            eprintln!("skipped: no mkfifo");
+            return;
+        }
+        Command::new("mkfifo")
+            .arg(root.join("AGENTS.md"))
+            .status()
+            .expect("a fifo");
+        // Opening a fifo with no writer would block here for ever.
+        let listed = list(root, &["codex"]).expect("a list");
+        assert_eq!(hash_of(&listed, "AGENTS.md"), "special:fifo");
+        assert_eq!(paths(&listed[0]), [".codex", "AGENTS.md"]);
+    }
 }
