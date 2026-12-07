@@ -1,6 +1,7 @@
-//! The trust gate (Q-210): for each offered agent, the repo files of table Q3 of `docs/research/approvals.md` that
-//! exist in a workspace, each with its SHA-256, and the lists the person trusted, kept in `gvade/trust.json` of the
-//! config folder and keyed by the workspace's canonical path.
+//! The trust gate (Q-210): for the four agents of table Q3 of `docs/research/approvals.md` (offered or not, Q-216),
+//! the repo files they load that exist in a workspace, each with its SHA-256, and the lists the person trusted, kept
+//! in `gvade/trust.json` of the config folder and keyed by the workspace's canonical path. [`TrustStore::gate`] joins
+//! the list and the check; [`TrustStore::record`] trusts the list the dialog showed, never a fresh one.
 //!
 //! Paths in a list are relative to the workspace and use `/` on every system, so a hash and a stored list read the
 //! same on Linux and Windows.
@@ -17,21 +18,30 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod sources;
+
 /// The schema of the trust file.
 pub const SCHEMA: &str = "gvade.trust/1";
 
+/// The agents of table Q3, all listed whichever are offered (Q-216): installing or removing one does not re-ask.
+pub const AGENTS: [&str; 4] = ["claude", "gemini", "opencode", "codex"];
+
 /// The repo paths each agent loads, from table Q3. A path is a file or a folder; a folder is hashed over its files.
 /// Settings keys of those files (MCP servers, `extraKnownMarketplaces`, `headersHelper`, hooks) are covered by the
-/// file that holds them.
+/// file that holds them. Besides these, [`list`] adds the scripts hook command lines run (Q-222) and Gemini's
+/// `context.fileName` files (Q-223).
 pub fn agent_paths(agent: &str) -> &'static [&'static str] {
     match agent {
         "claude" => &[
             "CLAUDE.md",
+            "CLAUDE.local.md",
+            ".claude/CLAUDE.md",
             ".claude/settings.json",
             ".claude/settings.local.json",
             ".mcp.json",
             ".claude/skills",
             ".claude/agents",
+            ".claude/rules",
         ],
         "gemini" => &[
             "GEMINI.md",
@@ -55,12 +65,35 @@ pub fn agent_paths(agent: &str) -> &'static [&'static str] {
     }
 }
 
-/// A repo file (or folder) an agent loads, with its SHA-256 in lowercase hex.
+/// A path that leaves the workspace (a symbolic link, a hook's script or a context file): listed, its content not
+/// checked (Q-224).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outside {
+    /// Where it is named: relative to the workspace with `/` separators, or the resolved path when it was never
+    /// inside (a hook's script or a context file named outside).
+    pub path: String,
+    /// Where it leads, canonical when it could be resolved.
+    pub target: String,
+}
+
+impl Outside {
+    /// What the trust dialog says of it.
+    pub fn message(&self) -> String {
+        format!(
+            "outside the workspace: {}, its content is not checked",
+            self.target
+        )
+    }
+}
+
+/// A repo file (or folder) an agent loads, with its SHA-256 in lowercase hex (or a marker, see [`hash_path`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hashed {
-    /// Relative to the workspace, with `/` separators.
+    /// Relative to the workspace, with `/` separators; an outside hook script or context file keeps its own path.
     pub path: String,
     pub sha256: String,
+    /// The links leaving the workspace in it (itself, or under a folder), each to be shown apart by the dialog.
+    pub outside: Vec<Outside>,
 }
 
 /// The files one agent loads from the workspace.
@@ -70,24 +103,29 @@ pub struct AgentFiles {
     pub files: Vec<Hashed>,
 }
 
-/// For each agent id, the paths of [`agent_paths`] that exist in `workspace`, hashed. An agent with none is listed
-/// with an empty list. Only a workspace without a canonical path is an error: a path that cannot be read is listed
-/// with a marker instead of a hash (see [`hash_path`]).
-pub fn list(workspace: &Path, agents: &[&str]) -> io::Result<Vec<AgentFiles>> {
+/// For each agent of [`AGENTS`], the paths of [`agent_paths`] that exist in `workspace`, hashed, then the scripts its
+/// hook command lines run and (Gemini) the files its `context.fileName` names, read from the workspace's settings and
+/// from `gemini_settings` (settings files outside the workspace, such as the user's). An agent with none is listed with
+/// an empty list. Only a workspace without a canonical path is an error: a path that cannot be read is listed with a
+/// marker instead of a hash (see [`hash_path`]).
+pub fn list(workspace: &Path, gemini_settings: &[PathBuf]) -> io::Result<Vec<AgentFiles>> {
     let root = fs::canonicalize(workspace)?;
-    Ok(agents
+    Ok(AGENTS
         .iter()
-        .map(|agent| AgentFiles {
-            agent: (*agent).to_owned(),
-            files: agent_paths(agent)
+        .map(|agent| {
+            let mut files: Vec<Hashed> = Vec::new();
+            let fixed = agent_paths(agent)
                 .iter()
-                .filter_map(|path| {
-                    hash_at(&root, &root.join(path)).map(|sha256| Hashed {
-                        path: (*path).to_owned(),
-                        sha256,
-                    })
-                })
-                .collect(),
+                .filter_map(|path| hashed(&root, path, &root.join(path)));
+            for file in fixed.chain(sources::extra(&root, agent, gemini_settings)) {
+                if !files.iter().any(|known| known.path == file.path) {
+                    files.push(file);
+                }
+            }
+            AgentFiles {
+                agent: (*agent).to_owned(),
+                files,
+            }
         })
         .collect())
 }
@@ -108,20 +146,55 @@ pub fn flatten(list: &[AgentFiles]) -> BTreeMap<String, String> {
 /// - A symbolic link whose target stays inside the workspace is followed (folders once each, against loops); its
 ///   content is what an agent loads.
 /// - What is not hashed gets a marker in place of the hash, never an error for the whole list and never a read that
-///   could block: `outside:<target>` (a link leaving the workspace), `broken-link:<target>`, `loop:<target>`,
-///   `special:<fifo|socket|block-device|char-device|other>` and `unreadable:<error kind>`.
+///   could block: `outside:<canonical target>` (a link leaving the workspace), `broken-link:<target>`,
+///   `loop:<target>`, `special:<fifo|socket|block-device|char-device|other>` and `unreadable:<error kind>`.
 pub fn hash_path(workspace: &Path, path: &Path) -> io::Result<Option<String>> {
-    Ok(hash_at(&fs::canonicalize(workspace)?, path))
+    Ok(hash_node(
+        &fs::canonicalize(workspace)?,
+        "",
+        path,
+        &mut Vec::new(),
+    ))
 }
 
-fn hash_at(root: &Path, path: &Path) -> Option<String> {
+/// `path` hashed under the name `shown`; `None` when nothing is there.
+fn hashed(root: &Path, shown: &str, path: &Path) -> Option<Hashed> {
+    let mut outside = Vec::new();
+    let sha256 = hash_node(root, shown, path, &mut outside)?;
+    Some(Hashed {
+        path: shown.to_owned(),
+        sha256,
+        outside,
+    })
+}
+
+fn hash_node(root: &Path, shown: &str, path: &Path, outside: &mut Vec<Outside>) -> Option<String> {
     match Node::of(root, path)? {
         Node::Marker(marker) => Some(marker),
+        Node::Outside(target) => {
+            let marker = format!("outside:{target}");
+            outside.push(Outside {
+                path: shown.to_owned(),
+                target,
+            });
+            Some(marker)
+        }
         Node::File(file) => Some(hash_file(&file)),
         Node::Folder(folder) => {
-            let mut entries = Vec::new();
-            let mut visited = vec![folder.clone()];
-            walk(root, &folder, "", &mut entries, &mut visited);
+            let base = if shown.is_empty() {
+                String::new()
+            } else {
+                format!("{shown}/")
+            };
+            let mut walker = Walker {
+                root,
+                base: &base,
+                entries: Vec::new(),
+                visited: vec![folder.clone()],
+                outside,
+            };
+            walker.walk(&folder, "");
+            let mut entries = walker.entries;
             entries.sort();
             let mut hasher = Sha256::new();
             for (relative, sha256) in entries {
@@ -140,6 +213,8 @@ enum Node {
     File(PathBuf),
     /// Its canonical path.
     Folder(PathBuf),
+    /// A link leaving the workspace, with its canonical target.
+    Outside(String),
     Marker(String),
 }
 
@@ -158,14 +233,14 @@ impl Node {
             Err(error) => return Some(Self::Marker(format!("unreadable:{:?}", error.kind()))),
         };
         let (path, metadata) = if metadata.is_symlink() {
-            let shown = fs::read_link(path)
-                .map(|target| slashes(&target))
-                .unwrap_or_default();
             let Ok(target) = fs::canonicalize(path) else {
+                let shown = fs::read_link(path)
+                    .map(|target| slashes(&target))
+                    .unwrap_or_default();
                 return Some(Self::Marker(format!("broken-link:{shown}")));
             };
             if !target.starts_with(root) {
-                return Some(Self::Marker(format!("outside:{shown}")));
+                return Some(Self::Outside(slashes(&target)));
             }
             match fs::metadata(&target) {
                 Ok(metadata) => (target, metadata),
@@ -215,41 +290,57 @@ fn slashes(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Collects every file under `folder` with its hash; a folder already on the way (a link loop) gets a marker.
-fn walk(
-    root: &Path,
-    folder: &Path,
-    prefix: &str,
-    entries: &mut Vec<(String, String)>,
-    visited: &mut Vec<PathBuf>,
-) {
-    let read = match fs::read_dir(folder) {
-        Ok(read) => read,
-        Err(error) => {
-            entries.push((prefix.to_owned(), format!("unreadable:{:?}", error.kind())));
-            return;
-        }
-    };
-    for entry in read {
-        let entry = match entry {
-            Ok(entry) => entry,
+/// Collects every file under a folder with its hash; a folder already on the way (a link loop) gets a marker.
+struct Walker<'a> {
+    root: &'a Path,
+    /// The folder's own path in the workspace with a trailing `/` (empty for the workspace itself).
+    base: &'a str,
+    entries: Vec<(String, String)>,
+    visited: Vec<PathBuf>,
+    outside: &'a mut Vec<Outside>,
+}
+
+impl Walker<'_> {
+    fn walk(&mut self, folder: &Path, prefix: &str) {
+        let read = match fs::read_dir(folder) {
+            Ok(read) => read,
             Err(error) => {
-                entries.push((prefix.to_owned(), format!("unreadable:{:?}", error.kind())));
-                continue;
+                let marker = format!("unreadable:{:?}", error.kind());
+                self.entries.push((prefix.to_owned(), marker));
+                return;
             }
         };
-        let relative = format!("{prefix}{}", entry.file_name().to_string_lossy());
-        match Node::of(root, &entry.path()) {
-            None => {}
-            Some(Node::Marker(marker)) => entries.push((relative, marker)),
-            Some(Node::File(file)) => entries.push((relative, hash_file(&file))),
-            Some(Node::Folder(inner)) if visited.contains(&inner) => {
-                entries.push((relative, format!("loop:{}", slashes(&inner))));
-            }
-            Some(Node::Folder(inner)) => {
-                visited.push(inner.clone());
-                walk(root, &inner, &format!("{relative}/"), entries, visited);
-                visited.pop();
+        for entry in read {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    let marker = format!("unreadable:{:?}", error.kind());
+                    self.entries.push((prefix.to_owned(), marker));
+                    continue;
+                }
+            };
+            let relative = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            match Node::of(self.root, &entry.path()) {
+                None => {}
+                Some(Node::Marker(marker)) => self.entries.push((relative, marker)),
+                Some(Node::Outside(target)) => {
+                    let marker = format!("outside:{target}");
+                    self.outside.push(Outside {
+                        path: format!("{}{relative}", self.base),
+                        target,
+                    });
+                    self.entries.push((relative, marker));
+                }
+                Some(Node::File(file)) => self.entries.push((relative, hash_file(&file))),
+                Some(Node::Folder(inner)) if self.visited.contains(&inner) => {
+                    let marker = format!("loop:{}", slashes(&inner));
+                    self.entries.push((relative, marker));
+                }
+                Some(Node::Folder(inner)) => {
+                    self.visited.push(inner.clone());
+                    self.walk(&inner, &format!("{relative}/"));
+                    self.visited.pop();
+                }
             }
         }
     }
@@ -364,21 +455,67 @@ pub struct Checked {
     pub error: Option<TrustError>,
 }
 
+/// What the trust dialog shows: the list as it was when the gate asked, and how it differs from the trusted one.
+/// [`TrustStore::record`] trusts exactly this list, so a file changed after the dialog opened is not trusted unseen.
+#[derive(Debug)]
+pub struct Shown {
+    /// The workspace's canonical path.
+    pub workspace: PathBuf,
+    pub list: Vec<AgentFiles>,
+    /// [`Status::NotTrusted`], or [`Status::Changed`] with each file marked new, changed or gone.
+    pub status: Status,
+    /// The error that made the trust file count as empty, if any.
+    pub error: Option<TrustError>,
+}
+
+impl Shown {
+    /// How `path` differs from the trusted list; `None` when it does not, or when nothing was trusted.
+    pub fn change(&self, path: &str) -> Option<Change> {
+        match &self.status {
+            Status::Changed(changes) => changes
+                .iter()
+                .find(|(changed, _)| changed == path)
+                .map(|(_, change)| *change),
+            _ => None,
+        }
+    }
+}
+
+/// What starting a session in a workspace needs.
+#[derive(Debug)]
+pub enum Gate {
+    /// The list is the trusted one: start.
+    Trusted,
+    /// Show the list and start only once the person trusts it.
+    Ask(Shown),
+}
+
 /// The trust file at a given path.
 #[derive(Debug, Clone)]
 pub struct TrustStore {
     path: PathBuf,
+    gemini_settings: Vec<PathBuf>,
 }
 
 impl TrustStore {
     /// The trust file at `path`.
     pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self {
+            path: path.into(),
+            gemini_settings: Vec::new(),
+        }
     }
 
     /// `gvade/trust.json` in `config_dir`.
     pub fn in_config_dir(config_dir: &Path) -> Self {
         Self::at(config_dir.join("gvade").join("trust.json"))
+    }
+
+    /// Gemini settings files outside the workspace (the user's, the system's) whose `context.fileName` names files
+    /// the gate lists too.
+    pub fn with_gemini_settings(mut self, paths: Vec<PathBuf>) -> Self {
+        self.gemini_settings = paths;
+        self
     }
 
     /// Where the file is.
@@ -434,10 +571,31 @@ impl TrustStore {
         }
     }
 
-    /// Records `current` as the trusted list of `workspace`, through a temporary file renamed over the old one. A
-    /// trust file that cannot be used is renamed `*.bad` and replaced by one with this workspace alone.
-    pub fn record(&self, workspace: &Path, current: &[AgentFiles]) -> Result<(), TrustError> {
-        let key = key(workspace)?;
+    /// Lists `workspace` and checks the list: [`Gate::Trusted`], or what the dialog must show. Only a workspace
+    /// without a canonical path is an error.
+    pub fn gate(&self, workspace: &Path) -> Result<Gate, TrustError> {
+        let as_workspace = |source| TrustError::Workspace {
+            path: workspace.to_owned(),
+            source,
+        };
+        let root = fs::canonicalize(workspace).map_err(as_workspace)?;
+        let current = list(&root, &self.gemini_settings).map_err(as_workspace)?;
+        let checked = self.check(&root, &current);
+        Ok(match checked.status {
+            Status::Trusted => Gate::Trusted,
+            status => Gate::Ask(Shown {
+                workspace: root,
+                list: current,
+                status,
+                error: checked.error,
+            }),
+        })
+    }
+
+    /// Records the list the dialog showed as the trusted list of its workspace, through a temporary file renamed over
+    /// the old one. A trust file that cannot be used is renamed `*.bad` and replaced by one with this workspace alone.
+    pub fn record(&self, shown: &Shown) -> Result<(), TrustError> {
+        let key = key(&shown.workspace)?;
         let write = |source| TrustError::Write {
             path: self.path.clone(),
             source,
@@ -452,7 +610,7 @@ impl TrustStore {
                 }
             }
         };
-        stored.workspaces.insert(key, flatten(current));
+        stored.workspaces.insert(key, flatten(&shown.list));
         let content =
             serde_json::to_vec_pretty(&stored).map_err(|error| write(io::Error::other(error)))?;
         self.replace(&content).map_err(write)
