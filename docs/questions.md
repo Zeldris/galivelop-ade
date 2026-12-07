@@ -2078,3 +2078,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-07
 - Question: T8 E/B: when an allow rule matches a request, should the guards of chunk B still run before the agent gets its allow-once?
 - Recommendation: Still run them: an allow rule settles only the person's part; guards run after it, as Claude's PreToolUse hooks run before its own allow rules
+
+## Q-232
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 E1: rules are re-read from the workspace root on every request, so an allow rule added to .claude/settings.json after the trust dialog applies without the person seeing it. How should a mid-session change be treated?
+- Recommendation: Re-read per request, but a workspace settings file whose content differs from what the trust dialog recorded is skipped with a notice ("not checked") until the person trusts it again; the personal file (where 'Always' writes) is always read
