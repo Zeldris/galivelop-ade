@@ -188,5 +188,11 @@ What is still open; the log only points here. Add and remove items in this file.
 - Trust list (Q-215): what is not a file of the workspace is left out: `@skills-dir` plugins, `AGENTS.md` of parent folders, opencode `instructions` globs, Codex skills marked [U]. A later task decides how the gate covers them.
 - Observations from the chunk A review, for chunk E or a question: an ACP `edit` is always mapped to `Edit`, so a `Write(x)` deny never applies; an unreadable deny/ask rule is dropped while allow rules stay on (fails open, unlike Q-221); a prefix allow approves redirections that write files (`Bash(echo *)` → `echo x > .git/hooks/pre-commit`); on macOS and Windows `Edit(.env)` does not stop `.ENV` (and on Windows `.env.`, `.env::$DATA`); `append_allow` stores text as is, so an "Always" made from a command with `*` approves far more than what was approved.
 
+## T8 wave 2 (from the reviews)
+
+- `RuleSet::always_rule` takes one call: chunk E must not build "Always" from only the first location of a request with several.
+- `updates::locations` hardcodes Claude tool names (`file_path`, `notebook_path`) with no dated source; add it to `docs/research/approvals.md`.
+- Trust list, not covered yet (D2a): `statusLine.command`, `apiKeyHelper`/`headersHelper`, `command`/`args` of `.mcp.json`, hooks in skill and agent frontmatter, Codex hooks.
+
 ## Workflow (for the workflow repo)
 
