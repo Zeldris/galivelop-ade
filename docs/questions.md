@@ -2026,3 +2026,17 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Log as pending: the Windows-held-file retry goes with the Windows checks of T8
 - Answer: ok
 - Answered: 2026-12-07
+
+## Q-226
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 A2: a Bash command containing '*' gets no 'Always' rule (no escape exists in Claude's Bash syntax). Should the box hide 'Always' in that case?
+- Recommendation: Yes: chunk E hides 'Always' for a Bash command with '*' (Claude's Bash rules have no escape for it), and keeps allow-once
+
+## Q-227
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 A2: approving a Write call with 'Always' saves Write(<path>), not Edit(<path>). Keep it so?
+- Recommendation: Keep Write(<path>): it is narrower than Edit(<path>), which Claude also applies to writes
