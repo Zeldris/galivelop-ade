@@ -2071,3 +2071,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) After creating the session worktree, gate the root's files plus the new worktree's files (keyed by the root, worktree entries shown apart); the dialog shows both; Cancel removes the new worktree
 - Answer: a
 - Answered: 2026-12-07
+
+## Q-231
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 E/B: when an allow rule matches a request, should the guards of chunk B still run before the agent gets its allow-once?
+- Recommendation: Still run them: an allow rule settles only the person's part; guards run after it, as Claude's PreToolUse hooks run before its own allow rules
