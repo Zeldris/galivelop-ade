@@ -179,5 +179,13 @@ What is still open; the log only points here. Add and remove items in this file.
 - `crates/gvade-core/src/session/lock.rs` (`same_path`): canonicalises both sides but falls back to the raw path when one is gone, so on Windows a deleted worktree (`C:/…` from git against `\\?\C:\…` or a different case) may not match. Fix: canonicalise the parent and keep the missing leaf, as the `canon` helper of `crates/gvade-core/tests/session_cleanup.rs` does; test on the Windows CI with a gone folder.
 - `crates/gvade/src/model.rs` (`submit_new_session`): Enter or Create while the dialog's preview is pending is dropped without a word (the button is disabled, but Enter on a field is not); seen as a Windows CI timeout in `enter_on_a_bad_name_shows_why_in_the_dialog`. Fix: keep the request and submit when the preview lands, or show «waiting for the preview».
 
+## T8 wave 1 (minor, from the reviews)
+
+- `crates/gvade-core/src/approval/source.rs` (append of "Always"): the temp file has a fixed name (`<key>.json.tmp`), no lock and no fsync; two appends at once lose a rule or leave invalid JSON, which turns all allow rules off. Fix: unique temp name in the same folder, `sync_all` before `rename`, a file lock around read-modify-write.
+- `crates/gvade-core/src/approval/rule.rs` (`fold`) and `source.rs` (`workspace_key`): case folding only under `cfg!(windows)`, never run. Check on the person's Windows: `C:\Repo` against `c:\repo` and `\\?\` paths; add to "Pending outside the tests" of `docs/tasks/T8.md`.
+- `crates/gvade-core/src/trust.rs` (`record`): a corrupt file is moved to a fixed `.bad`, overwriting an earlier one; reuse StateFile's `*.bad.N`. No lock against concurrent writes.
+- `crates/gvade-core/tests/trust.rs`: one test escapes with `.codex/..` instead of a symlink; the `.bad` test does not check the moved file's content.
+- Observations from the chunk A review, for chunk E or a question: an ACP `edit` is always mapped to `Edit`, so a `Write(x)` deny never applies; an unreadable deny/ask rule is dropped while allow rules stay on (fails open, unlike Q-221); a prefix allow approves redirections that write files (`Bash(echo *)` → `echo x > .git/hooks/pre-commit`); on macOS and Windows `Edit(.env)` does not stop `.ENV` (and on Windows `.env.`, `.env::$DATA`); `append_allow` stores text as is, so an "Always" made from a command with `*` approves far more than what was approved.
+
 ## Workflow (for the workflow repo)
 
