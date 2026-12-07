@@ -743,3 +743,43 @@ pub fn exit_confirm(running: usize) -> String {
 pub const EXIT_CONFIRM_DIALOG: &str = "Exit?";
 pub const EXIT_YES: &str = "Yes, exit";
 pub const EXIT_NO: &str = "No, stay";
+
+// The trust dialog (T8 done-when 10).
+pub const TRUST_DIALOG: &str = "Trust this workspace?";
+pub const TRUST_NOT_TRUSTED: &str = "The agents read these files of the workspace and may run what they name. No session starts here until you trust them.";
+pub const TRUST_CHANGED: &str = "These files changed since you trusted this workspace. No session starts here until you trust them again.";
+pub const TRUST_NO_FILES: &str = "No agent file was found in the workspace.";
+pub const TRUST_GONE: &str = "Gone since you trusted it";
+pub const TRUST_ACCEPT: &str = "Trust and start";
+pub const TRUST_CANCELLED: &str = "Not started: the workspace was not trusted.";
+pub const TRUST_BUSY: &str = "Not started: another trust question is open.";
+pub const TRUST_NO_CONFIG: &str =
+    "Not started: there is no config folder to keep the trusted workspaces in.";
+pub const TRUST_NO_HOME: &str =
+    "Not started: the home folder, whose agent settings the trust check reads, is unknown.";
+
+/// The workspace the trust dialog is about.
+pub fn trust_workspace(workspace: &std::path::Path) -> String {
+    format!("Workspace: {}", workspace.display())
+}
+
+/// A file of the trust dialog, with its mark when it differs from the trusted list.
+pub fn trust_line(path: &str, change: Option<gvade_core::trust::Change>) -> String {
+    use gvade_core::trust::Change;
+    match change {
+        Some(Change::New) => format!("{path} (new)"),
+        Some(Change::Changed) => format!("{path} (changed)"),
+        Some(Change::Gone) => format!("{path} (gone)"),
+        None => path.to_owned(),
+    }
+}
+
+/// A trust check or record that failed: no session starts.
+pub fn trust_error(error: &gvade_core::trust::TrustError) -> String {
+    format!("Not started: the trust check failed: {error}")
+}
+
+/// The trust file could not be used, so it counted as empty: everything is asked again.
+pub fn trust_file_unusable(error: &gvade_core::trust::TrustError) -> String {
+    format!("The list of trusted workspaces counted as empty: {error}")
+}
