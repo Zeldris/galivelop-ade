@@ -9,11 +9,11 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t8-approvals`, from `version/0.1.0` (`752a7c2`) plus the T7 log commit (`3d45d3c`); `t7-sessions` is merged and can be deleted |
-| **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A rules, C Claude part, D trust core) dealt to three `gw-worker` worktrees (`agent/T8-rules`, `agent/T8-claude-asks`, `agent/T8-trust`) from `34af0aa`. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A, C Claude part, D core) merged. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Wave 1 returned, committed in its worktrees, not merged: `agent/T8-rules` `e283a7c`, `agent/T8-claude-asks` `22d9a86`, `agent/T8-trust` `8ffcde9`. Reviews done (findings in the session scratchpad `T8-review-{A,C,D}.md`; minors in `docs/records/pending.md`); fixes sent back to each worker (A: 1 serious + 3 medium, Bash deny bypass through subshells and wrappers; C: 4; D: 3), C's pane warning moves to chunk E. Fixes back: C `8f29477`, D `9dba211`, A `17cebcc` (plus a round for `bash -c`/`eval`/`xargs`/`find -exec`, running); questions Q-214..Q-225 wait for the person. Then fix findings, merge the three, D's trust dialog in `gvade` and E (pane wiring); B (guards for ACP agents) and the other agents' parts of C after. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
-| **Check** | `agent_transport` rerun alone on 2026-12-07: 19 passed, so the morning's `NotFound` failures were interference from concurrent cargo runs. No code changed since the green CI of `752a7c2` |
+| **Next step** | Wave 1 (A rules, C Claude part, D trust core) merged into `t8-approvals` at `7467853` with review fixes (Findings: 12; minors in `docs/records/pending.md`), full check green. Next: wave-close reviewer (MISSING_ITEMS against `docs/tasks/T8.md`), then D's trust dialog in `gvade` and chunk E (pane wiring, auto-approve warning in the pane); B and the other agents' parts of C after. Questions Q-214..Q-225 wait for the person. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
+| **Check** | Full check green on `7467853` (merge-branch, whole wave related tests too), 2026-12-07 |
 
 ## For the next release
 
