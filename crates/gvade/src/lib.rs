@@ -10,6 +10,7 @@ use gvade_core::tokens::{
 };
 
 use model::{Model, Screen, SharedGit};
+use sessions::TrustGate;
 use views::dialog::FolderPicker;
 use views::keyboard;
 use views::welcome::Welcome;
@@ -120,7 +121,15 @@ fn use_window_title(model: State<Model>) {
 
 /// The root component of the window, over the `git` and the state file it is given.
 pub fn app(git: SharedGit, state_file: Option<StateFile>) -> impl Fn() -> Element + 'static {
-    app_in(git, state_file, FolderPicker::native(), false, None, None)
+    app_in(
+        git,
+        state_file,
+        FolderPicker::native(),
+        false,
+        None,
+        None,
+        TrustGate::Off,
+    )
 }
 
 /// [`app`] with the folder dialog it is given.
@@ -129,7 +138,7 @@ pub fn app_with(
     state_file: Option<StateFile>,
     picker: FolderPicker,
 ) -> impl Fn() -> Element + 'static {
-    app_in(git, state_file, picker, false, None, None)
+    app_in(git, state_file, picker, false, None, None, TrustGate::Off)
 }
 
 /// [`app_with`] offering `agents` in the new-session dialog instead of those found on the `PATH`.
@@ -139,7 +148,15 @@ pub fn app_offering(
     picker: FolderPicker,
     agents: Vec<gvade_core::agent::offered::Offered>,
 ) -> impl Fn() -> Element + 'static {
-    app_in(git, state_file, picker, false, Some(agents), None)
+    app_in(
+        git,
+        state_file,
+        picker,
+        false,
+        Some(agents),
+        None,
+        TrustGate::Off,
+    )
 }
 
 /// `retitle` keeps the title of a real window as the model says; a headless run has no window to retitle.
@@ -150,12 +167,15 @@ fn app_in(
     retitle: bool,
     agents: Option<Vec<gvade_core::agent::offered::Offered>>,
     exit: Option<ExitGate>,
+    trust: TrustGate,
 ) -> impl Fn() -> Element + 'static {
     move || {
         use_provide_context(|| picker.clone());
         let mut model = use_model_with_exit(&git, state_file.as_ref(), exit.clone());
         let given = agents.clone();
+        let gate = trust.clone();
         use_hook(move || {
+            model.write().set_trust(gate);
             if let Some(agents) = given {
                 model.write().set_agents(agents);
             }
@@ -195,6 +215,14 @@ fn app_in(
                     && model.read().new_session().is_some())
                 .then_some(views::new_session::NewSessionDialog),
             )
+            // Over the new-session dialog: the start it holds back waits for the person's trust.
+            .maybe_child(
+                model
+                    .read()
+                    .trust_dialog()
+                    .is_some()
+                    .then_some(views::trust::TrustDialogView),
+            )
             .maybe_child(
                 (model.read().screen() == Screen::Workspace && model.read().cleanup().is_some())
                     .then_some(views::cleanup::CleanupView),
@@ -212,13 +240,16 @@ fn app_in(
 pub fn window() -> WindowConfig {
     let gate = ExitGate::default();
     let hook = gate.clone();
+    let state_file = StateFile::in_config_dir();
+    let trust = sessions::trust_gate(state_file.as_ref());
     WindowConfig::new(app_in(
         Arc::new(GitCli::default()),
-        StateFile::in_config_dir(),
+        state_file,
         FolderPicker::native(),
         true,
         None,
         Some(gate),
+        trust,
     ))
     .with_on_close(move |_, _| {
         if hook.on_close() {

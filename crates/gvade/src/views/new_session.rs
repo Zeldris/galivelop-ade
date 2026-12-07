@@ -61,7 +61,10 @@ impl Component for NewSessionDialog {
             .background(theme::color(OSCURO.superficie))
             .border(Border::new().fill(theme::color(OSCURO.filete)).width(1.))
             .on_global_key_down(move |event: Event<KeyboardEventData>| {
-                if event.key == Key::Named(NamedKey::Escape) {
+                // While the trust dialog is open, its Esc is the one that acts.
+                if event.key == Key::Named(NamedKey::Escape)
+                    && model.peek().trust_dialog().is_none()
+                {
                     model.write().close_new_session();
                 }
             })

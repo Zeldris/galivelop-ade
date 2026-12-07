@@ -24,6 +24,10 @@ mod sources;
 pub const SCHEMA: &str = "gvade.trust/1";
 
 /// The agents of table Q3, all listed whichever are offered (Q-216): installing or removing one does not re-ask.
+/// The prefix of a session worktree's paths in a list (see [`TrustStore::gate_with_worktree`]): a path relative
+/// to the workspace never starts with `/`, so no workspace file can take it.
+pub const WORKTREE: &str = "//worktree/";
+
 pub const AGENTS: [&str; 4] = ["claude", "gemini", "opencode", "codex"];
 
 /// The repo paths each agent loads, from table Q3. A path is a file or a folder; a folder is hashed over its files.
@@ -689,12 +693,39 @@ impl TrustStore {
     /// Lists `workspace` and checks the list: [`Gate::Trusted`], or what the dialog must show. Only a workspace
     /// without a canonical path is an error.
     pub fn gate(&self, workspace: &Path) -> Result<Gate, TrustError> {
-        let as_workspace = |source| TrustError::Workspace {
-            path: workspace.to_owned(),
-            source,
+        self.gate_in(workspace, None)
+    }
+
+    /// [`Self::gate`] over the workspace's files and those of the session `worktree` the agent will run in (checked
+    /// out from `HEAD`, so it may hold files the workspace's working tree changed or deleted). The worktree's paths
+    /// carry [`WORKTREE`] in front, so a workspace file and its worktree twin never collide, and they do not name
+    /// the worktree's folder, so a later session from the same `HEAD` matches the trusted list. Trust stays keyed
+    /// by the workspace.
+    pub fn gate_with_worktree(
+        &self,
+        workspace: &Path,
+        worktree: &Path,
+    ) -> Result<Gate, TrustError> {
+        self.gate_in(workspace, Some(worktree))
+    }
+
+    fn gate_in(&self, workspace: &Path, worktree: Option<&Path>) -> Result<Gate, TrustError> {
+        let as_workspace = |path: &Path| {
+            let path = path.to_owned();
+            move |source| TrustError::Workspace { path, source }
         };
-        let root = fs::canonicalize(workspace).map_err(as_workspace)?;
-        let current = list(&root, &self.settings).map_err(as_workspace)?;
+        let root = fs::canonicalize(workspace).map_err(as_workspace(workspace))?;
+        let mut current = list(&root, &self.settings).map_err(as_workspace(workspace))?;
+        if let Some(worktree) = worktree {
+            let tree = fs::canonicalize(worktree).map_err(as_workspace(worktree))?;
+            let listed = list(&tree, &self.settings).map_err(as_workspace(worktree))?;
+            current.extend(listed.into_iter().map(|mut agent| {
+                for file in &mut agent.files {
+                    file.path = format!("{WORKTREE}{}", file.path);
+                }
+                agent
+            }));
+        }
         let checked = self.check(&root, &current);
         Ok(match checked.status {
             Status::Trusted => Gate::Trusted,
@@ -773,4 +804,39 @@ fn key(workspace: &Path) -> Result<String, TrustError> {
             path: workspace.to_owned(),
             source,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_worktree_file_is_listed_apart_from_its_workspace_twin() {
+        let dir = std::env::temp_dir().join(format!("gvade-trust-wt-{}", std::process::id()));
+        let (root, tree, home) = (dir.join("root"), dir.join("root/wt"), dir.join("home"));
+        for folder in [&tree, &home] {
+            fs::create_dir_all(folder).expect("folders");
+        }
+        fs::write(root.join("CLAUDE.md"), "root\n").expect("writes");
+        fs::write(tree.join("CLAUDE.md"), "worktree\n").expect("writes");
+        let store = TrustStore::at(dir.join("trust.json")).with_home(home);
+        let Ok(Gate::Ask(shown)) = store.gate_with_worktree(&root, &tree) else {
+            panic!("an untrusted workspace asks");
+        };
+        let flat = flatten(shown.list());
+        let paths: Vec<&str> = flat.keys().map(String::as_str).collect();
+        assert_eq!(paths, vec!["//worktree/CLAUDE.md", "CLAUDE.md"]);
+        assert_ne!(flat["CLAUDE.md"], flat["//worktree/CLAUDE.md"]);
+        store.record(&shown).expect("records");
+        assert!(matches!(
+            store.gate_with_worktree(&root, &tree),
+            Ok(Gate::Trusted)
+        ));
+        // The workspace alone is a different list: its worktree twin is gone.
+        let Ok(Gate::Ask(alone)) = store.gate(&root) else {
+            panic!("the list without the worktree differs");
+        };
+        assert_eq!(alone.change("//worktree/CLAUDE.md"), Some(Change::Gone));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

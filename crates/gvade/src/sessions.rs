@@ -3,6 +3,7 @@
 //! which for Claude Code waits up to 10 s), so [`start_blocking`] only runs inside a model [`Job`](crate::model::Job).
 
 use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process;
@@ -13,13 +14,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
 use gvade_core::agent::{Agent, AgentError, acp};
 use gvade_core::git::GitCli;
+use gvade_core::session::cleanup::remove_forced;
 use gvade_core::session::lock::{
     lock_worktree, locked_worktrees, parse_lock_reason, process_alive, process_start,
     unlock_worktree,
 };
-use gvade_core::session::{LiveSession, SessionError, SessionRecord, SessionState, create_session};
-use gvade_core::state::AppState;
+use gvade_core::session::{
+    CreatedSession, LiveSession, SessionError, SessionRecord, SessionState, create_session,
+};
+use gvade_core::state::{AppState, StateFile};
 use gvade_core::tokens::{OSCURO, Rgba};
+use gvade_core::trust::{Change, Shown as TrustShown, Status, TrustStore, WORKTREE};
+
+use crate::strings;
 
 /// Makes the agent on the thread that starts the session.
 pub type AgentMaker = Box<dyn FnOnce() -> Box<dyn Agent> + Send>;
@@ -225,6 +232,52 @@ pub fn start_blocking(
     request: StartRequest,
     now: SystemTime,
 ) -> Result<Started, StartError> {
+    launch(prepare(id, request)?, now)
+}
+
+/// A session whose worktree is made and locked by this process, and whose agent has not been started: what the
+/// trust gate looks at before the agent runs.
+pub struct Prepared {
+    id: String,
+    root: PathBuf,
+    agent: String,
+    make_agent: AgentMaker,
+    prompt: Option<String>,
+    created: CreatedSession,
+    pid: u32,
+}
+
+impl Prepared {
+    /// The workspace's root.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The session's worktree, where the agent will run.
+    pub fn worktree(&self) -> &Path {
+        &self.created.worktree
+    }
+
+    fn record(&self, now: SystemTime) -> SessionRecord {
+        SessionRecord {
+            id: self.id.clone(),
+            name: self.created.name.clone(),
+            agent: self.agent.clone(),
+            workspace_root: self.root.clone(),
+            worktree: self.created.worktree.clone(),
+            branch: self.created.branch.clone(),
+            base_commit: self.created.base_commit.clone(),
+            base_branch: self.created.base_branch.clone(),
+            created: now,
+            ended: None,
+            state: None,
+            agent_session_id: None,
+        }
+    }
+}
+
+/// Makes the session's worktree and locks it; the agent is not started.
+pub fn prepare(id: &str, request: StartRequest) -> Result<Prepared, StartError> {
     let git = GitCli::default();
     let StartRequest {
         root,
@@ -237,37 +290,56 @@ pub fn start_blocking(
     let pid = process::id();
     lock_worktree(&git, &root, &created.worktree, pid, id)
         .map_err(|error| StartError::Lock(error.to_string()))?;
+    Ok(Prepared {
+        id: id.to_owned(),
+        root,
+        agent,
+        make_agent,
+        prompt,
+        created,
+        pid,
+    })
+}
+
+/// Starts the agent of a prepared session.
+pub fn launch(prepared: Prepared, now: SystemTime) -> Result<Started, StartError> {
+    let git = GitCli::default();
+    let record = prepared.record(now);
+    let Prepared {
+        id,
+        root,
+        make_agent,
+        prompt,
+        created,
+        pid,
+        ..
+    } = prepared;
     let mut agent_box = make_agent();
     let requests = Requests::default();
     let events = match agent_box.start_session(&created.worktree, requests.policy()) {
         Ok(events) => events,
         Err(error) => {
-            let _ = unlock_worktree(&git, &root, &created.worktree, pid, id);
+            let _ = unlock_worktree(&git, &root, &created.worktree, pid, &id);
             return Err(StartError::Agent(error));
         }
     };
-    let live =
-        LiveSession::new(id, &root, &created.worktree, agent_box, events).with_lock_owner(git, pid);
-    let record = SessionRecord {
-        id: id.to_owned(),
-        name: created.name,
-        agent,
-        workspace_root: root,
-        worktree: created.worktree,
-        branch: created.branch,
-        base_commit: created.base_commit,
-        base_branch: created.base_branch,
-        created: now,
-        ended: None,
-        state: None,
-        agent_session_id: None,
-    };
+    let live = LiveSession::new(&id, &root, &created.worktree, agent_box, events)
+        .with_lock_owner(git, pid);
     Ok(Started {
         record,
         live,
         prompt,
         requests,
     })
+}
+
+/// Takes back a prepared session whose agent never ran (the trust dialog was cancelled or failed): its worktree
+/// and its branch are removed. Fails with the reason when git refuses.
+pub fn discard(prepared: Prepared) -> Result<(), String> {
+    let record = prepared.record(SystemTime::now());
+    remove_forced(&GitCli::default(), &record, prepared.pid)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 /// On start: ends every unfinished session of the file (no agent survives a restart), except one whose worktree is
@@ -377,5 +449,133 @@ impl Shown {
     /// Whether the session still runs.
     pub fn running(self) -> bool {
         matches!(self, Self::Working | Self::NeedsInput | Self::Idle)
+    }
+}
+
+/// Whether starting a session asks the trust gate first (T8 done-when 10).
+#[derive(Clone)]
+pub enum TrustGate {
+    /// No gate: the headless tests that are not about trust start sessions straight away.
+    Off,
+    /// The trust file and the settings the gate reads.
+    Store(Arc<TrustStore>),
+    /// The trust file could not be placed: no session starts (fail closed); the reason.
+    Unavailable(String),
+}
+
+/// Gemini CLI's system settings file (Q-229): `GEMINI_CLI_SYSTEM_SETTINGS_PATH` when set, otherwise the one of `os`
+/// (as [`std::env::consts::OS`] names it).
+pub fn gemini_system_settings(os: &str, env: Option<OsString>) -> PathBuf {
+    if let Some(path) = env.filter(|path| !path.is_empty()) {
+        return PathBuf::from(path);
+    }
+    match os {
+        "macos" => PathBuf::from("/Library/Application Support/GeminiCli/settings.json"),
+        "windows" => PathBuf::from(r"C:\ProgramData\gemini-cli\settings.json"),
+        _ => PathBuf::from("/etc/gemini-cli/settings.json"),
+    }
+}
+
+/// The app's gate: `trust.json` beside the state file, reading the user's home settings and Gemini's system
+/// settings; [`TrustGate::Unavailable`] when there is no state file or no home folder.
+pub fn trust_gate(state_file: Option<&StateFile>) -> TrustGate {
+    let Some(folder) = state_file.and_then(|file| file.path().parent()) else {
+        return TrustGate::Unavailable(strings::TRUST_NO_CONFIG.to_owned());
+    };
+    let Some(home) = std::env::home_dir() else {
+        return TrustGate::Unavailable(strings::TRUST_NO_HOME.to_owned());
+    };
+    let system = gemini_system_settings(
+        std::env::consts::OS,
+        std::env::var_os("GEMINI_CLI_SYSTEM_SETTINGS_PATH"),
+    );
+    TrustGate::Store(Arc::new(
+        TrustStore::at(folder.join("trust.json"))
+            .with_home(home)
+            .with_gemini_settings(vec![system]),
+    ))
+}
+
+/// One file of the trust dialog: its path, how it differs from the trusted list, and its notes (an outside link's
+/// message, a hook script outside the workspace).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustLine {
+    pub path: String,
+    pub change: Option<Change>,
+    pub notes: Vec<String>,
+}
+
+/// What the trust dialog shows, read from the gate's [`TrustShown`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustDialog {
+    pub workspace: PathBuf,
+    /// Whether something was trusted before (the list changed) or nothing was.
+    pub changed: bool,
+    /// Each agent with files in the workspace, and its files.
+    pub agents: Vec<(String, Vec<TrustLine>)>,
+    /// The same, in the session's worktree (checked out from `HEAD`), paths without the [`WORKTREE`] prefix.
+    pub worktree: Vec<(String, Vec<TrustLine>)>,
+    /// The trusted workspace files that are gone.
+    pub gone: Vec<String>,
+    /// The trusted worktree files that are gone, without the prefix.
+    pub worktree_gone: Vec<String>,
+    /// Why the trust file counted as empty, if it did.
+    pub warning: Option<String>,
+}
+
+impl TrustDialog {
+    pub fn of(shown: &TrustShown) -> Self {
+        let mut agents = Vec::new();
+        let mut worktree = Vec::new();
+        for agent in shown.list() {
+            let (mut own, mut theirs) = (Vec::new(), Vec::new());
+            for file in &agent.files {
+                let line = |path: &str| TrustLine {
+                    path: path.to_owned(),
+                    change: shown.change(&file.path),
+                    notes: file
+                        .outside
+                        .iter()
+                        .map(|outside| outside.message())
+                        .chain(file.note.clone())
+                        .collect(),
+                };
+                match file.path.strip_prefix(WORKTREE) {
+                    Some(path) => theirs.push(line(path)),
+                    None => own.push(line(&file.path)),
+                }
+            }
+            if !own.is_empty() {
+                agents.push((agent.agent.clone(), own));
+            }
+            if !theirs.is_empty() {
+                worktree.push((agent.agent.clone(), theirs));
+            }
+        }
+        let (mut gone, mut worktree_gone) = (Vec::new(), Vec::new());
+        let changed = match shown.status() {
+            Status::Changed(changes) => {
+                for (path, change) in changes {
+                    if *change != Change::Gone {
+                        continue;
+                    }
+                    match path.strip_prefix(WORKTREE) {
+                        Some(path) => worktree_gone.push(path.to_owned()),
+                        None => gone.push(path.clone()),
+                    }
+                }
+                true
+            }
+            _ => false,
+        };
+        Self {
+            workspace: shown.workspace().to_path_buf(),
+            changed,
+            agents,
+            worktree,
+            gone,
+            worktree_gone,
+            warning: shown.error().map(strings::trust_file_unusable),
+        }
     }
 }
