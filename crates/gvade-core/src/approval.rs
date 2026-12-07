@@ -274,7 +274,7 @@ impl RuleSet {
             .rules
             .iter()
             .any(|r| r.behavior != Behavior::Allow && r.matcher.is_bash());
-        if guarded && rule::nests(command) {
+        if guarded && (rule::nests(command) || rule::indirect(command)) {
             return None;
         }
         let rules: Vec<&Rule> = rules.collect();
@@ -337,6 +337,15 @@ impl RuleSet {
             if !same {
                 return Decision::Person(PersonReason::NoRule);
             }
+        }
+        if let ToolCall::Bash { command } = call
+            && (rule::nests(command) || rule::indirect(command))
+            && self
+                .rules
+                .iter()
+                .any(|r| r.behavior != Behavior::Allow && r.matcher.is_bash())
+        {
+            return Decision::Person(PersonReason::NotChecked);
         }
         if self.allow_on
             && let Some(rule) = self.find(Behavior::Allow, call, &lexical)

@@ -280,30 +280,96 @@ const WRAPPERS: [&str; 8] = [
     "sudo", "env", "command", "timeout", "nice", "nohup", "exec", "time",
 ];
 
-/// The forms of one piece a deny or ask rule is checked against: the piece, and the piece from each word that can
-/// start the command it runs, past `{`, `}`, `!`, `$`, `VAR=value` assignments and, after a wrapper (`sudo -u bob`,
-/// `timeout 5`), every later word. Words are joined by one space.
-pub(super) fn command_forms(piece: &str) -> Vec<String> {
-    let words: Vec<&str> = piece.split_whitespace().collect();
-    let mut forms = vec![piece.to_owned()];
+/// Programs that run a command given as text or as their later words (`bash -c '...'`, `eval ...`, `xargs rm`,
+/// `su -c ...`, `watch ...`); `find` runs the words after `-exec`/`-execdir`/`-ok`/`-okdir`. What follows them is
+/// checked too, and a line holding one is never approved while deny or ask rules for `Bash` exist.
+const EXECUTORS: [&str; 10] = [
+    "bash", "sh", "zsh", "dash", "ksh", "su", "eval", "xargs", "watch", "find",
+];
+
+/// Running a file's commands in the current shell: never approved while deny or ask rules for `Bash` exist.
+const SOURCES: [&str; 2] = ["source", "."];
+
+/// The text with quotes and backslashes taken out, so `'r''m'`, `"rm -rf ~"` and `rm\ -rf` read as `rm -rf`.
+fn unquote(text: &str) -> String {
+    text.chars()
+        .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+        .collect()
+}
+
+/// A program's name without its folder (`/bin/rm` → `rm`).
+fn program(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+/// The indexes of `words` where a command run by the piece can start: past `{`, `}`, `!`, `$` and `VAR=value`;
+/// after a wrapper or an executor, every later word; after `find`, the word after each `-exec`-like option.
+fn starts(words: &[String]) -> Vec<usize> {
     let mut reached = vec![false; words.len() + 1];
+    let mut found = Vec::new();
     let mut queue = vec![0];
     while let Some(mut start) = queue.pop() {
         while words.get(start).is_some_and(|word| skippable(word)) {
             start += 1;
         }
-        if reached[start] {
+        if reached[start] || start == words.len() {
             continue;
         }
         reached[start] = true;
-        if start < words.len() {
-            forms.push(words[start..].join(" "));
-            if WRAPPERS.contains(&words[start]) {
+        found.push(start);
+        match program(&words[start]) {
+            "find" => queue.extend((start + 1..words.len()).filter(|&i| {
+                matches!(
+                    words[i - 1].as_str(),
+                    "-exec" | "-execdir" | "-ok" | "-okdir"
+                )
+            })),
+            name if WRAPPERS.contains(&name) || EXECUTORS.contains(&name) => {
                 queue.extend(start + 1..words.len());
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The forms of one piece a deny or ask rule is checked against: the piece, and, with and without its quotes, the
+/// piece from each word where a command it runs can start ([`starts`]), also with the program's folder dropped.
+/// Words are joined by one space.
+pub(super) fn command_forms(piece: &str) -> Vec<String> {
+    let mut forms = vec![piece.to_owned()];
+    for text in [piece.to_owned(), unquote(piece)] {
+        let words: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
+        for start in starts(&words) {
+            forms.push(words[start..].join(" "));
+            let name = program(&words[start]);
+            if name != words[start] {
+                let rest = &words[start + 1..];
+                forms.push(
+                    std::iter::once(name)
+                        .chain(rest.iter().map(String::as_str))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
             }
         }
     }
     forms
+}
+
+/// Whether a command runs commands the rules cannot read as written: an executor ([`EXECUTORS`]) or a sourced
+/// file, anywhere a command can start.
+pub(super) fn indirect(command: &str) -> bool {
+    segments(command).iter().any(|piece| {
+        let words: Vec<String> = unquote(piece)
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        starts(&words).into_iter().any(|start| {
+            let name = program(&words[start]);
+            EXECUTORS.contains(&name) || SOURCES.contains(&name)
+        })
+    })
 }
 
 fn skippable(word: &str) -> bool {

@@ -486,6 +486,7 @@ fn deny_and_ask_see_through_nesting_wrappers_and_separators() {
         Decision::Deny(_) => "deny",
         Decision::Ask(_) => "ask",
         Decision::Allow(_) => "allow",
+        Decision::Person(PersonReason::NotChecked) => "unchecked",
         Decision::Person(_) => "person",
     };
     let guarded_table = [
@@ -508,8 +509,33 @@ fn deny_and_ask_see_through_nesting_wrappers_and_separators() {
         ("ls\nrm -rf ~", "deny"),
         ("FOO=1 git push origin", "ask"),
         ("echo $(git push origin)", "ask"),
-        ("echo $(ls)", "person"),
-        ("(ls)", "person"),
+        ("echo $(ls)", "unchecked"),
+        ("(ls)", "unchecked"),
+        // Indirect executors: the inner command is checked where it is literal.
+        ("bash -c 'rm -rf ~'", "deny"),
+        ("sh -c \"ls; rm -rf ~\"", "deny"),
+        ("zsh -lc 'rm -rf ~'", "deny"),
+        ("dash -c rm\\ -rf\\ ~", "deny"),
+        ("ksh -c 'r''m' -rf ~", "deny"),
+        ("eval rm -rf ~", "deny"),
+        ("eval 'rm -rf ~'", "deny"),
+        ("echo ~ | xargs rm -rf", "deny"),
+        ("find . -name x -exec rm -rf {} ;", "deny"),
+        ("find . -execdir rm {} +", "deny"),
+        ("su -c 'rm -rf ~' root", "deny"),
+        ("watch rm -rf ~", "deny"),
+        ("/bin/rm -rf ~", "deny"),
+        ("bash -c 'git push origin'", "ask"),
+        // Not approved while deny or ask rules for Bash exist: the inner command may not be literal.
+        ("bash -c 'ls'", "unchecked"),
+        ("sh -c \"$CMD\"", "unchecked"),
+        ("eval \"$CMD\"", "unchecked"),
+        ("echo x | xargs ls", "unchecked"),
+        ("find . -exec ls {} ;", "unchecked"),
+        ("su -c ls", "unchecked"),
+        ("watch ls", "unchecked"),
+        ("source ./script.sh", "unchecked"),
+        (". ./script.sh", "unchecked"),
         ("ls -la", "allow"),
     ];
     let piece_table = [
@@ -523,6 +549,10 @@ fn deny_and_ask_see_through_nesting_wrappers_and_separators() {
         ("cargo test\nrm x", "deny"),
         ("cargo test $(rm x)", "deny"),
         ("FOO=1 cargo test", "person"),
+        ("cargo test && bash -c 'rm x'", "deny"),
+        ("cargo test | xargs rm", "deny"),
+        ("cargo test && bash -c 'ls'", "unchecked"),
+        ("cargo test && source x.sh", "unchecked"),
     ];
     let mut failures = Vec::new();
     for (set, table) in [(&guarded, &guarded_table[..]), (&pieces, &piece_table[..])] {
