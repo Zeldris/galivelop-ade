@@ -729,6 +729,14 @@ impl SessionView {
         (!self.live).then_some(strings::SESSION_NOT_RUNNING)
     }
 
+    /// What the session header says of how the agent asks, when it cannot ask before everything (Codex, Q-209).
+    pub fn header_note(&self) -> Option<&'static str> {
+        offered_with(|_| Some(PathBuf::new()))
+            .iter()
+            .find(|agent| agent.id == self.record.agent)
+            .and_then(|agent| agent.header_note())
+    }
+
     /// The warning the pane shows while the agent is in a mode that approves edits or commands by itself, which the
     /// ADE never selects (T8 done-when 8); a later update to a mode that asks clears it.
     pub fn mode_warning(&self) -> Option<String> {

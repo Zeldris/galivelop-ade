@@ -18,7 +18,23 @@ pub struct AcpEntry {
     pub name: &'static str,
     pub program: &'static str,
     pub args: &'static [&'static str],
+    /// The mode the ADE selects with `session/set_mode` right after `session/new`; a refusal fails the start. Never
+    /// one of the agent's auto-approve modes (done-when 8 of T8).
+    pub start_mode: Option<&'static str>,
+    /// Variables set in the agent's environment.
+    pub env: &'static [(&'static str, &'static str)],
+    /// What the session header says of how the agent asks, when it cannot ask before everything.
+    pub header_note: Option<&'static str>,
 }
+
+/// opencode's config, inline: edits and shell commands ask (Q-213). `OPENCODE_CONFIG_CONTENT` is "custom config
+/// content" merged over the other config files, <https://opencode.ai/docs/config/> ("Custom config content"); the
+/// `permission` keys `edit` and `bash` with `"ask"` are those of <https://opencode.ai/docs/permissions/>, read
+/// 2026-12-08 as summarised in `docs/research/approvals.md` "opencode".
+pub const OPENCODE_ASK_CONFIG: &str = r#"{"permission":{"edit":"ask","bash":"ask"}}"#;
+
+/// What the Codex session header says (Q-209): codex-acp runs sandboxed commands unasked in every mode.
+pub const CODEX_READ_ONLY_NOTE: &str = "read-only: Codex cannot ask before every command";
 
 /// The command line of each agent is the one its own documentation gives, checked on 2026-12-06:
 ///
@@ -28,24 +44,37 @@ pub struct AcpEntry {
 ///   Protocol agent").
 /// - Codex, `codex-acp` with no arguments: the README of <https://github.com/agentclientprotocol/codex-acp>, where
 ///   `codex-acp` "is a stdio ACP agent server", installed by `npm install -g @agentclientprotocol/codex-acp`.
+///
+/// Start modes (Q-207, Q-209): Gemini's `default` asks before edits and commands (`buildAvailableModes` in
+/// `packages/cli/src/acp/acpUtils.ts` of gemini-cli); codex-acp's `read-only` asks for edits (`src/AgentMode.ts` of
+/// codex-acp). Both are set with ACP `session/set_mode`, as summarised in `docs/research/approvals.md`.
 pub const ACP_AGENTS: [AcpEntry; 3] = [
     AcpEntry {
         id: "gemini",
         name: "Gemini CLI",
         program: "gemini",
         args: &["--acp"],
+        start_mode: Some("default"),
+        env: &[],
+        header_note: None,
     },
     AcpEntry {
         id: "opencode",
         name: "opencode",
         program: "opencode",
         args: &["acp"],
+        start_mode: None,
+        env: &[("OPENCODE_CONFIG_CONTENT", OPENCODE_ASK_CONFIG)],
+        header_note: None,
     },
     AcpEntry {
         id: "codex",
         name: "Codex",
         program: "codex-acp",
         args: &[],
+        start_mode: Some("read-only"),
+        env: &[],
+        header_note: Some(CODEX_READ_ONLY_NOTE),
     },
 ];
 
@@ -53,7 +82,7 @@ pub const ACP_AGENTS: [AcpEntry; 3] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Way {
     Claude,
-    Acp(&'static [&'static str]),
+    Acp(&'static AcpEntry),
 }
 
 /// An agent whose program was found.
@@ -69,15 +98,15 @@ pub struct Offered {
 impl Offered {
     /// A new agent of this kind, with no session yet.
     pub fn agent(&self) -> Box<dyn Agent> {
-        match &self.way {
+        match self.way {
             Way::Claude => Box::new(ClaudeAgent::at(&self.program)),
-            Way::Acp(_) => {
-                let (program, args) = (self.program.clone(), self.args());
-                Box::new(AcpAgent::new(move || {
-                    let mut command = Command::new(&program);
-                    command.args(args);
-                    command
-                }))
+            Way::Acp(entry) => {
+                let program = self.program.clone();
+                let agent = AcpAgent::new(move || entry_command(entry, &program));
+                Box::new(match entry.start_mode {
+                    Some(mode) => agent.with_start_mode(mode),
+                    None => agent,
+                })
             }
         }
     }
@@ -86,9 +115,41 @@ impl Offered {
     pub fn args(&self) -> &'static [&'static str] {
         match self.way {
             Way::Claude => &[],
-            Way::Acp(args) => args,
+            Way::Acp(entry) => entry.args,
         }
     }
+
+    /// The mode the ADE selects right after `session/new`, if any.
+    pub fn start_mode(&self) -> Option<&'static str> {
+        match self.way {
+            Way::Claude => None,
+            Way::Acp(entry) => entry.start_mode,
+        }
+    }
+
+    /// What the session header says of how this agent asks, if anything.
+    pub fn header_note(&self) -> Option<&'static str> {
+        match self.way {
+            Way::Claude => None,
+            Way::Acp(entry) => entry.header_note,
+        }
+    }
+
+    /// The command the agent is run with (Claude Code's is the adapter's own, so it has none here).
+    pub fn command(&self) -> Option<Command> {
+        match self.way {
+            Way::Claude => None,
+            Way::Acp(entry) => Some(entry_command(entry, &self.program)),
+        }
+    }
+}
+
+/// The command of a table entry, run as `program`: its arguments and environment.
+fn entry_command(entry: &AcpEntry, program: &std::path::Path) -> Command {
+    let mut command = Command::new(program);
+    command.args(entry.args);
+    command.envs(entry.env.iter().copied());
+    command
 }
 
 /// The agents offered now, Claude Code first: those whose program is on the `PATH`.
@@ -102,7 +163,7 @@ pub fn offered_with(find: impl Fn(&str) -> Option<PathBuf>) -> Vec<Offered> {
     let claude = ("claude", "Claude Code", claude::PROGRAM, Way::Claude);
     let table = ACP_AGENTS
         .iter()
-        .map(|entry| (entry.id, entry.name, entry.program, Way::Acp(entry.args)));
+        .map(|entry| (entry.id, entry.name, entry.program, Way::Acp(entry)));
     std::iter::once(claude)
         .chain(table)
         .filter_map(|(id, name, program, way)| {
@@ -206,6 +267,54 @@ mod tests {
         assert_eq!(gemini.args(), ["--acp"]);
         let claude = &agents[0];
         assert_eq!(claude.args(), [] as [&str; 0]);
+    }
+
+    fn found(id: &str) -> Offered {
+        offered_with(found_all)
+            .into_iter()
+            .find(|agent| agent.id == id)
+            .expect(id)
+    }
+
+    #[test]
+    fn opencode_is_run_with_a_config_that_asks_for_edits_and_shell() {
+        let command = found("opencode").command().expect("a command");
+        let config = command
+            .get_envs()
+            .find(|(key, _)| *key == "OPENCODE_CONFIG_CONTENT")
+            .and_then(|(_, value)| value)
+            .expect("the config variable");
+        let config: serde_json::Value =
+            serde_json::from_str(config.to_str().expect("text")).expect("JSON");
+        assert_eq!(config["permission"]["edit"], "ask");
+        assert_eq!(config["permission"]["bash"], "ask");
+    }
+
+    #[test]
+    fn gemini_and_codex_start_in_modes_that_ask_and_never_auto_approve() {
+        assert_eq!(found("gemini").start_mode(), Some("default"));
+        assert_eq!(found("codex").start_mode(), Some("read-only"));
+        assert_eq!(found("opencode").start_mode(), None);
+        assert_eq!(found("claude").start_mode(), None);
+        for entry in &ACP_AGENTS {
+            if let Some(mode) = entry.start_mode {
+                assert!(
+                    !crate::agent::permission::is_auto_approve(entry.id, mode),
+                    "{mode}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_codex_has_a_header_note_saying_it_runs_read_only() {
+        assert_eq!(
+            found("codex").header_note(),
+            Some("read-only: Codex cannot ask before every command")
+        );
+        for id in ["claude", "gemini", "opencode"] {
+            assert_eq!(found(id).header_note(), None, "{id}");
+        }
     }
 
     #[test]
