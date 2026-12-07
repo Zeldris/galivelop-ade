@@ -57,7 +57,7 @@ const FLAGS: [&str; 12] = [
     "--permission-prompt-tool",
     "stdio",
     "--permission-mode",
-    "default",
+    updates::LAUNCH_MODE,
     "--settings",
     SETTINGS,
 ];

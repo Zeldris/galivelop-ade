@@ -21,7 +21,8 @@ const ALLOW: &str = "allow";
 const REJECT: &str = "reject";
 
 /// The tools the adapter allows without asking the policy (Q-212): they only keep the agent's own list of tasks, and
-/// Claude Code's documentation says they need no permission, yet some versions ask for `TodoWrite`.
+/// Claude Code's documentation says they need no permission, yet a `can_use_tool` for `TodoWrite` was observed (version
+/// unknown; `docs/research/approvals.md`, Q1 "TodoWrite", read 2026-12-07).
 const ALLOWED_UNASKED: [&str; 5] = [
     "TodoWrite",
     "TaskCreate",

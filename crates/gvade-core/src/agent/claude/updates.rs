@@ -25,18 +25,30 @@ const O_NONBLOCK: i32 = 0o4000;
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
 const O_NONBLOCK: i32 = 0x4;
 
-/// The mode the adapter launches `claude` in.
-const LAUNCH_MODE: &str = "default";
+/// The mode the adapter launches `claude` in, and the one it starts from.
+pub(super) const LAUNCH_MODE: &str = "default";
 
-/// The modes in which `claude` approves edits or commands by itself (done-when 8 of T8), with what each does.
+/// The modes in which `claude` approves calls by itself (done-when 8 of T8), with what each lets through unasked. The
+/// ask rules the adapter injects still send Edit, Write, MultiEdit, NotebookEdit and Bash to the ADE in every mode
+/// (ask rules come before the mode, and `bypassPermissions` honours them). Source: Claude Code's permission docs as
+/// summarised in `docs/research/approvals.md`, Q1 "Order of evaluation" and "Modes", read 2026-12-07.
 const AUTO_APPROVE_MODES: [(&str, &str); 3] = [
     (
         "acceptEdits",
-        "approves edits inside the working folders without asking",
+        "would approve edits and file commands without asking; the ADE's ask rules still send them here",
     ),
-    ("bypassPermissions", "approves every call without asking"),
-    ("auto", "lets a classifier approve calls without asking"),
+    (
+        "bypassPermissions",
+        "approves every tool but edits and commands without asking: MCP tools, web fetches and reads",
+    ),
+    (
+        "auto",
+        "lets a classifier approve every tool but edits and commands without asking: MCP tools, web fetches and reads",
+    ),
 ];
+
+/// The alias Claude Code gives `default` (same source).
+const DEFAULT_ALIAS: &str = "manual";
 
 /// Turns the lines of one session into updates.
 pub(super) struct Mapper {
@@ -59,7 +71,10 @@ impl Mapper {
     /// The mode update of a `system` line whose `permissionMode` differs from the last one; one that lets `claude`
     /// approve its own calls carries the warning under [`AUTO_APPROVE_WARNING`].
     pub(super) fn mode(&mut self, line: &Value) -> Option<SessionUpdate> {
-        let mode = line["permissionMode"].as_str()?;
+        let mode = match line["permissionMode"].as_str()? {
+            DEFAULT_ALIAS => LAUNCH_MODE,
+            mode => mode,
+        };
         if mode == self.mode {
             return None;
         }

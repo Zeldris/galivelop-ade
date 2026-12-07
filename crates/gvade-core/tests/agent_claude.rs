@@ -91,6 +91,7 @@ fn main() {
             the_task_list_tools_are_allowed_without_asking,
             a_mode_that_approves_by_itself_carries_a_warning,
             a_mode_reported_again_or_one_that_asks_has_no_warning,
+            manual_is_the_default_mode_under_another_name,
             the_launch_settings_ask_for_every_edit_and_command,
             an_option_that_was_not_offered_denies,
             a_policy_that_answers_cancelled_interrupts,
@@ -1545,6 +1546,14 @@ fn a_mode_reported_again_or_one_that_asks_has_no_warning() {
         .map(|(mode, warning)| (mode.clone(), warning.as_ref().map(|_| ())))
         .collect();
     assert_eq!(shapes, expected);
+}
+
+fn manual_is_the_default_mode_under_another_name() {
+    assert_eq!(modes_reported(&["manual"]), []);
+    assert_eq!(
+        modes_reported(&["plan", "manual"]),
+        [("plan".to_owned(), None), ("default".to_owned(), None)]
+    );
 }
 
 /// The settings `claude` is launched with parse as JSON and ask for each tool that edits or runs commands.
