@@ -1,5 +1,5 @@
 //! Guards for ACP agents (T8 done-when 4, Q-208): the `hooks.PreToolUse` entries of a workspace's
-//! `.claude/settings.json`, run on another agent's mapped request the way Claude runs them
+//! `.claude/settings.json` and `.claude/settings.local.json` (Q-237), run on another agent's mapped request the way Claude runs them
 //! (<https://code.claude.com/docs/en/hooks>). Claude runs its own hooks (done-when 5): nothing here knows which agent
 //! asked, the caller decides whether to run the guards.
 //!
@@ -23,8 +23,9 @@ use crate::trust::{FileRead, TrustStore, read_file};
 
 use super::{Mapped, ToolCall};
 
-/// The settings file the guards come from, relative to the workspace root.
-const SETTINGS: &str = ".claude/settings.json";
+/// The settings files the guards come from, relative to the workspace root, in the order Claude joins their hook
+/// arrays (Q-237). The person's `~/.claude/settings.json` is not read in 0.1.
+const SETTINGS: [&str; 2] = [".claude/settings.json", ".claude/settings.local.json"];
 /// Claude's default hook timeout, in seconds.
 const DEFAULT_TIMEOUT: u64 = 60;
 /// How often a running hook is polled for its end.
@@ -180,27 +181,43 @@ pub struct Guards {
 }
 
 impl Guards {
-    /// The guards of `root`'s `.claude/settings.json`, read **whatever its trust**: it would run commands the
-    /// person never trusted, so the ADE reads guards with [`Self::load_trusted`]; this is for tests and tools.
+    /// The guards of `root`'s `.claude/settings.json` and `.claude/settings.local.json`, in that order, read
+    /// **whatever their trust**: they would run commands the person never trusted, so the ADE reads guards with
+    /// [`Self::load_trusted`]; this is for tests and tools.
     pub fn load_untrusted(root: &Path) -> Self {
-        let path = root.join(SETTINGS);
-        match fs::read(&path) {
-            Ok(bytes) => Self::parse(&path, &bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
-            Err(e) => Self::skipped(path, e.to_string()),
+        let mut guards = Self::default();
+        for name in SETTINGS {
+            let path = root.join(name);
+            let one = match fs::read(&path) {
+                Ok(bytes) => Self::parse(&path, &bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+                Err(e) => Self::skipped(path, e.to_string()),
+            };
+            guards.extend(one);
         }
+        guards
     }
 
-    /// [`Self::load_untrusted`], only while the file's content is the one `store` trusted for `root` (as
-    /// [`super::RuleSet::load_trusted`] reads rules, Q-232): otherwise no guard runs, with
-    /// [`GuardNotice::NotChecked`]. The file is read once, so the bytes parsed are the bytes hashed.
+    /// [`Self::load_untrusted`], each file only while its content is the one `store` trusted for `root` (as
+    /// [`super::RuleSet::load_trusted`] reads rules, Q-232): a file that differs runs no guard, with
+    /// [`GuardNotice::NotChecked`]; the other file's guards still load. Each file is read once, so the bytes
+    /// parsed are the bytes hashed.
     pub fn load_trusted(root: &Path, store: &TrustStore) -> Self {
         let trusted = store.trusted(root).ok().flatten().unwrap_or_default();
-        Self::load_with(root, &trusted)
+        let mut guards = Self::default();
+        for name in SETTINGS {
+            guards.extend(Self::load_with(root, name, &trusted));
+        }
+        guards
     }
 
-    fn load_with(root: &Path, trusted: &BTreeMap<String, String>) -> Self {
-        let path = root.join(SETTINGS);
+    fn extend(&mut self, other: Self) {
+        self.hooks.extend(other.hooks);
+        self.notices.extend(other.notices);
+    }
+
+    fn load_with(root: &Path, name: &str, trusted: &BTreeMap<String, String>) -> Self {
+        let path = root.join(name);
         let not_checked = || Self {
             hooks: Vec::new(),
             notices: vec![GuardNotice::NotChecked { path: path.clone() }],
@@ -208,10 +225,10 @@ impl Guards {
         let Ok(canonical) = fs::canonicalize(root) else {
             return not_checked();
         };
-        let Ok(current) = read_file(&canonical, &canonical.join(SETTINGS)) else {
+        let Ok(current) = read_file(&canonical, &canonical.join(name)) else {
             return not_checked();
         };
-        if current.sha256() != trusted.get(SETTINGS).map(String::as_str) {
+        if current.sha256() != trusted.get(name).map(String::as_str) {
             return not_checked();
         }
         match current {

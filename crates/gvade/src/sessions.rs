@@ -202,7 +202,7 @@ pub struct SessionGuards {
     pub session_id: String,
 }
 
-/// The guards of a session of `agent`: the workspace root's `.claude/settings.json`, read as its rules are (with a
+/// The guards of a session of `agent`: the workspace root's `.claude/settings.json` and `settings.local.json`, read as its rules are (with a
 /// trust store, only while the file is the trusted one, Q-232), run in `worktree`. `None` for Claude Code, which
 /// runs its own hooks (T8 done-when 5).
 pub fn session_guards(

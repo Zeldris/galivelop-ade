@@ -378,3 +378,69 @@ fn a_file_not_checked_is_never_no_objection() {
     assert_eq!(outcome.result(), GuardResult::NotChecked);
     assert!(matches!(outcome.notices(), [GuardNotice::FileSkipped { path: p, .. }] if *p == path));
 }
+
+/// Writes `PreToolUse` command hooks for `Bash` into the root's `.claude/settings.local.json` (Q-237).
+fn local_hooks(setup: &Setup, commands: &[&str]) {
+    let entries: Vec<Value> = commands
+        .iter()
+        .map(|command| json!({"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}))
+        .collect();
+    let path = setup.root.join(".claude/settings.local.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        path,
+        serde_json::to_vec(&json!({"hooks": {"PreToolUse": entries}})).unwrap(),
+    )
+    .unwrap();
+}
+
+fn trust(setup: &Setup) -> TrustStore {
+    let store = TrustStore::at(setup.root.parent().unwrap().join("trust.json"));
+    match store.gate(&setup.root).unwrap() {
+        Gate::Ask(shown) => store.record(&shown).unwrap(),
+        Gate::Trusted => {}
+    }
+    store
+}
+
+#[test]
+fn a_hook_only_in_settings_local_runs() {
+    let setup = setup();
+    local_hooks(&setup, &["touch local"]);
+    let store = trust(&setup);
+    let guards = Guards::load_trusted(&setup.root, &store);
+    assert!(guards.notices().is_empty(), "{:?}", guards.notices());
+    guards.run(&setup.worktree, "s", &bash("ls"));
+    assert!(marker(&setup, "local"));
+}
+
+#[test]
+fn hooks_of_both_files_run_settings_first() {
+    let setup = setup();
+    hooks(&setup, &[("Bash", "echo repo >> order", None)]);
+    local_hooks(&setup, &["echo local >> order"]);
+    let store = trust(&setup);
+    let outcome = Guards::load_trusted(&setup.root, &store).run(&setup.worktree, "s", &bash("ls"));
+    assert_eq!(outcome.result(), CLEAR);
+    let order = fs::read_to_string(setup.worktree.join("order")).unwrap();
+    assert_eq!(order, "repo\nlocal\n");
+}
+
+#[test]
+fn a_changed_settings_local_is_not_checked_and_runs_none_of_its_hooks() {
+    let setup = setup();
+    hooks(&setup, &[("Bash", "touch repo", None)]);
+    local_hooks(&setup, &["touch first"]);
+    let store = trust(&setup);
+    local_hooks(&setup, &["touch second"]);
+    let outcome = Guards::load_trusted(&setup.root, &store).run(&setup.worktree, "s", &bash("ls"));
+    assert!(marker(&setup, "repo"));
+    assert!(!marker(&setup, "second"));
+    assert_eq!(outcome.result(), GuardResult::NotChecked);
+    assert_eq!(
+        outcome.notices(),
+        [GuardNotice::NotChecked {
+            path: setup.root.join(".claude/settings.local.json"),
+        }]
+    );
+}
