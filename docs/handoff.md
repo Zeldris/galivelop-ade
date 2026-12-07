@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A, C Claude part, D core) merged. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T8 wave 2: A2, D2a, D2b, E1, E2a (Always + rule notices, `1197073`) and E2b (auto-approve warning incl. the session/new mode, `60df6af`) done. Q-231 → chunk B, Q-232 → chunk E3. Q-235 (Codex workspace-write warns?) open. Next: E3, then B and the other agents' parts of C. Minors in `docs/records/pending.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
+| **Next step** | T8 wave 2: A2, D2a, D2b, E1, E2a (Always + rule notices, `1197073`) and E2b (auto-approve warning incl. the session/new mode, `60df6af`) done. Q-231 → chunk B, Q-232 → chunk E3. Q-235 answered ok (Codex workspace-write warns). E3 + the Q-235 change dealt to a worker (`agent/T8-e3-trust-content`). Next: review and merge E3, then B and the other agents' parts of C. Minors in `docs/records/pending.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
 | **Check** | Full check green on `60df6af` (merge-branch of E2b, related tests too), 2026-12-07 |
 
 ## For the next release
