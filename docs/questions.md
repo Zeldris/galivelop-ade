@@ -1974,3 +1974,31 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Asked: 2026-12-07
 - Question: T8 A rules: an unreadable rules file gives a notice and turns off all allow rules while it lasts (fail closed). Confirm?
 - Recommendation: Confirm: an unreadable rules file gives a notice and turns off every allow rule (fail closed); deny and ask rules of readable files still apply
+
+## Q-222
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 D trust: the trust list hashes hook command lines, not the scripts they run, so editing .claude/hooks/x.sh after trusting changes nothing. Hash the scripts a hook names too?
+- Recommendation: Yes: hash the script files a hook command line names when they sit inside the workspace (path argument resolved against the workspace); a script outside it is marked like an outside symlink
+
+## Q-223
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 D trust: table Q3 misses Claude's CLAUDE.local.md, .claude/CLAUDE.md and .claude/rules/, and Gemini's context.fileName. Add them?
+- Recommendation: Yes: add CLAUDE.local.md, .claude/CLAUDE.md, .claude/rules/ and Gemini's context.fileName (read from its settings) to the Q3 table and the list
+
+## Q-224
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 D trust: a symlink that leaves the workspace is recorded as outside:<target>, so the person can trust it but a change of the outside content is not detected. Keep that, or never trust such a link?
+- Recommendation: Keep it trustable, but list it in the dialog as 'outside the workspace: <target>, its content is not checked'; the person decides
+
+## Q-225
+- Refs: T8
+- Status: open
+- Asked: 2026-12-07
+- Question: T8 D trust: on Windows the rename of trust.json has no retry when another process holds the file open. Log as pending for the Windows checks?
+- Recommendation: Log as pending: the Windows-held-file retry goes with the Windows checks of T8
