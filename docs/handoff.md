@@ -12,8 +12,8 @@
 | **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A, C Claude part, D core) merged. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T8 wave 2: A2, D2a and D2b (trust dialog, gate over root + session worktree, Q-230 a) merged. E split in E1 (rules → person wiring, transcript lines, ask reason, guard seam) and E2 (Always with Q-226/Q-227, auto-approve warning). E1 merged at `61ea2da` (review fixes `a577df2`, 2 minors in the pending file). Q-231 (guards run after an allow rule, chunk B) and Q-232 (changed workspace settings skipped until re-trusted, chunk E3) answered ok. E2 split: E2a (Always + rule notices) reviewed (4 minors fixed in `d501164`, Q-233/Q-234 answered ok), merging; then E2b (auto-approve warning), E3, then B and the other agents' parts of C. Minors in `docs/records/pending.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
-| **Check** | Full check green on `61ea2da` (merge-branch of E1, related tests too), 2026-12-07 |
+| **Next step** | T8 wave 2: A2, D2a, D2b, E1 and E2a (Always + rule notices, merged at `1197073`) done. Q-231 → chunk B, Q-232 → chunk E3 (both answered ok). Next: E2b (auto-approve mode warning, done-when 8), then E3, then B and the other agents' parts of C. Minors in `docs/records/pending.md`. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
+| **Check** | Full check green on `1197073` (merge-branch of E2a, related tests too), 2026-12-07 |
 
 ## For the next release
 
