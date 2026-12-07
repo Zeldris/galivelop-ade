@@ -20,6 +20,19 @@ pub fn auto_approve_warning(update: &CurrentModeUpdate) -> Option<&str> {
     update.meta.as_ref()?.get(AUTO_APPROVE_WARNING)?.as_str()
 }
 
+/// Whether `mode_id` is a mode in which `agent` (its id in the offered list) approves edits or commands by itself:
+/// the ADE never selects one, and a session that reports one is warned of (done-when 8 of T8). Sources, in
+/// `docs/research/approvals.md`: Claude Code "Modes", Gemini CLI `auto_edit`/`yolo`, the codex-acp mode table
+/// (`agent` reviews by itself, `agent-full-access` never asks). Another agent, or another mode, is not one.
+pub fn is_auto_approve(agent: &str, mode_id: &str) -> bool {
+    matches!(
+        (agent, mode_id),
+        ("claude", "acceptEdits" | "bypassPermissions" | "auto")
+            | ("gemini", "auto_edit" | "yolo")
+            | ("codex", "agent" | "agent-full-access")
+    )
+}
+
 /// Decides on permission requests. It is called on the thread that reads the agent, so it must not block: a
 /// decision that takes time keeps the [`PermissionReply`] and uses it later. Dropping the reply leaves the request
 /// pending until the turn is cancelled.

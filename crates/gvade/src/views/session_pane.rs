@@ -65,6 +65,19 @@ impl Component for SessionPane {
             id: view.record.id.clone(),
             ask,
         });
+        // An auto-approve mode is warned of above the transcript for as long as the agent stays in it (T8 done-when 8).
+        let warning = view.mode_warning().map(|warning| {
+            rect()
+                .width(Size::fill())
+                .margin(ESPACIO_8)
+                .padding(ESPACIO_8)
+                .border(
+                    Border::new()
+                        .fill(theme::color(OSCURO.estado.esperando))
+                        .width(1.),
+                )
+                .child(text(warning, LETRA_85, OSCURO.tinta))
+        });
         let rows: Vec<Element> = view.transcript.entries().iter().map(entry).collect();
         let jump =
             (!*following.read()).then(|| action(strings::FOLLOW_END, move || following.set(true)));
@@ -87,6 +100,7 @@ impl Component for SessionPane {
         rect()
             .expanded()
             .a11y_alt(strings::SESSION_PANE)
+            .maybe_child(warning)
             .child(log)
             .maybe_child(permission)
             .child(

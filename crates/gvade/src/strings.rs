@@ -627,6 +627,11 @@ pub fn session_cost(cost: Option<(f64, &str)>) -> String {
     }
 }
 
+/// The pane's warning for an agent that reported a mode in which it approves edits or commands by itself.
+pub fn auto_approve_mode(agent: &str, mode: &str) -> String {
+    format!("{agent} is in `{mode}` mode, which approves edits or commands without asking")
+}
+
 pub const SESSION_NOT_RUNNING: &str = "Not running; the transcript is not kept";
 pub const COST_UNKNOWN: &str = "unknown";
 pub const SESSION_PANE: &str = "Session";

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use gvade_core::agent::offered::{Offered, offered};
+use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
@@ -725,6 +726,19 @@ impl SessionView {
     /// What the pane says instead of a transcript, for a session that does not run here.
     pub fn note(&self) -> Option<&'static str> {
         (!self.live).then_some(strings::SESSION_NOT_RUNNING)
+    }
+
+    /// The warning the pane shows while the agent is in a mode that approves edits or commands by itself, which the
+    /// ADE never selects (T8 done-when 8); a later update to a mode that asks clears it.
+    pub fn mode_warning(&self) -> Option<String> {
+        let mode = self.transcript.mode().filter(|_| self.live)?;
+        if !is_auto_approve(&self.record.agent, mode) {
+            return None;
+        }
+        Some(match self.transcript.mode_warning() {
+            Some(warning) => warning.to_owned(),
+            None => strings::auto_approve_mode(&self.record.agent, mode),
+        })
     }
 
     /// The running cost as the agent last reported it, or "unknown"; empty for a session that does not run here, as
