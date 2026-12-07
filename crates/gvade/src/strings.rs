@@ -678,9 +678,9 @@ pub fn ask_reason(reason: &crate::sessions::AskReason) -> String {
     match reason {
         AskReason::NoRule => "No rule covers this request.".to_owned(),
         AskReason::AskRule(rule) => format!("The rule `{rule}` asks you."),
-        AskReason::NoAllowOnce(rule) => format!(
-            "The rule `{rule}` allows it, but the agent offers no allow-once option."
-        ),
+        AskReason::NoAllowOnce(rule) => {
+            format!("The rule `{rule}` allows it, but the agent offers no allow-once option.")
+        }
         AskReason::Unmapped => "No rule reads this kind of request.".to_owned(),
         AskReason::NotChecked => "Rules and guards not checked.".to_owned(),
     }

@@ -207,16 +207,18 @@ impl Requests {
                 // Read outside the lock: the files are read on each request.
                 let rules = loader.and_then(|load| load());
                 let reason = match route(rules.as_ref(), request) {
-                    Route::Allow(by) => match option_of(request, acp::PermissionOptionKind::AllowOnce) {
-                        Some(option) => {
-                            requests.resolve(strings::allowed_by(&by));
-                            reply.select(option);
-                            return;
+                    Route::Allow(by) => {
+                        match option_of(request, acp::PermissionOptionKind::AllowOnce) {
+                            Some(option) => {
+                                requests.resolve(strings::allowed_by(&by));
+                                reply.select(option);
+                                return;
+                            }
+                            None => match by {
+                                Resolver::Rule(text) => AskReason::NoAllowOnce(text),
+                            },
                         }
-                        None => match by {
-                            Resolver::Rule(text) => AskReason::NoAllowOnce(text),
-                        },
-                    },
+                    }
                     Route::Deny(by) => {
                         requests.resolve(strings::denied_by(&by));
                         match option_of(request, acp::PermissionOptionKind::RejectOnce) {
