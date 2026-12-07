@@ -750,6 +750,8 @@ pub const TRUST_NOT_TRUSTED: &str = "The agents read these files of the workspac
 pub const TRUST_CHANGED: &str = "These files changed since you trusted this workspace. No session starts here until you trust them again.";
 pub const TRUST_NO_FILES: &str = "No agent file was found in the workspace.";
 pub const TRUST_GONE: &str = "Gone since you trusted it";
+pub const TRUST_WORKTREE: &str =
+    "In the session's worktree (checked out from HEAD, where the agent runs)";
 pub const TRUST_ACCEPT: &str = "Trust and start";
 pub const TRUST_CANCELLED: &str = "Not started: the workspace was not trusted.";
 pub const TRUST_BUSY: &str = "Not started: another trust question is open.";
@@ -777,6 +779,11 @@ pub fn trust_line(path: &str, change: Option<gvade_core::trust::Change>) -> Stri
 /// A trust check or record that failed: no session starts.
 pub fn trust_error(error: &gvade_core::trust::TrustError) -> String {
     format!("Not started: the trust check failed: {error}")
+}
+
+/// A start the gate refused whose worktree git would not take back.
+pub fn trust_worktree_kept(reason: &str, kept: &str) -> String {
+    format!("{reason} Its worktree was not removed: {kept}")
 }
 
 /// The trust file could not be used, so it counted as empty: everything is asked again.

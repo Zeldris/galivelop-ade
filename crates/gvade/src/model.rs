@@ -37,7 +37,7 @@ use gvade_core::workspace::Workspace;
 use gvade_core::trust::{Gate, Shown as TrustShown, TrustStore};
 
 use crate::sessions::{
-    self, PermissionAsk, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
+    self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
 };
 use crate::strings;
 
@@ -193,13 +193,18 @@ enum Work {
         request: StartRequest,
         trust: TrustGate,
     },
-    /// Records the list the trust dialog showed, then starts the session it held back.
+    /// Records the list the trust dialog showed, checks again, then starts the session it held back.
     Trust {
-        id: String,
         ticket: u64,
-        request: StartRequest,
+        prepared: Box<Prepared>,
         shown: Box<TrustShown>,
         store: Arc<TrustStore>,
+    },
+    /// Takes back the worktree and branch of a start the trust dialog did not let through.
+    Discard {
+        ticket: u64,
+        prepared: Box<Prepared>,
+        reason: String,
     },
     /// Reads the files of an open session's worktree.
     SessionTree {
@@ -317,11 +322,10 @@ enum Answer {
         ticket: u64,
         result: Result<Box<Started>, String>,
     },
-    /// The trust gate held a start back: the dialog must ask.
+    /// The trust gate held a start back, its worktree made and its agent not started: the dialog must ask.
     Gated {
-        id: String,
         ticket: u64,
-        request: StartRequest,
+        prepared: Box<Prepared>,
         shown: Box<TrustShown>,
     },
     SessionTree {
@@ -411,35 +415,38 @@ impl Job {
                 ticket,
                 request,
                 trust,
-            } => match gated(&trust, &request.root) {
-                Ok(None) => Answer::Started {
+            } => match trust {
+                TrustGate::Off => Answer::Started {
                     ticket,
                     result: start(&id, request),
                 },
-                Ok(Some(shown)) => Answer::Gated {
-                    id,
-                    ticket,
-                    request,
-                    shown: Box::new(shown),
-                },
-                Err(reason) => Answer::Started {
+                TrustGate::Unavailable(reason) => Answer::Started {
                     ticket,
                     result: Err(reason),
                 },
-            },
-            Work::Trust {
-                id,
-                ticket,
-                request,
-                shown,
-                store,
-            } => Answer::Started {
-                ticket,
-                result: match store.record(&shown) {
-                    Ok(()) => start(&id, request),
-                    Err(error) => Err(strings::trust_error(&error)),
+                TrustGate::Store(store) => match sessions::prepare(&id, request) {
+                    Ok(prepared) => gate_prepared(&store, ticket, Box::new(prepared)),
+                    Err(error) => Answer::Started {
+                        ticket,
+                        result: Err(error.to_string()),
+                    },
                 },
             },
+            Work::Trust {
+                ticket,
+                prepared,
+                shown,
+                store,
+            } => match store.record(&shown) {
+                // A file changed while the dialog was open is caught here: only an unchanged list starts.
+                Ok(()) => gate_prepared(&store, ticket, prepared),
+                Err(error) => discarded(ticket, prepared, strings::trust_error(&error)),
+            },
+            Work::Discard {
+                ticket,
+                prepared,
+                reason,
+            } => discarded(ticket, prepared, reason),
             Work::SessionTree { id, root, ticket } => Answer::SessionTree {
                 tree: git
                     .files(&root)
@@ -545,24 +552,39 @@ fn start(id: &str, request: StartRequest) -> Result<Box<Started>, String> {
         .map_err(|error| error.to_string())
 }
 
-/// What the trust gate says of a start in `root`: go on, ask with this list, or refuse with the reason (fail closed).
-fn gated(trust: &TrustGate, root: &Path) -> Result<Option<TrustShown>, String> {
-    match trust {
-        TrustGate::Off => Ok(None),
-        TrustGate::Unavailable(reason) => Err(reason.clone()),
-        TrustGate::Store(store) => match store.gate(root) {
-            Ok(Gate::Trusted) => Ok(None),
-            Ok(Gate::Ask(shown)) => Ok(Some(shown)),
-            Err(error) => Err(strings::trust_error(&error)),
+/// Passes the trust gate over the workspace and the prepared session's worktree: starts the agent when the list
+/// is trusted, asks otherwise; an error takes the worktree back (fail closed).
+fn gate_prepared(store: &TrustStore, ticket: u64, prepared: Box<Prepared>) -> Answer {
+    match store.gate_with_worktree(prepared.root(), prepared.worktree()) {
+        Ok(Gate::Trusted) => Answer::Started {
+            ticket,
+            result: sessions::launch(*prepared, SystemTime::now())
+                .map(Box::new)
+                .map_err(|error| error.to_string()),
         },
+        Ok(Gate::Ask(shown)) => Answer::Gated {
+            ticket,
+            prepared,
+            shown: Box::new(shown),
+        },
+        Err(error) => discarded(ticket, prepared, strings::trust_error(&error)),
     }
+}
+
+/// Takes back a start that did not pass the gate, failing it with `reason` (and why git kept its worktree, if it
+/// did).
+fn discarded(ticket: u64, prepared: Box<Prepared>, reason: String) -> Answer {
+    let result = match sessions::discard(*prepared) {
+        Ok(()) => Err(reason),
+        Err(kept) => Err(strings::trust_worktree_kept(&reason, &kept)),
+    };
+    Answer::Started { ticket, result }
 }
 
 /// A start the trust gate held back until the person answers the trust dialog.
 struct TrustAsk {
-    id: String,
     ticket: u64,
-    request: StartRequest,
+    prepared: Box<Prepared>,
     shown: Box<TrustShown>,
     dialog: TrustDialog,
 }
@@ -920,19 +942,21 @@ impl Model {
             } => self.answered(&root, ticket, number, written),
             Answer::Started { ticket, result } => self.started(ticket, result),
             Answer::Gated {
-                id,
                 ticket,
-                request,
+                prepared,
                 shown,
             } => {
                 if self.trust_ask.is_some() {
-                    self.started(ticket, Err(strings::TRUST_BUSY.to_owned()));
+                    self.queue(Work::Discard {
+                        ticket,
+                        prepared,
+                        reason: strings::TRUST_BUSY.to_owned(),
+                    });
                 } else {
                     let dialog = TrustDialog::of(&shown);
                     self.trust_ask = Some(TrustAsk {
-                        id,
                         ticket,
-                        request,
+                        prepared,
                         shown,
                         dialog,
                     });
@@ -1534,28 +1558,37 @@ impl Model {
         self.trust_ask.as_ref().map(|ask| &ask.dialog)
     }
 
-    /// Trusts exactly the list the dialog showed, then starts the session it held back.
+    /// Trusts exactly the list the dialog showed, then checks again and starts the session it held back (or asks
+    /// again, when a file changed meanwhile).
     pub fn trust_workspace(&mut self) {
         let Some(ask) = self.trust_ask.take() else {
             return;
         };
-        let TrustGate::Store(store) = self.trust.clone() else {
-            self.started(ask.ticket, Err(strings::TRUST_CANCELLED.to_owned()));
-            return;
+        let work = match self.trust.clone() {
+            TrustGate::Store(store) => Work::Trust {
+                ticket: ask.ticket,
+                prepared: ask.prepared,
+                shown: ask.shown,
+                store,
+            },
+            _ => Work::Discard {
+                ticket: ask.ticket,
+                prepared: ask.prepared,
+                reason: strings::TRUST_CANCELLED.to_owned(),
+            },
         };
-        self.queue(Work::Trust {
-            id: ask.id,
-            ticket: ask.ticket,
-            request: ask.request,
-            shown: ask.shown,
-            store,
-        });
+        self.queue(work);
     }
 
-    /// Closes the trust dialog: its session does not start, and those running go on.
+    /// Closes the trust dialog: its session does not start (its worktree and branch are taken back), and those
+    /// running go on.
     pub fn cancel_trust(&mut self) {
         if let Some(ask) = self.trust_ask.take() {
-            self.started(ask.ticket, Err(strings::TRUST_CANCELLED.to_owned()));
+            self.queue(Work::Discard {
+                ticket: ask.ticket,
+                prepared: ask.prepared,
+                reason: strings::TRUST_CANCELLED.to_owned(),
+            });
         }
     }
 

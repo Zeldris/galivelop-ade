@@ -48,6 +48,29 @@ impl Component for TrustDialogView {
                 ));
             }
         }
+        if !dialog.worktree.is_empty() || !dialog.worktree_gone.is_empty() {
+            list = list.child(text(strings::TRUST_WORKTREE, LETRA_100, OSCURO.tinta));
+        }
+        for (agent, lines) in &dialog.worktree {
+            list = list.child(text(agent, LETRA_90, OSCURO.tinta));
+            for line in lines {
+                list = list.child(text(
+                    &strings::trust_line(&line.path, line.change),
+                    LETRA_90,
+                    OSCURO.tinta_2,
+                ));
+                for note in &line.notes {
+                    list = list.child(text(note, LETRA_90, OSCURO.estado.fallido));
+                }
+            }
+        }
+        for path in &dialog.worktree_gone {
+            list = list.child(text(
+                &strings::trust_line(path, Some(gvade_core::trust::Change::Gone)),
+                LETRA_90,
+                OSCURO.tinta_2,
+            ));
+        }
         let mut card = rect()
             .a11y_id(a11y_id)
             .a11y_focusable(true)

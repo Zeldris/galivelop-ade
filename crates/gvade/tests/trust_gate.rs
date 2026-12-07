@@ -216,27 +216,87 @@ fn a_changed_list_asks_again_with_each_change_marked_and_cancel_starts_nothing()
         place.model.start_state(ticket),
         Some(&StartState::Failed(strings::TRUST_CANCELLED.to_owned()))
     );
-    // The first session still runs; no second one started.
+    // The first session still runs; no second one started, and its worktree is taken back.
     assert_eq!(rows(&place), 1);
+    assert_taken_back(&place, "second");
+}
+
+/// The worktree and the branch of a start that did not pass the gate are gone.
+fn assert_taken_back(place: &Place, name: &str) {
+    let worktree = place.root.join(".claude").join("worktrees").join(name);
+    assert!(!worktree.exists(), "{} is left", worktree.display());
+    let branches = git(&place.root, &["branch", "--list", &format!("*{name}")]);
+    assert_eq!(branches.trim(), "", "branches left: {branches}");
 }
 
 #[test]
-fn a_trust_error_fails_closed_with_its_reason() {
+fn a_committed_file_deleted_in_the_workspace_is_listed_from_the_worktree() {
     let mut place = place();
-    let gone = place.dir.path().join("not-there");
-    let ticket = place.model.start_session(request(&gone, "first"));
+    write(&place.root, ".claude/settings.json", "{\"hooks\": {}}\n");
+    commit(&place.root, "a hook file");
+    fs::remove_file(place.root.join(".claude").join("settings.json")).expect("removes");
+    let ticket = place.model.start_session(request(&place.root, "first"));
+    settle(&mut place.model);
+    let dialog = place.model.trust_dialog().expect("asks").clone();
+    let claude = dialog.agents.iter().find(|(agent, _)| agent == "claude");
+    assert_eq!(
+        claude.map(|(_, lines)| lines.clone()),
+        Some(vec![line("CLAUDE.md", None)])
+    );
+    let in_worktree = dialog.worktree.iter().find(|(agent, _)| agent == "claude");
+    assert_eq!(
+        in_worktree.map(|(_, lines)| lines.clone()),
+        Some(vec![
+            line("CLAUDE.md", None),
+            line(".claude/settings.json", None)
+        ])
+    );
+    place.model.trust_workspace();
+    settle(&mut place.model);
+    assert!(
+        started(&place.model, ticket),
+        "{:?}",
+        place.model.start_state(ticket)
+    );
+    // The same workspace and the same HEAD: a second session does not ask.
+    let second = place.model.start_session(request(&place.root, "second"));
     settle(&mut place.model);
     assert!(place.model.trust_dialog().is_none());
-    let Some(StartState::Failed(reason)) = place.model.start_state(ticket).cloned() else {
-        panic!("not refused: {:?}", place.model.start_state(ticket));
-    };
     assert!(
-        reason.starts_with("Not started: the trust check failed:"),
-        "{reason}"
+        started(&place.model, second),
+        "{:?}",
+        place.model.start_state(second)
     );
-    assert!(reason.contains("has no canonical path"), "{reason}");
 }
 
+#[test]
+fn a_file_changed_while_the_dialog_is_open_asks_again() {
+    let mut place = place();
+    let ticket = place.model.start_session(request(&place.root, "first"));
+    settle(&mut place.model);
+    assert!(place.model.trust_dialog().is_some());
+    fs::write(place.root.join("CLAUDE.md"), "changed under the dialog\n").expect("writes");
+    place.model.trust_workspace();
+    settle(&mut place.model);
+    let dialog = place.model.trust_dialog().expect("asks again").clone();
+    assert!(dialog.changed);
+    let claude = dialog.agents.iter().find(|(agent, _)| agent == "claude");
+    assert_eq!(
+        claude.map(|(_, lines)| lines.clone()),
+        Some(vec![line("CLAUDE.md", Some(Change::Changed))])
+    );
+    assert_eq!(place.model.start_state(ticket), Some(&StartState::Starting));
+    assert_eq!(rows(&place), 0);
+    place.model.trust_workspace();
+    settle(&mut place.model);
+    assert!(
+        started(&place.model, ticket),
+        "{:?}",
+        place.model.start_state(ticket)
+    );
+}
+
+/// A `TrustError` after the worktree is made (here the record's write) fails closed and takes the worktree back.
 #[test]
 fn a_trust_file_that_cannot_be_written_starts_nothing() {
     let mut place = place();
@@ -257,6 +317,7 @@ fn a_trust_file_that_cannot_be_written_starts_nothing() {
     };
     assert!(reason.contains("could not be written"), "{reason}");
     assert_eq!(rows(&place), 0);
+    assert_taken_back(&place, "first");
 }
 
 #[test]
