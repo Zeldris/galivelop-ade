@@ -121,6 +121,13 @@ fn request(session: SessionId, asked: &Value) -> Option<(RequestPermissionReques
         .title(updates::title(name, input))
         .kind(updates::kind(name))
         .raw_input(input.clone());
+    // An edit's path, so the rules match it (T8 chunk A2); a tool without one keeps no `locations`.
+    let locations = updates::locations(name, input);
+    let fields = if locations.is_empty() {
+        fields
+    } else {
+        fields.locations(locations)
+    };
     let options = vec![
         PermissionOption::new(ALLOW, "Allow", PermissionOptionKind::AllowOnce),
         PermissionOption::new(REJECT, "Reject", PermissionOptionKind::RejectOnce),

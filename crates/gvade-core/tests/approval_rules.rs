@@ -629,3 +629,333 @@ fn symlinks_are_followed_before_rules() {
         Decision::Allow(_)
     ));
 }
+
+fn is_allow(decision: &Decision) -> bool {
+    matches!(decision, Decision::Allow(_))
+}
+
+/// Chunk A2 (Q-220): the rules are those of the workspace root, read there and not in the session worktree, and a
+/// path in the worktree is matched as the same relative path of the root.
+#[test]
+fn worktree_paths_are_matched_as_the_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    let wt = dir.path().join("wt");
+    let nested = root.join(".claude/worktrees/agent");
+    let config = dir.path().join("config");
+    for folder in [root.join("src"), wt.join("src"), nested.join("src")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    write(
+        &root.join(".claude/settings.json"),
+        json!({"permissions": {"allow": ["Edit(/src/**)"], "deny": ["Edit(/secret)"]}}),
+    );
+    write(
+        &root.join(".claude/settings.local.json"),
+        json!({"permissions": {"ask": ["Bash(git push *)"]}}),
+    );
+    // Rules in the worktree's own copy are not read.
+    write(
+        &wt.join(".claude/settings.json"),
+        json!({"permissions": {"deny": ["Edit"], "allow": ["Bash"]}}),
+    );
+    let set = RuleSet::load(&root, &config).with_worktree(&wt);
+    assert!(set.notices().is_empty(), "{:?}", set.notices());
+    assert!(is_allow(&set.decide(&edit(wt.join("src/a.rs")))));
+    // The person's own copy, outside the session worktree, is never allowed; deny still applies to it.
+    assert_eq!(
+        set.decide(&edit(root.join("src/a.rs"))),
+        Decision::Person(PersonReason::NoRule)
+    );
+    assert!(matches!(
+        set.decide(&edit(root.join("secret"))),
+        Decision::Deny(_)
+    ));
+    assert!(matches!(
+        set.decide(&edit(wt.join("secret"))),
+        Decision::Deny(_)
+    ));
+    assert!(matches!(set.decide(&bash("git push o")), Decision::Ask(_)));
+    assert_eq!(
+        set.decide(&bash("ls")),
+        Decision::Person(PersonReason::NoRule)
+    );
+    // `..` out of the worktree is not the worktree.
+    assert!(!is_allow(&set.decide(&edit(wt.join("../other/src/a.rs")))));
+    assert!(is_allow(&set.decide(&edit(wt.join("x/../src/a.rs")))));
+    // A relative location is the worktree's.
+    let relative = request(ToolKind::Edit, None, &[PathBuf::from("src/a.rs")]);
+    assert!(is_allow(&set.decide_request(&relative)));
+    let secret = request(ToolKind::Edit, None, &[PathBuf::from("secret")]);
+    assert!(matches!(set.decide_request(&secret), Decision::Deny(_)));
+    // A worktree inside the root.
+    let inner = RuleSet::load(&root, &config).with_worktree(&nested);
+    assert!(is_allow(&inner.decide(&edit(nested.join("src/a.rs")))));
+    assert!(matches!(
+        inner.decide(&edit(nested.join("secret"))),
+        Decision::Deny(_)
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_worktree_maps_and_a_link_out_of_it_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    let wt = dir.path().join("wt");
+    let outside = dir.path().join("outside");
+    for folder in [root.join("src"), wt.join("src"), outside.clone()] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    std::os::unix::fs::symlink(&wt, dir.path().join("wt-link")).unwrap();
+    std::os::unix::fs::symlink(&outside, wt.join("src/out")).unwrap();
+    let mut set = RuleSet::new(&root).with_worktree(&dir.path().join("wt-link"));
+    set.add(Source::Repo, Behavior::Allow, "Edit(/src/**)")
+        .unwrap();
+    set.add(Source::Repo, Behavior::Deny, "Edit(/src/.env)")
+        .unwrap();
+    assert!(is_allow(
+        &set.decide(&edit(dir.path().join("wt-link/src/a.rs")))
+    ));
+    // The real worktree path is moved onto the real root.
+    assert!(matches!(
+        set.decide(&edit(wt.join("src/.env"))),
+        Decision::Deny(_)
+    ));
+    assert!(!is_allow(
+        &set.decide(&edit(dir.path().join("wt-link/src/out/x")))
+    ));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_windows_worktree_maps_whatever_its_drive_case() {
+    let mut set = RuleSet::new(Path::new(r"C:\Repo")).with_worktree(Path::new(r"c:\Work\Wt"));
+    set.add(Source::Repo, Behavior::Allow, "Edit(/src/**)")
+        .unwrap();
+    assert!(is_allow(
+        &set.decide(&edit(PathBuf::from(r"C:\work\wt\src\a.rs")))
+    ));
+    assert!(!is_allow(
+        &set.decide(&edit(PathBuf::from(r"D:\work\wt\src\a.rs")))
+    ));
+    assert_eq!(
+        set.always_rule(&edit(PathBuf::from(r"C:\Work\Wt\src\a.rs"))),
+        Ok("Edit(/src/a.rs)".to_owned())
+    );
+}
+
+fn file(tool: &str, path: PathBuf) -> ToolCall {
+    let file_path = Some(path);
+    match tool {
+        "Write" => ToolCall::Write { file_path },
+        "Read" => ToolCall::Read { file_path },
+        _ => ToolCall::Edit { file_path },
+    }
+}
+
+/// Chunk A2: the "Always" rule names what was approved and nothing wider; built and read back, it allows its call.
+#[test]
+fn the_always_rule_matches_its_call_and_nothing_wider() {
+    let r = root();
+    #[allow(unused_mut)]
+    let mut cases: Vec<(ToolCall, &str, Vec<ToolCall>)> = vec![
+        (
+            bash("npm run build"),
+            "Bash(npm run build)",
+            vec![bash("npm run build --prod"), bash("npm run buildx")],
+        ),
+        (bash("  ls -la "), "Bash(ls -la)", vec![bash("ls -la /")]),
+        (bash("ls ?"), "Bash(ls ?)", vec![bash("ls a")]),
+        (bash("echo [a]"), "Bash(echo [a])", vec![bash("echo a")]),
+        (
+            edit(r.join("src/a.rs")),
+            "Edit(/src/a.rs)",
+            vec![edit(r.join("b/src/a.rs")), edit(r.join("src/a.rsx"))],
+        ),
+        (
+            edit(r.join("a.rs")),
+            "Edit(/a.rs)",
+            vec![edit(r.join("sub/a.rs"))],
+        ),
+        (
+            edit(r.join("src/../x*.rs")),
+            r"Edit(/x\*.rs)",
+            vec![edit(r.join("xy.rs")), edit(r.join("src/x*.rs"))],
+        ),
+        (
+            edit(r.join("**")),
+            r"Edit(/\*\*)",
+            vec![edit(r.join("x/y"))],
+        ),
+        (
+            edit(r.join("q?.md")),
+            r"Edit(/q\?.md)",
+            vec![edit(r.join("qa.md"))],
+        ),
+        (
+            edit(r.join("[ab].txt")),
+            r"Edit(/\[ab\].txt)",
+            vec![edit(r.join("a.txt"))],
+        ),
+        (
+            edit(r.join("trail ")),
+            r"Edit(/trail\ )",
+            vec![edit(r.join("trail"))],
+        ),
+        (
+            file("Write", r.join("w")),
+            "Write(/w)",
+            vec![edit(r.join("w"))],
+        ),
+        (
+            file("Read", r.join("d/r")),
+            "Read(/d/r)",
+            vec![edit(r.join("d/r")), read(r.join("d/r2"))],
+        ),
+        (
+            edit(absolute("etc/hosts")),
+            "",
+            vec![edit(absolute("etc/hostsx")), edit(r.join("etc/hosts"))],
+        ),
+    ];
+    #[cfg(unix)]
+    cases.push((
+        edit(r.join(r"back\slash")),
+        r"Edit(/back\\slash)",
+        vec![edit(r.join("backXslash"))],
+    ));
+    for (call, expected, wider) in cases {
+        let text = RuleSet::new(&r).always_rule(&call).expect("a rule");
+        if expected.is_empty() {
+            assert_eq!(
+                text,
+                format!("Edit({})", root_pattern(&absolute("etc/hosts")))
+            );
+        } else {
+            assert_eq!(text, expected, "{call:?}");
+        }
+        let mut set = RuleSet::new(&r);
+        set.add(Source::Personal, Behavior::Allow, &text).unwrap();
+        assert!(is_allow(&set.decide(&call)), "{text} allows {call:?}");
+        for other in wider {
+            assert!(
+                !is_allow(&set.decide(&other)),
+                "{text} must not allow {other:?}"
+            );
+        }
+    }
+    for (call, reason) in [
+        (bash("rm *.log"), "`*`"),
+        (bash("git push:*"), "`*`"),
+        (bash("   "), "empty"),
+        (edit(r.clone()), "workspace itself"),
+        (edit(absolute("")), "filesystem root"),
+        (ToolCall::Edit { file_path: None }, "no path"),
+    ] {
+        let error = RuleSet::new(&r).always_rule(&call).unwrap_err();
+        assert!(error.contains(reason), "{call:?}: {error}");
+    }
+    // From the session worktree, the rule is the root's relative path.
+    let wt = std::env::temp_dir().join("gvade-approval").join("wt");
+    let set = RuleSet::new(&r).with_worktree(&wt);
+    assert_eq!(
+        set.always_rule(&edit(wt.join("src/a.rs"))),
+        Ok("Edit(/src/a.rs)".to_owned())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_always_rule_through_a_link_out_of_the_workspace_allows_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path().join("repo");
+    let outside = dir.path().join("outside");
+    fs::create_dir_all(&r).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, r.join("out")).unwrap();
+    let call = edit(r.join("out/x"));
+    let mut set = RuleSet::new(&r);
+    let text = set.always_rule(&call).unwrap();
+    assert_eq!(text, "Edit(/out/x)");
+    set.add(Source::Personal, Behavior::Allow, &text).unwrap();
+    assert!(!is_allow(&set.decide(&call)));
+}
+
+#[test]
+fn escaped_path_patterns_are_understood() {
+    let mut set = set_with(Behavior::Allow, r"Edit(/a\*b)");
+    assert!(is_allow(&set.decide(&edit(root().join("a*b")))));
+    assert!(!is_allow(&set.decide(&edit(root().join("axb")))));
+    for (rule, reason) in [(r"Edit(/a\/b)", "`\\`"), (r"Edit(/a\)", "`\\`")] {
+        let error = set.add(Source::Repo, Behavior::Allow, rule).unwrap_err();
+        assert!(error.contains(reason), "{rule}: {error}");
+    }
+}
+
+/// Review of A2: deny and ask rules see a worktree path as given too, not only moved onto the root.
+#[test]
+fn deny_rules_naming_the_worktree_itself_still_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    let wt = dir.path().join("wt");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&wt).unwrap();
+    let mut set = RuleSet::new(&root)
+        .with_home(Some(dir.path()))
+        .with_worktree(&wt);
+    set.add(Source::Repo, Behavior::Allow, "Edit").unwrap();
+    set.add(
+        Source::Repo,
+        Behavior::Deny,
+        &format!("Edit({}/x)", root_pattern(&wt)),
+    )
+    .unwrap();
+    set.add(Source::Repo, Behavior::Ask, "Edit(~/wt/y)")
+        .unwrap();
+    assert!(matches!(set.decide(&edit(wt.join("x"))), Decision::Deny(_)));
+    assert!(matches!(set.decide(&edit(wt.join("y"))), Decision::Ask(_)));
+    assert!(is_allow(&set.decide(&edit(wt.join("z")))));
+}
+
+/// Review of A2: a relative path is the worktree's (the root's without one), for rules and for "Always".
+#[test]
+fn relative_paths_start_at_the_worktree() {
+    let r = root();
+    let wt = std::env::temp_dir().join("gvade-approval").join("wt");
+    let mut set = RuleSet::new(&r).with_worktree(&wt);
+    set.add(Source::Repo, Behavior::Allow, "Edit(/src/**)")
+        .unwrap();
+    assert!(is_allow(&set.decide(&edit(PathBuf::from("src/a.rs")))));
+    let relative = edit(PathBuf::from("src/a.rs"));
+    assert_eq!(set.always_rule(&relative), Ok("Edit(/src/a.rs)".to_owned()));
+    assert_eq!(
+        RuleSet::new(&r).always_rule(&relative),
+        Ok("Edit(/src/a.rs)".to_owned())
+    );
+}
+
+/// Review of A2: a name that is not UTF-8 gets no "Always" rule (read lossily, two names would share it).
+#[cfg(unix)]
+#[test]
+fn a_path_that_is_not_utf8_has_no_always_rule() {
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::OsStr::from_bytes(b"\xff");
+    let error = RuleSet::new(&root())
+        .always_rule(&edit(root().join(name)))
+        .unwrap_err();
+    assert!(error.contains("UTF-8"), "{error}");
+}
+
+/// Review of A2: only `\*`, `\?`, `\[`, `\]`, `\\` and `\ ` are escapes; a Windows-style path is a notice.
+#[test]
+fn a_windows_style_rule_is_not_understood() {
+    let mut set = RuleSet::new(&root());
+    for rule in [r"Edit(C:\Users\me\.env)", r"Read(a\b)"] {
+        let error = set.add(Source::Repo, Behavior::Deny, rule).unwrap_err();
+        assert!(error.contains("not understood"), "{rule}: {error}");
+    }
+    for rule in [r"Edit(/a\ )", r"Edit(/a\\b)", r"Edit(/\[x\])", r"Edit(/\?)"] {
+        set.add(Source::Repo, Behavior::Deny, rule).unwrap();
+    }
+}

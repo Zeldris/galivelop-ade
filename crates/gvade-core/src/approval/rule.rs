@@ -111,8 +111,23 @@ fn bash_pattern(spec: &str) -> Result<BashPattern, String> {
 }
 
 fn path_pattern(spec: &str) -> Result<PathPattern, String> {
-    if spec.contains(['[', ']', '\\']) || spec.starts_with('!') {
-        return Err("character classes, escapes and negation are not understood".to_owned());
+    // A `\` takes the next character as it is, as in `.gitignore`, but only before `*`, `?`, `[`, `]`, `\` or a
+    // space: any other (a Windows path such as `C:\Users\me\.env`) is not understood, so it gives a notice.
+    let mut chars = spec.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if !matches!(chars.next(), Some('*' | '?' | '[' | ']' | '\\' | ' ')) => {
+                return Err(
+                    "a `\\` escapes only `*`, `?`, `[`, `]`, `\\` and a space; other escapes are not understood"
+                        .to_owned(),
+                );
+            }
+            '[' | ']' => return Err("character classes are not understood".to_owned()),
+            _ => {}
+        }
+    }
+    if spec.starts_with('!') {
+        return Err("negation is not understood".to_owned());
     }
     let (base, rest, anchored) = if let Some(rest) = spec.strip_prefix("//") {
         (Base::Root, rest, true)
@@ -466,11 +481,18 @@ fn glob_parts(parts: &[String], names: &[String]) -> bool {
     }
 }
 
-/// `*` (any text) and, when `question` is set, `?` (one character) against `text`.
+/// `*` (any text) and, when `question` is set (a path), `?` (one character) and `\` (the next character as it is)
+/// against `text`.
 fn wildcard(pattern: &[char], text: &[char], question: bool) -> bool {
     match pattern.split_first() {
         None => text.is_empty(),
         Some(('*', rest)) => (0..=text.len()).any(|skip| wildcard(rest, &text[skip..], question)),
+        Some(('\\', rest)) if question => match (rest.split_first(), text.split_first()) {
+            (Some((literal, rest)), Some((t, others))) => {
+                t == literal && wildcard(rest, others, question)
+            }
+            _ => false,
+        },
         Some((c, rest)) => text.split_first().is_some_and(|(t, others)| {
             (t == c || (question && *c == '?')) && wildcard(rest, others, question)
         }),
