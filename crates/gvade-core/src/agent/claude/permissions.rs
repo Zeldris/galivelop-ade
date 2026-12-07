@@ -20,6 +20,17 @@ use super::{Shared, updates};
 const ALLOW: &str = "allow";
 const REJECT: &str = "reject";
 
+/// The tools the adapter allows without asking the policy (Q-212): they only keep the agent's own list of tasks, and
+/// Claude Code's documentation says they need no permission, yet a `can_use_tool` for `TodoWrite` was observed (version
+/// unknown; `docs/research/approvals.md`, Q1 "TodoWrite", read 2026-12-07).
+const ALLOWED_UNASKED: [&str; 5] = [
+    "TodoWrite",
+    "TaskCreate",
+    "TaskGet",
+    "TaskList",
+    "TaskUpdate",
+];
+
 /// The permission requests `claude` sends, on the thread that reads it.
 pub(super) struct Permissions {
     desk: PermissionDesk,
@@ -47,6 +58,12 @@ impl Permissions {
         };
         // A request that takes the id of one still waiting replaces it: one id, one answer.
         self.withdraw(id);
+        if let Some(tool_input) = allowed_unasked(&message["request"]) {
+            let allow = json!({"behavior": "allow", "updatedInput": tool_input});
+            // A reply that cannot be written means the process is ending, which is reported by itself.
+            let _ = input.write_line(&response(id, allow));
+            return Ok(());
+        }
         let (session_id, turn) = {
             let state = shared.lock();
             (state.session_id.clone(), state.turn)
@@ -83,6 +100,15 @@ impl Permissions {
             self.desk.withdraw(ticket);
         }
     }
+}
+
+/// The input of a request for one of [`ALLOWED_UNASKED`], which is allowed as it is.
+fn allowed_unasked(asked: &Value) -> Option<&Value> {
+    let name = asked["tool_name"].as_str()?;
+    ALLOWED_UNASKED
+        .contains(&name)
+        .then(|| asked.get("input").filter(|input| input.is_object()))
+        .flatten()
 }
 
 /// The permission request of a `can_use_tool`, with the input it asks to run; `None` when something is missing. It

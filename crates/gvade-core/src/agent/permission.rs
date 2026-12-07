@@ -7,9 +7,18 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, ThreadId};
 
 use super::acp::{
-    PermissionOptionId, RequestPermissionOutcome, RequestPermissionRequest,
+    CurrentModeUpdate, PermissionOptionId, RequestPermissionOutcome, RequestPermissionRequest,
     SelectedPermissionOutcome,
 };
+
+/// The `_meta` key of a [`CurrentModeUpdate`] whose mode lets the agent approve its own edits or commands, which the
+/// ADE never selects (done-when 8 of T8); its value is the warning to show.
+pub const AUTO_APPROVE_WARNING: &str = "gvade/autoApproveWarning";
+
+/// The warning a mode update carries, when its mode lets the agent approve its own calls.
+pub fn auto_approve_warning(update: &CurrentModeUpdate) -> Option<&str> {
+    update.meta.as_ref()?.get(AUTO_APPROVE_WARNING)?.as_str()
+}
 
 /// Decides on permission requests. It is called on the thread that reads the agent, so it must not block: a
 /// decision that takes time keeps the [`PermissionReply`] and uses it later. Dropping the reply leaves the request
