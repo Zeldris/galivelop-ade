@@ -34,6 +34,9 @@ pub mod time;
 /// The file tree of a workspace and its keyboard moves.
 pub mod tree;
 
+/// The trust gate: the repo files each agent loads, their hashes, and what the person trusted.
+pub mod trust;
+
 /// The sections of the welcome screen and its filter.
 pub mod welcome;
 
