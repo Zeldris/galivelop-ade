@@ -192,6 +192,8 @@ What is still open; the log only points here. Add and remove items in this file.
 
 - `RuleSet::always_rule` takes one call: chunk E must not build "Always" from only the first location of a request with several.
 - `updates::locations` hardcodes Claude tool names (`file_path`, `notebook_path`) with no dated source; add it to `docs/research/approvals.md`.
+- D2a fixes: the 9 new trust tests went red only by not compiling (API change), none by an assertion; no negative test that `Shown` cannot be built outside `gate()`; check whether this repo's own hooks give "command not understood" markers (D2b, when the dialog shows them). Sources of `HOOK_SETTINGS`, the workspace variables and `context.fileName` are [U, 2026-12-07]: verify with web access.
+- Trust list: `CLAUDE.md`/`GEMINI.md` of subfolders are not listed [U].
 - Trust list, not covered yet (D2a): `statusLine.command`, `apiKeyHelper`/`headersHelper`, `command`/`args` of `.mcp.json`, hooks in skill and agent frontmatter, Codex hooks.
 
 ## Workflow (for the workflow repo)

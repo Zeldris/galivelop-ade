@@ -1151,3 +1151,4 @@
 {"agent":"gw-reviewer","branch":"t8-approvals","cacheRead":130809,"cacheWrite":12746,"date":"2026-12-07","input":6,"model":"claude-opus-5-5","output":10344,"recorded":"2026-12-07T11:28:33Z","refs":["T8"],"session":"4c11cec0"}
 {"agent":"gw-worker","branch":"t8-approvals","cacheRead":1281246,"cacheWrite":13171,"date":"2026-12-07","input":26,"model":"claude-sonnet-5-5","output":5977,"recorded":"2026-12-07T11:28:33Z","refs":["T8"],"session":"4c11cec0"}
 {"agent":"main","branch":"t8-approvals","cacheRead":2167941,"cacheWrite":22697,"date":"2026-12-07","input":78,"model":"claude-sonnet-5-5","output":8177,"recorded":"2026-12-07T11:28:33Z","refs":["T8"],"session":"4c11cec0"}
+{"agent":"gw-worker","branch":"t8-approvals","cacheRead":811856,"cacheWrite":177045,"date":"2026-12-07","input":44,"model":"claude-sonnet-5-5","output":45998,"recorded":"2026-12-07T12:50:05Z","refs":["T8"],"session":"4c11cec0"}
