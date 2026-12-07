@@ -2065,7 +2065,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-230
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-07
 - Question: T8 D2b review (serious): the gate hashes the root's working tree, but the agent runs in a new worktree checked out from HEAD, so an uncommitted edit or deletion of a committed hook/CLAUDE.md hides what the session really reads. How should the gate cover it? a) gate after creating the worktree (root + worktree files, Cancel removes the worktree); b) before creating it, also hash HEAD's version of each agent file and list it when it differs; c) refuse to start while agent files have uncommitted changes
 - Recommendation: a) After creating the session worktree, gate the root's files plus the new worktree's files (keyed by the root, worktree entries shown apart); the dialog shows both; Cancel removes the new worktree
+- Answer: a
+- Answered: 2026-12-07
