@@ -184,6 +184,7 @@ What is still open; the log only points here. Add and remove items in this file.
 
 - `crates/gvade-core/src/session/lock.rs` (`same_path`): canonicalises both sides but falls back to the raw path when one is gone, so on Windows a deleted worktree (`C:/…` from git against `\\?\C:\…` or a different case) may not match. Fix: canonicalise the parent and keep the missing leaf, as the `canon` helper of `crates/gvade-core/tests/session_cleanup.rs` does; test on the Windows CI with a gone folder.
 - `crates/gvade/src/model.rs` (`submit_new_session`): Enter or Create while the dialog's preview is pending is dropped without a word (the button is disabled, but Enter on a field is not); seen as a Windows CI timeout in `enter_on_a_bad_name_shows_why_in_the_dialog`. Fix: keep the request and submit when the preview lands, or show «waiting for the preview».
+- Flaky test: `agent_contract.rs:385` `a_version_that_never_comes_is_given_up_with_everything_it_started` waits only 5 s for the killed grandchild; red on CI run 47926121141 (`104b296`), green on rerun. Fix: wait longer (or poll on exit) before asserting.
 
 ## T8 wave 1 (minor, from the reviews)
 
@@ -210,15 +211,10 @@ What is still open; the log only points here. Add and remove items in this file.
 - T8 B1 review: hook stdout/stderr buffers have no size limit, so a hook that floods its output grows memory until it ends.
 - T8 B1 review: a `try_wait` error is reported as `GuardNotice::NotStarted`, not as its own notice.
 - T8 B1 review: on Windows `taskkill /T` cannot reach a process whose parent already ended (`x & exit 0` past the timeout); a Job object would; on unix a process that leaves the group (`setsid`) still holds the pipes and its reader thread is left behind.
-
-## Workflow (for the workflow repo)
-
 - D2b minors (review `4993b56`): `Model::new` and `app`/`app_with`/`app_offering` default to `TrustGate::Off` (fail open for a new constructor; default to `Unavailable`, tests opt into `Off`); Gemini system settings paths in `sessions.rs` cite only Q-229, no date or source (check on real installs, also `system-defaults.json`/`GEMINI_CLI_SYSTEM_DEFAULTS_PATH` and `%ProgramData%`); `trust.json` path built by hand beside the state file instead of `TrustStore::in_config_dir`, `trust_gate()` untested.
 - D2b leftovers (`85eb6de`): a start whose gate answer arrives after `end_all` can open the dialog during exit and leave its worktree; the trust-after-close and late-start discard paths in `model.rs` have no test red without them; no gate `TrustError` test after the worktree is prepared; the core trust unit test uses a fixed temp folder per process; trust records from before the worktree entries ask once more.
 - E1 minors (review of `agent/T8-e1-policy`, `b38cbf5`): `RuleSet::notices()` is never surfaced, so an unreadable settings file silently turns its allows off (forward to `Model::notices` in E2); `session_policy.rs` leaves NoAllowOnce, deny without reject-once (cancel) and Unmapped untested, and the production loader `sessions::session_rules` is never exercised (tests inject their own).
 - E2a minors (review of `agent/T8-e2a-always`): keeping an ended session's last rule notices (`model.rs`, taken before the queue removal) has no test; the rules file is written synchronously on the UI thread on an Always press (small file, but a slow config folder would stall the pane).
-- T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand. Fix: let merge-branch commit or carry the ledger itself.
-- T7 (flaky test): `agent_contract.rs:385` `a_version_that_never_comes_is_given_up_with_everything_it_started` waits only 5 s for the killed grandchild; red on CI run 47926121141 (`104b296`), green on rerun. Fix: wait longer (or poll on exit) before asserting.
 - T8 B2 review: when a session's guard queue is dropped, jobs still waiting load settings and run their hooks before `queue.upgrade()` fails, so the cancel arrives n×timeout late; check the weak ref before `(guards.load)()` (`gvade/src/sessions.rs` ~359).
 - T8 B2 review: no test reaches the production wiring (`launch_with` passing agent id and trust to `session_guards`); add one through `launch_trusted` with an untrusted settings file (hook not run, request NotChecked).
 - T8 B2 review: `Model::trust` defaults to `TrustGate::Off`, which now also runs untrusted repo hooks; make the default `Unavailable` and set Off only in test builders (`gvade/src/model.rs` ~850). The real app is safe (`window()` uses `trust_gate`).
@@ -226,3 +222,7 @@ What is still open; the log only points here. Add and remove items in this file.
 - T8 B2 review: Claude is detected by the string `"claude"`; key on `Way::Claude` or a shared constant. `Resolver::Guard` allow arms (sessions.rs ~445, `strings::allowed_by`) are dead code.
 - T8 B2 review: with rules not checked and a guard asking, the result is NotChecked and the guard's message never reaches the box.
 - T8 B2 review: settings are read from the workspace root but hook scripts run from the worktree copy, hashed at the gate (Q-230) but not re-hashed per request as the settings file is.
+
+## Workflow (for the workflow repo)
+
+- T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand. Fix: let merge-branch commit or carry the ledger itself.
