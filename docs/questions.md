@@ -2206,3 +2206,31 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: to the workflow: whole-read.py also warns on the 3rd read of the same record file (task, pending, questions) in a session, and merge-branch.sh --help says what it does so the script is not read
 - Answer: a
 - Answered: 2026-12-08
+
+## Q-246
+- Refs: T8
+- Status: open
+- Asked: 2026-12-08
+- Question: Retro T8 P1: pending.md's Workflow section holds project code minors (D2b, E1, E2a, 7 T8 B2 review, T7 flaky test). Move them?
+- Recommendation: a: move them to the T8/T7 sections; keep only the merge-branch.sh ledger item under Workflow
+
+## Q-247
+- Refs: T8
+- Status: open
+- Asked: 2026-12-08
+- Question: Retro T8 P2: tools/cargo.sh picks the host cargo even without a C linker, so every push needs ~/.cargo/bin out of PATH. Fall back to the box when cc is missing?
+- Recommendation: a: host cargo only with cc present, else the gvade-build box
+
+## Q-248
+- Refs: T8
+- Status: open
+- Asked: 2026-12-08
+- Question: Retro T8 P3: sweep task for the hook-guard minors (guard.rs, sessions.rs: 13 open) and T8 model.rs minors into T40?
+- Recommendation: a: T41 in 0.2 for the 13 guard.rs/sessions.rs minors; the T8 model.rs minors join T40
+
+## Q-249
+- Refs: T8
+- Status: open
+- Asked: 2026-12-08
+- Question: Retro T8 P4: send the workflow items (Q-243..Q-245, merge-branch ledger, Workflow-section safeguard) to the gw repo with gvsd send?
+- Recommendation: a: send the five workflow items of the retro to gw with gvsd send
