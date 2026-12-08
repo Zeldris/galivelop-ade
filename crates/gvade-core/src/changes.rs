@@ -445,6 +445,8 @@ fn diff_args<'a>(extra: &[&'a str], revisions: &[&'a str]) -> Vec<&'a str> {
         "-M",
         "--no-color",
         "--no-relative",
+        // `diff.submodule=log` would print a `Submodule` log with no `diff --git` header to pair.
+        "--submodule=short",
         "--src-prefix=a/",
         "--dst-prefix=b/",
     ];
