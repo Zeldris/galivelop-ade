@@ -162,7 +162,7 @@ fn path_pattern(spec: &str) -> Result<PathPattern, String> {
 }
 
 /// The text as compared: lower case where the system ignores case (Windows).
-fn fold(text: &str) -> String {
+pub(super) fn fold(text: &str) -> String {
     if cfg!(windows) {
         text.to_lowercase()
     } else {
@@ -172,6 +172,11 @@ fn fold(text: &str) -> String {
 
 /// A path as compared: its components, with `.` and `..` resolved and the root dropped, case-folded.
 pub(super) fn components(path: &Path) -> Vec<String> {
+    as_given(path).iter().map(|part| fold(part)).collect()
+}
+
+/// [`components`] before case folding, part for part: what a rule written from the path shows.
+pub(super) fn as_given(path: &Path) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     for component in path.components() {
         match component {
@@ -188,7 +193,7 @@ pub(super) fn components(path: &Path) -> Vec<String> {
             Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
         }
     }
-    parts.iter().map(|part| fold(part)).collect()
+    parts
 }
 
 /// Where relative patterns and `~/` patterns start.

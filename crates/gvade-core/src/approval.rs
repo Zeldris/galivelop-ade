@@ -324,14 +324,18 @@ impl RuleSet {
                     return Err("the path is not valid UTF-8".to_owned());
                 }
                 let path = self.base().join(path);
-                let parts = rule::components(&self.onto_root(&path, false));
+                // Compared folded (Windows ignores case), written as given: the rule keeps the call's case.
+                let given = rule::as_given(&self.onto_root(&path, false));
+                let parts: Vec<String> = given.iter().map(|part| rule::fold(part)).collect();
                 let pattern = match parts.strip_prefix(&self.root[..]) {
-                    Some(inside) if !inside.is_empty() => format!("/{}", escape_parts(inside)),
+                    Some(inside) if !inside.is_empty() => {
+                        format!("/{}", escape_parts(&given[self.root.len()..]))
+                    }
                     Some(_) => return Err("the call names the workspace itself".to_owned()),
                     None if parts.is_empty() => {
                         return Err("the call names the filesystem root".to_owned());
                     }
-                    None => format!("//{}", escape_parts(&parts)),
+                    None => format!("//{}", escape_parts(&given)),
                 };
                 format!("{}({pattern})", call.name())
             }
