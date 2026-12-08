@@ -6,6 +6,9 @@ pub mod agent;
 /// The approval rules of a workspace, in Claude Code's syntax, and how an agent's request is read against them.
 pub mod approval;
 
+/// What an agent session changed in its worktree: uncommitted hunks and session commits (T9).
+pub mod changes;
+
 /// Reading a file of a workspace for the read-only view.
 pub mod content;
 
