@@ -63,9 +63,6 @@ pub(super) fn parse_raw(output: &[u8]) -> Result<Vec<RawEntry>, String> {
         } else {
             (None, first)
         };
-        if status == b'U' {
-            continue;
-        }
         entries.push(RawEntry {
             old_mode: mode(old_mode)?,
             new_mode: mode(new_mode)?,
@@ -77,6 +74,22 @@ pub(super) fn parse_raw(output: &[u8]) -> Result<Vec<RawEntry>, String> {
         });
     }
     Ok(entries)
+}
+
+/// Splits off the unmerged paths: git lists one with a `U` entry, maybe a second entry of the same path, and a
+/// combined (`diff --cc`) patch that is not paired; each unmerged path is returned once, in order.
+pub(super) fn split_unmerged(entries: Vec<RawEntry>) -> (Vec<RawEntry>, Vec<Vec<u8>>) {
+    let mut unmerged: Vec<Vec<u8>> = Vec::new();
+    for entry in &entries {
+        if entry.status == b'U' && !unmerged.contains(&entry.path) {
+            unmerged.push(entry.path.clone());
+        }
+    }
+    let entries = entries
+        .into_iter()
+        .filter(|entry| !unmerged.contains(&entry.path))
+        .collect();
+    (entries, unmerged)
 }
 
 /// The patch split into one section per `diff --git` header; combined sections (`diff --cc`) are dropped.

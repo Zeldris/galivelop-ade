@@ -467,6 +467,7 @@ fn diff_files(
         &diff_args(&["--raw", "-z", "--no-abbrev"], revisions),
     )?;
     let entries = parse::parse_raw(&raw).map_err(ChangesError::Unexpected)?;
+    let (entries, unmerged) = parse::split_unmerged(entries);
     let patch = git.read(worktree, &diff_args(&["--patch", "--unified=3"], revisions))?;
     let mut sections = parse::split_sections(&patch).into_iter();
     let mut files = Vec::new();
@@ -498,6 +499,14 @@ fn diff_files(
             "more patches than files".to_owned(),
         ));
     }
+    files.extend(unmerged.iter().map(|path| FileChange {
+        path: path_from(path),
+        old_path: None,
+        status: Status::Conflicted,
+        mode: None,
+        symlink: None,
+        body: Body::Text(Vec::new()),
+    }));
     Ok(files)
 }
 
