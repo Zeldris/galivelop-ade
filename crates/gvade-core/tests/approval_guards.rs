@@ -2,7 +2,7 @@
 //! mapped request as Claude runs them, with scratch hook commands in a temporary workspace.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gvade_core::approval::{
@@ -275,7 +275,7 @@ fn the_hook_reads_claudes_json_in_the_worktree() {
     );
     #[cfg(unix)]
     assert_eq!(
-        Path::new(
+        std::path::Path::new(
             fs::read_to_string(setup.worktree.join("cwd.txt"))
                 .unwrap()
                 .trim()
