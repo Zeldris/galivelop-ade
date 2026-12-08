@@ -2182,21 +2182,27 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-243
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: Gasto T8, sesion principal: 10 sesiones, 731 llamadas, 61M de entrada (53 % de los 116M de T8), contexto medio 84k, techos de 116k y 7 compactaciones (presupuesto 2). La regla 'tras mergear un chunk con el contexto por encima de 80k, pedir /clear' ya esta en gw-orchestrate-dealer.md y no se cumplio. Bajar el medio a ~68k ahorraria ~12M por tarea como T8. Riesgo: un /clear pierde decisiones no escritas; contrapeso: el log al dia antes del /clear (ya es regla) y recover.py --state.
 - Recommendation: a: send it to the workflow (retro, For Galivelop-workflow): after merge-branch.sh or a push, a hook that prints the context estimate when it passes 80k and asks to log and /clear
+- Answer: a
+- Answered: 2026-12-08
 
 ## Q-244
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: Gasto T8, workers: ~55M (47 %). Cada worker hizo 40-88 llamadas con contexto medio de 62-76k; el de E3 + Q-235 llego a 88 llamadas y 5,8M. Partir esos chunks a la mitad bajaria el contexto medio a ~45k: ~8-10M por tarea. Riesgo: mas briefs (14k de arranque cada uno) y mas merges y reviews; contrapeso: cortar siempre por grupo de 'done when', para que el review siga teniendo sentido.
 - Recommendation: a: in .claude/gw/gw-orchestrate-dealer.md, one done-when group per chunk and no extra question bundled into it; to the workflow, a gw-worker hook that warns at 40 calls to commit and hand back (the brief cap is not enforced)
+- Answer: a
+- Answered: 2026-12-08
 
 ## Q-245
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: Gasto T8, relecturas: T8.md se leyo 7-12 veces por sesion (85-169k arrastrados), pending.md 4-7 y questions.md 4; ademas merge-branch.sh se leyo 4 veces (105k) y el SKILL.md del dealer entero (126k) para entender como funcionan. Las reglas (leer por seccion, una vez) ya existen. Ahorro: ~3-4M por tarea. Riesgo: bajo (es un aviso, no un bloqueo).
 - Recommendation: a: to the workflow: whole-read.py also warns on the 3rd read of the same record file (task, pending, questions) in a session, and merge-branch.sh --help says what it does so the script is not read
+- Answer: a
+- Answered: 2026-12-08

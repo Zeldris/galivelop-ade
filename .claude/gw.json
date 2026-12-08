@@ -523,6 +523,9 @@
     ".pdf",
     ".ipynb"
   ],
+  "gvsd": {
+    "enabled": true
+  },
   "wholeReadDenyPaths": {},
   "otherRepoReadWarn": true,
   "wholeReadRepeatOnly": true,
