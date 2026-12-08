@@ -325,14 +325,20 @@ impl RuleSet {
                 }
                 let path = self.base().join(path);
                 // Compared folded (Windows ignores case), written as given: the rule keeps the call's case.
-                let given = rule::as_given(&self.onto_root(&path, false));
+                let onto = self.onto_root(&path, false);
+                let given = rule::as_given(&onto);
                 let parts: Vec<String> = given.iter().map(|part| rule::fold(part)).collect();
+                // On Windows the first part is the drive (`C:`): a path holding only it is the filesystem root.
+                let drive = matches!(
+                    onto.components().next(),
+                    Some(std::path::Component::Prefix(_))
+                );
                 let pattern = match parts.strip_prefix(&self.root[..]) {
                     Some(inside) if !inside.is_empty() => {
                         format!("/{}", escape_parts(&given[self.root.len()..]))
                     }
                     Some(_) => return Err("the call names the workspace itself".to_owned()),
-                    None if parts.is_empty() => {
+                    None if parts.len() <= usize::from(drive) => {
                         return Err("the call names the filesystem root".to_owned());
                     }
                     None => format!("//{}", escape_parts(&given)),
