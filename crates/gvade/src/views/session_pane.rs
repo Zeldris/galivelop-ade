@@ -51,7 +51,8 @@ impl Component for SessionPane {
         let changes = (has_worktree && *tab.read() == Tab::Changes).then(|| {
             rect()
                 .expanded()
-                .key(view.record.id.clone())
+                // Its own key: the input box below is keyed by the bare id, and siblings may not share one.
+                .key(format!("changes {}", view.record.id))
                 .child(ChangesTab {
                     worktree: view.record.worktree.clone(),
                     base_commit: view.record.base_commit.clone(),

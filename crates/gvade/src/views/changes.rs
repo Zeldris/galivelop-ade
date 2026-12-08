@@ -43,14 +43,18 @@ impl Component for ChangesTab {
         let worktree = self.worktree.clone();
         let base = self.base_commit.clone();
         let branch = self.base_branch.clone();
+        // Scoped to this tab: leaving it (another tab, another session) cancels the read, and a read that ends after
+        // the tab is gone writes nothing.
         use_hook(move || {
-            spawn_in_window(async move {
+            spawn(async move {
                 let read = blocking::unblock(move || {
                     changes::read(&GitCli::default(), &worktree, &base, branch.as_deref())
                         .map_err(|error| error.to_string())
                 })
                 .await;
-                loaded.set(Some(read.map(Rc::new)));
+                if let Some(mut slot) = loaded.try_write() {
+                    *slot = Some(read.map(Rc::new));
+                }
             });
         });
         let body = match &*loaded.read() {
@@ -102,6 +106,7 @@ impl Component for ChangesView {
         let selected = use_state(|| first);
         let open = use_state(HashSet::<usize>::new);
         let whole = use_state(HashMap::<Pick, Whole>::new);
+        let loading = use_state(HashSet::<Pick>::new);
         let changes = &self.changes;
 
         let mut rows = vec![section(strings::UNCOMMITTED_CHANGES)];
@@ -163,6 +168,14 @@ impl Component for ChangesView {
                         (&commit.files[f], Some(commit.sha.clone()))
                     }
                 };
+                let show = ShowAnyway {
+                    worktree: self.worktree.clone(),
+                    sha,
+                    path: file.path.clone(),
+                    pick,
+                    whole,
+                    loading,
+                };
                 match whole.read().get(&pick) {
                     Some(Ok(Some(read))) => file_diff(read, None),
                     Some(Ok(None)) => vec![
@@ -174,23 +187,15 @@ impl Component for ChangesView {
                         .into_element(),
                     ],
                     Some(Err(error)) => {
-                        let mut lines = file_diff(file, None);
+                        // The button stays so the read can be tried again.
+                        let mut lines = file_diff(file, Some(show));
                         lines.push(
                             text(strings::changes_failed(error), LETRA_85, OSCURO.tinta)
                                 .into_element(),
                         );
                         lines
                     }
-                    None => {
-                        let show = ShowAnyway {
-                            worktree: self.worktree.clone(),
-                            sha,
-                            path: file.path.clone(),
-                            pick,
-                            whole,
-                        };
-                        file_diff(file, Some(show))
-                    }
+                    None => file_diff(file, Some(show)),
                 }
             }
         };
@@ -340,6 +345,8 @@ struct ShowAnyway {
     path: PathBuf,
     pick: Pick,
     whole: State<HashMap<Pick, Whole>>,
+    /// The files being read whole: a press while its read runs starts no other.
+    loading: State<HashSet<Pick>>,
 }
 
 impl ShowAnyway {
@@ -350,9 +357,13 @@ impl ShowAnyway {
             path,
             pick,
             mut whole,
+            mut loading,
         } = self;
         let name = format!("{} {}", strings::SHOW_ANYWAY, path.to_string_lossy());
         action(strings::SHOW_ANYWAY, move || {
+            if !loading.write().insert(pick) {
+                return;
+            }
             let (worktree, sha, path) = (worktree.clone(), sha.clone(), path.clone());
             spawn_in_window(async move {
                 let read = blocking::unblock(move || {
@@ -364,7 +375,13 @@ impl ShowAnyway {
                         .map_err(|error| error.to_string())
                 })
                 .await;
-                whole.write().insert(pick, read);
+                // The tab may be gone by now (another tab, another session): then the result is dropped.
+                if let Some(mut loading) = loading.try_write() {
+                    loading.remove(&pick);
+                }
+                if let Some(mut whole) = whole.try_write() {
+                    whole.insert(pick, read);
+                }
             });
         })
         .named(name)

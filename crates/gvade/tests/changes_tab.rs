@@ -1,21 +1,31 @@
 //! The Changes tab of the session pane (T9 done-when 10-11): headless at the smallest window (stacked) and at the
 //! design size (side by side), over a temp repo with a modified file, a binary file, a too-large file and a session
-//! commit.
+//! commit; then mounted in the session pane, where the tab is offered only while the worktree exists.
 
 #[path = "../../gvade-core/tests/common/mod.rs"]
 mod common;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::*;
 use freya::prelude::*;
 use freya_testing::prelude::*;
+use gvade::model::Model;
 use gvade::strings;
 use gvade::views::changes::ChangesView;
+use gvade::views::session_pane::SessionPane;
+use gvade_core::agent::acp::SessionId;
+use gvade_core::agent::permission::PermissionPolicy;
+use gvade_core::agent::{Agent, AgentError, AgentEvent};
 use gvade_core::changes::{self, Changes};
 use gvade_core::git::GitCli;
+use gvade_core::session::{LiveSession, SessionRecord, create_session};
+use gvade_core::tokens::{OSCURO, Rgba};
+use gvade_core::workspace::Workspace;
 use tempfile::TempDir;
 
 #[derive(Clone, Copy, Debug)]
@@ -172,4 +182,173 @@ fn a_too_large_file_says_its_counts() {
     });
     let said = said.expect("the line of a file past the limits");
     assert!(said.contains(" -0"), "{said}");
+}
+
+/// The label `text` drawn in `ink`.
+fn shows_in(runner: &TestingRunner, text: &str, ink: Rgba) -> bool {
+    let ink: Color = Color::from_argb(ink.a, ink.r, ink.g, ink.b);
+    runner
+        .find(|_, element| {
+            Label::try_downcast(element).filter(|label| {
+                label.text == text && label.text_style_data.color == Some(ink.into())
+            })
+        })
+        .is_some()
+}
+
+#[test]
+fn a_staged_hunk_is_marked_accepted_and_the_lines_have_their_colours() {
+    let dir = scratch();
+    let root = repo(dir.path(), "project");
+    write(&root, "a.txt", "old\nsame\n");
+    commit(&root, "a");
+    let base = git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+    write(&root, "a.txt", "new\nsame\n");
+    git(&root, &["add", "a.txt"]);
+    let changes = changes::read(&GitCli::default(), &root, &base, None).expect("read");
+    let runner = window(&root, changes, (1280., 800.));
+    assert!(
+        shows_in(&runner, "@@ -1,2 +1,2 @@", OSCURO.tinta_2),
+        "header"
+    );
+    assert!(
+        shows_in(&runner, strings::HUNK_ACCEPTED, OSCURO.tinta),
+        "accepted mark"
+    );
+    assert!(shows_in(&runner, "+new", OSCURO.estado.hecho), "added");
+    assert!(shows_in(&runner, "-old", OSCURO.peligro), "removed");
+    assert!(shows_in(&runner, " same", OSCURO.tinta), "context");
+}
+
+struct Fake;
+
+impl Agent for Fake {
+    fn start_session(
+        &mut self,
+        _: &Path,
+        _: Arc<dyn PermissionPolicy>,
+    ) -> Result<Receiver<AgentEvent>, AgentError> {
+        Err(AgentError::AlreadyStarted)
+    }
+    fn session_id(&self) -> Option<SessionId> {
+        None
+    }
+    fn prompt(&mut self, _: &str) -> Result<(), AgentError> {
+        Ok(())
+    }
+    fn cancel(&mut self) -> Result<(), AgentError> {
+        Ok(())
+    }
+    fn close(&mut self) -> Result<(), AgentError> {
+        Ok(())
+    }
+}
+
+/// A model with one live session open in its pane, whose worktree has an uncommitted change, and that worktree.
+fn opened_session() -> (Model, PathBuf, TempDir) {
+    let dir = scratch();
+    let root = repo(dir.path(), "project");
+    let root = Workspace::open(&GitCli::default(), &root)
+        .expect("opens")
+        .root;
+    let mut model = Model::load(Arc::new(GitCli::default()), None);
+    model.open(&root).expect("opens");
+    while model.has_jobs() {
+        for job in model.take_jobs() {
+            let outcome = std::thread::spawn(move || job.run()).join().expect("job");
+            model.apply(outcome);
+        }
+    }
+    let created = create_session(&GitCli::default(), &root, "work").expect("created");
+    write(&created.worktree, "only-here.txt", "x\n");
+    let (_sender, receiver) = mpsc::channel();
+    let live = LiveSession::new("one", &root, &created.worktree, Box::new(Fake), receiver);
+    let worktree = created.worktree.clone();
+    let record = SessionRecord {
+        id: "one".to_owned(),
+        name: "work".to_owned(),
+        agent: "fake".to_owned(),
+        workspace_root: root,
+        worktree: created.worktree,
+        branch: created.branch,
+        base_commit: created.base_commit,
+        base_branch: created.base_branch,
+        created: SystemTime::now(),
+        ended: None,
+        state: None,
+        agent_session_id: None,
+    };
+    model.add_live_session(record, live);
+    model.open_session("one");
+    (model, worktree, dir)
+}
+
+fn pane(model: Model) -> TestingRunner {
+    let model = std::cell::RefCell::new(Some(model));
+    let (mut runner, ()) = TestingRunner::new(
+        move || {
+            let taken = model.borrow_mut().take();
+            let shared = use_state(|| taken.expect("the model is taken once"));
+            use_provide_context(move || shared);
+            rect().expanded().child(SessionPane)
+        },
+        (1280., 800.).into(),
+        |_| {},
+        1.,
+    );
+    runner.sync_and_update();
+    runner.sync_and_update();
+    runner
+}
+
+#[test]
+fn the_pane_offers_the_changes_tab_and_switches_to_it_and_back() {
+    let (model, _worktree, _dir) = opened_session();
+    let mut runner = pane(model);
+    let changes_tab = strings::tab_name(strings::CHANGES_TAB, false);
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
+    assert!(bounds(&runner, &changes_tab).is_some());
+    press(&mut runner, &changes_tab);
+    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB, true)).is_some());
+    wait(
+        &mut runner,
+        "the changes read off the UI thread",
+        |runner| shows(runner, "only-here.txt"),
+    );
+    press(
+        &mut runner,
+        &strings::tab_name(strings::TRANSCRIPT_TAB, false),
+    );
+    assert!(!shows(&runner, "only-here.txt"), "the transcript is back");
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
+}
+
+#[test]
+fn without_its_worktree_the_session_has_no_changes_tab() {
+    let (model, worktree, _dir) = opened_session();
+    std::fs::remove_dir_all(&worktree).expect("removed");
+    let runner = pane(model);
+    assert!(
+        bounds(&runner, strings::SESSION_PANE).is_some(),
+        "the pane is there"
+    );
+    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB, false)).is_none());
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_none());
+}
+
+#[test]
+fn leaving_the_tab_while_it_reads_does_not_crash() {
+    let (model, _worktree, _dir) = opened_session();
+    let mut runner = pane(model);
+    press(&mut runner, &strings::tab_name(strings::CHANGES_TAB, false));
+    assert!(shows(&runner, strings::CHANGES_LOADING), "still reading");
+    press(
+        &mut runner,
+        &strings::tab_name(strings::TRANSCRIPT_TAB, false),
+    );
+    // The read ends after the tab is gone: its result must find nothing to write, not a dropped state.
+    std::thread::sleep(Duration::from_millis(1500));
+    runner.poll_n(Duration::from_millis(5), 20);
+    runner.sync_and_update();
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
 }
