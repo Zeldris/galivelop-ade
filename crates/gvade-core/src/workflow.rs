@@ -5,6 +5,8 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
+use regex::Regex;
+
 /// The most a source file may hold; a bigger one is not read.
 pub const SOURCE_LIMIT: usize = 1024 * 1024;
 
@@ -298,6 +300,68 @@ pub(crate) fn read_paths(root: &Path, notices: &mut Vec<Notice>) -> Paths {
     paths
 }
 
+/// The workflow schema's default `taskId`: a capital letter, digits and maybe a lower-case letter.
+const DEFAULT_TASK_ID: &str = r"[A-Z]\d+[a-z]?";
+
+/// The log's task row of a workflow repo and the task in progress it names.
+pub(crate) struct LogTask {
+    /// The task row, as plain text.
+    pub(crate) row: String,
+    /// The id of the task in progress, see [`task_in_progress`].
+    pub(crate) id: Option<String>,
+    /// `commitFormat` is `conventional`.
+    pub(crate) conventional: bool,
+}
+
+/// Whether `root` has the workflow's settings file, which makes it a workflow repo.
+pub(crate) fn is_workflow_repo(root: &Path) -> bool {
+    root.join(CONFIG_PATH).is_file()
+}
+
+/// The task row of the log of the workflow repo at `root`; `None` outside a workflow repo or without a task row.
+pub(crate) fn log_task(root: &Path) -> Option<LogTask> {
+    if !is_workflow_repo(root) {
+        return None;
+    }
+    let row = read_card(root, None).task?;
+    let paths = read_paths(root, &mut Vec::new());
+    let pattern = paths
+        .task_id
+        .as_deref()
+        .and_then(|pattern| Regex::new(pattern).ok())
+        .unwrap_or_else(|| Regex::new(DEFAULT_TASK_ID).expect("the default pattern"));
+    Some(LogTask {
+        id: task_in_progress(&row, &pattern),
+        row,
+        conventional: paths.conventional,
+    })
+}
+
+/// The id of the task in progress in a task row: the first id after an "in progress" (or "en curso") marker, none
+/// when the marker is followed by no id, and the row's first id when it has no marker.
+pub(crate) fn task_in_progress(row: &str, pattern: &Regex) -> Option<String> {
+    let marker = Regex::new(r"(?i)in progress|en curso").expect("the marker pattern");
+    let after = marker.find(row).map_or(row, |found| &row[found.end()..]);
+    find_id(after, pattern)
+}
+
+/// The first match of `pattern` in `text` that is a whole id: a match edge that is a word character must not touch
+/// another word character, so `T7` is not found in `T77` while `#\d+` still finds `#12` after a space.
+pub(crate) fn find_id(text: &str, pattern: &Regex) -> Option<String> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    pattern
+        .find_iter(text)
+        .find(|found| {
+            let id = found.as_str();
+            let before = text[..found.start()].chars().next_back();
+            let after = text[found.end()..].chars().next();
+            let open = !(id.chars().next().is_some_and(word) && before.is_some_and(word));
+            let close = !(id.chars().next_back().is_some_and(word) && after.is_some_and(word));
+            !id.is_empty() && open && close
+        })
+        .map(|found| found.as_str().to_owned())
+}
+
 /// The text of one source file, read as [`read_file`] does, without its byte order mark.
 fn read_source(root: &Path, relative: &str, source: Source) -> Result<String, Notice> {
     let (_, text) = read_file(root, relative, source)?;
@@ -575,6 +639,64 @@ fn open_questions(text: &str) -> Vec<Question> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn in_progress(row: &str, pattern: &str) -> Option<String> {
+        task_in_progress(row, &Regex::new(pattern).expect("a pattern"))
+    }
+
+    #[test]
+    fn the_id_after_the_in_progress_marker_wins_over_earlier_ones() {
+        let row = "`0.1` (shell). T4, T5 done. In progress: T9 (diff view)";
+        assert_eq!(in_progress(row, DEFAULT_TASK_ID).as_deref(), Some("T9"));
+        assert_eq!(
+            in_progress("T2 hecho; en curso: T3", DEFAULT_TASK_ID).as_deref(),
+            Some("T3")
+        );
+    }
+
+    #[test]
+    fn a_row_without_a_marker_gives_its_first_id() {
+        assert_eq!(
+            in_progress("F0 — the workflow", DEFAULT_TASK_ID).as_deref(),
+            Some("F0")
+        );
+        assert_eq!(in_progress("nothing yet", DEFAULT_TASK_ID), None);
+    }
+
+    #[test]
+    fn a_marker_without_an_id_after_it_gives_none_not_a_done_task() {
+        assert_eq!(
+            in_progress("T8 done. In progress: planning", DEFAULT_TASK_ID),
+            None
+        );
+    }
+
+    #[test]
+    fn the_marker_is_found_after_text_that_changes_length_when_lower_cased() {
+        // `İ` lower-cases to two characters, three bytes for its two.
+        let row = "İİİİ T1 done. IN PROGRESS: T2";
+        assert_eq!(in_progress(row, DEFAULT_TASK_ID).as_deref(), Some("T2"));
+    }
+
+    #[test]
+    fn an_id_inside_a_word_is_not_taken() {
+        assert_eq!(
+            in_progress("the A1B2C chunk, then D7", DEFAULT_TASK_ID).as_deref(),
+            Some("D7")
+        );
+    }
+
+    #[test]
+    fn a_pattern_with_a_non_word_edge_still_matches() {
+        assert_eq!(
+            in_progress("In progress: #12", r"#\d+").as_deref(),
+            Some("#12")
+        );
+        assert_eq!(
+            in_progress("work on ABC-12", r"[A-Z]+-\d+").as_deref(),
+            Some("ABC-12")
+        );
+    }
 
     #[test]
     fn plain_removes_markup_and_keeps_link_text() {

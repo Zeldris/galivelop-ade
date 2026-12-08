@@ -183,3 +183,72 @@ fn a_workflow_log_without_a_task_id_gets_an_empty_message() {
 
     assert_eq!(commit::prefilled_message(&root), "");
 }
+
+#[test]
+fn a_repo_without_gw_json_gets_an_empty_message_even_with_a_log() {
+    let temp = scratch();
+    let root = repo(temp.path(), "repo");
+    write(&root, "docs/handoff.md", &log_with_task("In progress: T9"));
+
+    assert_eq!(commit::prefilled_message(&root), "");
+}
+
+#[test]
+fn hooks_run_without_the_query_only_settings() {
+    let temp = scratch();
+    let root = repo(temp.path(), "repo");
+    hook(
+        &root,
+        "pre-commit",
+        "#!/bin/sh\n{ echo \"protocol=[${GIT_ALLOW_PROTOCOL-unset}]\"; echo \"lazy=[${GIT_NO_LAZY_FETCH-unset}]\"; echo \"config=[${GIT_CONFIG_PARAMETERS-}]\"; } > .git/hook-env.txt\n",
+    );
+    write(&root, "readme.txt", "accepted\n");
+    git(&root, &["add", "readme.txt"]);
+
+    commit::commit(&cli(), &root, "T9: env").expect("a commit");
+
+    let env = fs::read_to_string(root.join(".git/hook-env.txt")).expect("the hook ran");
+    assert!(env.contains("protocol=[unset]"), "{env}");
+    assert!(env.contains("lazy=[unset]"), "{env}");
+    assert!(!env.contains("fsmonitor"), "{env}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_that_clones_over_file_transport_lets_the_commit_through() {
+    let temp = scratch();
+    let root = repo(temp.path(), "repo");
+    let source = repo(temp.path(), "source");
+    hook(
+        &root,
+        "pre-commit",
+        &format!(
+            "#!/bin/sh\nunset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE\ngit clone --quiet \"file://{}\" .git/cloned || exit 1\n",
+            source.display()
+        ),
+    );
+    write(&root, "readme.txt", "accepted\n");
+    git(&root, &["add", "readme.txt"]);
+
+    commit::commit(&cli(), &root, "T9: clone").expect("a commit");
+
+    assert!(root.join(".git/cloned/readme.txt").is_file());
+}
+
+#[test]
+fn a_message_longer_than_a_command_line_argument_is_kept_whole() {
+    let temp = scratch();
+    let root = repo(temp.path(), "repo");
+    write(&root, "readme.txt", "accepted\n");
+    git(&root, &["add", "readme.txt"]);
+    // Past Linux's 128 KiB limit for one argument and Windows' 32 KiB command line.
+    let body = "a line of the body\n".repeat(10_000);
+    let message = format!("T9: long\n\n{body}");
+
+    commit::commit(&cli(), &root, &message).expect("a commit");
+
+    assert_eq!(
+        git(&root, &["log", "-1", "--format=%B"]),
+        message.trim_end()
+    );
+}
