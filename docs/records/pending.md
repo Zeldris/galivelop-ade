@@ -243,6 +243,15 @@ What is still open; the log only points here. Add and remove items in this file.
 - Observation: `load_whole` re-reads every file to load one.
 - Tools: something rewrites `docs/metrics/ledger.jsonl` in an agent worktree, and the worker committed it; merging then refused over the main tree's own uncommitted ledger (resolved by hand). For the retro.
 
+## T9 A2, A3, B1 (minor, from the reviews)
+
+- **A2 actions:** the clash suffix and a clock set back break "newest" patch (`actions.rs:457`); a second undo re-picks the same patch (`:240`); `read_dir` errors reported as nothing to undo (`:246`); a failed untracked delete gets the wrong error and leaves its patch behind (`:182`); raw pathspec git errors on take-back of an untracked file and on accept of an already-staged deletion (`:110`, `:118`). Findings: scratchpad `T9-A2-review/findings.md` (observations included).
+- **A3 commit:** a merge resolved wholly to HEAD's side keeps MERGE_HEAD but `diff --cached --quiet` is clean, so it is refused as NothingAccepted (`commit.rs:64`). Observations: no identity gives git's "Author identity unknown" text as Refused; `commit.gpgsign` with a slow gpg or GUI pinentry blocks `GitCli::run` (no timeout): B2 runs commit in a job; the sha returned is HEAD after hooks (a post-commit amend changes it).
+- **B1 tab:** `", selected"`, file-row and "Show anyway" names put together in the view, not in strings.rs (`changes.rs:264`, `:354`); a commit row's name never says folded/unfolded (`:319`); `worktree.is_dir()` stats the disk on every pane render (`session_pane.rs:49`); an empty added/untracked file says "No change in the content" (`changes.rs:416`). Observations: one Label per diff line in a plain ScrollView, no virtual scroll (5000 lines, unlimited after "Show anyway"); side by side picked by window width, not pane width; B2's refresh must reset the `selected` and `whole` indexes or a stale index panics (`:160`, `:162`).
+- **B1 tests missing after the fixes:** no test switches to another session while the tab reads (the test cannot write the model's State from outside the pane), and none covers the "Show anyway" retry or the ignored press while it loads (a failing `load_whole` is hard to set up). The fix commit `7aaafba` was re-made with `--no-verify` to drop the ledger (its message had passed commit-msg first).
+- **A2 stale stamp:** binary and too-large files are compared by a `stamp` (index blob, size, mtime), not a content hash: a rewrite keeping the same size within one mtime tick passes as unchanged.
+- **A3 dialog:** the new-session name suggestion now comes from the shared `workflow::task_in_progress` (gated on `.claude/gw.json`, follows `taskId`): for "T4 and T5 done. In progress: T9" it suggests `T9-` (was `T4-`).
+
 ## Workflow (for the workflow repo)
 
 - T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand; again at the PR #4 Windows fix (an uncommitted ledger blocked the merge). Fix: let merge-branch commit or carry the ledger itself.
