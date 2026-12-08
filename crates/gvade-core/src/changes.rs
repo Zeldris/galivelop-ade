@@ -32,6 +32,8 @@ pub enum Status {
     TypeChanged,
     /// Not tracked and not ignored: a new file git does not know of yet.
     Untracked,
+    /// Unmerged after a conflicting merge: listed without hunks until the conflict is resolved.
+    Conflicted,
 }
 
 /// Where a hunk stands.

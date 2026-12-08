@@ -328,3 +328,194 @@ fn an_external_diff_or_textconv_in_the_config_never_runs() {
     assert_eq!(lines[0].text, "hello");
     assert_eq!(lines[1].text, "changed");
 }
+
+/// Runs `git apply <flags> <patch>` in `root`, with the patch in a file beside the repository.
+fn apply(root: &Path, flags: &[&str], patch: &[u8]) -> std::process::Output {
+    let file = root.with_extension("patch");
+    fs::write(&file, patch).expect("the patch");
+    let file = file.to_str().expect("a UTF-8 path").to_owned();
+    let mut args = vec!["apply"];
+    args.extend_from_slice(flags);
+    args.push(&file);
+    try_git(root, &args)
+}
+
+/// A merge of `side` into `main` that stops on a conflict in `c.txt`, with `a.txt` staged beside it.
+fn conflicted_repo(parent: &Path) -> PathBuf {
+    let root = repo(parent, "project");
+    write(&root, "a.txt", &numbered(5));
+    write(&root, "c.txt", "base\n");
+    commit(&root, "base");
+    git(&root, &["checkout", "--quiet", "-b", "side"]);
+    write(&root, "c.txt", "side\n");
+    commit(&root, "side");
+    git(&root, &["checkout", "--quiet", "main"]);
+    write(&root, "c.txt", "main\n");
+    commit(&root, "main");
+    let merge = try_git(&root, &["merge", "--quiet", "side"]);
+    assert!(!merge.status.success(), "the merge conflicts");
+    write(
+        &root,
+        "a.txt",
+        &numbered(5).replace("line 3\n", "line three\n"),
+    );
+    git(&root, &["add", "a.txt"]);
+    root
+}
+
+#[test]
+fn a_conflicted_path_is_listed_without_hunks() {
+    let scratch = scratch();
+    let root = conflicted_repo(scratch.path());
+
+    let files = changes::uncommitted(&cli(), &root);
+    let files = files.unwrap_or_else(|error| panic!("a conflict hides the changes: {error}"));
+    let conflicted = file(&files, "c.txt");
+    assert_eq!(conflicted.status, Status::Conflicted);
+    assert_eq!(conflicted.body, Body::Text(Vec::new()));
+    assert_eq!(files.len(), 2, "{files:#?}");
+}
+
+#[test]
+fn an_unmerged_path_line_stays_out_of_the_previous_hunk() {
+    let scratch = scratch();
+    let root = conflicted_repo(scratch.path());
+
+    let files = changes::uncommitted(&cli(), &root).expect("the changes");
+    let hunk = &hunks(file(&files, "a.txt"))[0];
+    assert!(
+        hunk.lines
+            .iter()
+            .all(|line| !line.text.contains("Unmerged")),
+        "{:#?}",
+        hunk.lines
+    );
+    let patch = String::from_utf8_lossy(&hunk.patch).into_owned();
+    assert!(patch.ends_with(" line 4\n line 5\n"), "{patch}");
+    let check = apply(&root, &["--check", "-R", "--cached"], &hunk.patch);
+    assert!(check.status.success(), "{check:?}");
+}
+
+#[test]
+fn a_submodule_diff_configured_as_log_still_pairs() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "project");
+    let sub = repo(&root, "sub");
+    commit(&root, "with sub");
+    write(&sub, "more.txt", "more\n");
+    commit(&sub, "sub moves");
+    write(&root, "readme.txt", "changed\n");
+    git(&root, &["config", "diff.submodule", "log"]);
+
+    let files = changes::uncommitted(&cli(), &root);
+    let files = files.unwrap_or_else(|error| panic!("the submodule broke pairing: {error}"));
+    let readme = hunks(file(&files, "readme.txt"));
+    assert!(
+        readme[0]
+            .lines
+            .iter()
+            .all(|line| !line.text.contains("Submodule")),
+        "{readme:#?}"
+    );
+    let sub = hunks(file(&files, "sub"));
+    assert!(
+        sub[0].lines[0].text.starts_with("Subproject commit "),
+        "{sub:#?}"
+    );
+}
+
+/// Filters are kept on purpose (T9 review, point 4): `git status` runs them too, and LFS needs them.
+#[cfg(unix)]
+#[test]
+fn a_clean_filter_runs_when_the_worktree_is_read() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "project");
+    let marker = scratch.path().join("clean-ran");
+    write(&root, ".gitattributes", "*.txt filter=mark\n");
+    commit(&root, "attributes");
+    let clean = format!("touch '{}'; cat", marker.display());
+    git(&root, &["config", "filter.mark.clean", &clean]);
+    write(&root, "readme.txt", "changed\n");
+
+    changes::uncommitted(&cli(), &root).expect("the changes");
+    assert!(marker.exists(), "the clean filter did not run");
+}
+
+#[cfg(unix)]
+#[test]
+fn applying_one_hunk_leaves_the_mode_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = scratch();
+    let root = repo(scratch.path(), "project");
+    write(&root, "run.sh", &numbered(20));
+    commit(&root, "script");
+    let both = numbered(20)
+        .replace("line 2\n", "line two\n")
+        .replace("line 18\n", "line eighteen\n");
+    write(&root, "run.sh", &both);
+    fs::set_permissions(root.join("run.sh"), fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let files = uncommitted(&root);
+    let first = &hunks(file(&files, "run.sh"))[0];
+    let applied = apply(&root, &["--cached", "--recount"], &first.patch);
+    assert!(applied.status.success(), "{applied:?}");
+    let staged = git(&root, &["ls-files", "--stage", "--", "run.sh"]);
+    assert!(staged.starts_with("100644 "), "{staged}");
+}
+
+#[test]
+fn pending_hunk_patches_apply_to_the_index_and_reverse_on_the_worktree() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "project");
+    write(&root, "modified.txt", &numbered(10));
+    write(&root, "old.txt", &numbered(10));
+    write(&root, "crlf.txt", "one\r\ntwo\r\nthree\r\n");
+    write(&root, "no-newline.txt", "first\nlast");
+    commit(&root, "files");
+    write(
+        &root,
+        "modified.txt",
+        &numbered(10).replace("line 4\n", "line four\n"),
+    );
+    git(&root, &["mv", "old.txt", "moved.txt"]);
+    write(
+        &root,
+        "moved.txt",
+        &numbered(10).replace("line 7\n", "line seven\n"),
+    );
+    write(&root, "crlf.txt", "one\r\nTWO\r\nthree\r\n");
+    write(&root, "no-newline.txt", "first\nfinal");
+
+    let files = uncommitted(&root);
+    for name in ["modified.txt", "moved.txt", "crlf.txt", "no-newline.txt"] {
+        let pending: Vec<_> = hunks(file(&files, name))
+            .iter()
+            .filter(|hunk| hunk.state == HunkState::Pending)
+            .collect();
+        assert_eq!(pending.len(), 1, "{name}: {files:#?}");
+        for flags in [
+            &["--check", "--cached", "--recount"][..],
+            &["--check", "-R"][..],
+        ] {
+            let check = apply(&root, flags, &pending[0].patch);
+            assert!(check.status.success(), "{name} {flags:?}: {check:?}");
+        }
+    }
+}
+
+#[test]
+fn a_big_untracked_file_has_counts_until_loaded_whole() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "project");
+    write(&root, "big.txt", &numbered(6000));
+
+    let files = uncommitted(&root);
+    assert!(
+        matches!(file(&files, "big.txt").body, Body::TooLarge { .. }),
+        "{files:#?}"
+    );
+    let whole = changes::load_whole(&cli(), &root, Source::Uncommitted, Path::new("big.txt"))
+        .expect("read")
+        .expect("still there");
+    assert_eq!(hunks(&whole)[0].lines.len(), 6000);
+}
