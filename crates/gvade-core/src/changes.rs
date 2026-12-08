@@ -8,6 +8,7 @@
 //! like need them), and a session only exists past T8's trust gate. Paths come from `--raw -z`; each patch section is
 //! matched to its entry by its header.
 
+mod actions;
 mod parse;
 mod untracked;
 
@@ -19,6 +20,10 @@ use std::path::{Path, PathBuf};
 
 use crate::git::{GitCli, GitError, line, path_from};
 
+pub use actions::{
+    ActionError, accept_file, accept_hunk, reject_file, reject_hunk, take_back_file,
+    take_back_hunk, undo_last_reject,
+};
 use parse::Counts;
 pub use parse::{MAX_DIFF_BYTES, MAX_DIFF_LINES};
 
