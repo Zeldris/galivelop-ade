@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 
 use crate::git::{GitCli, GitError, line, path_from};
 
-use super::{ChangesError, FileChange, Hunk, HunkState, Status, read_uncommitted};
+use super::parse::quoted;
+use super::{Body, ChangesError, FileChange, Hunk, HunkState, Status, read_uncommitted};
 
 /// Why an action did nothing.
 #[derive(Debug)]
@@ -144,10 +145,11 @@ pub fn accept_hunk(
     hunk: &Hunk,
 ) -> Result<(), ActionError> {
     hunk_actionable(file, hunk, HunkState::Pending)?;
+    let patch = hunk_patch(file, hunk)?;
     // The worktree still holds the hunk and the index does not: otherwise the view is out of date.
-    applies(git, worktree, file, hunk, &["-R"])?;
-    applies(git, worktree, file, hunk, &["--cached"])?;
-    apply(git, worktree, &hunk.patch, &["--cached"])?;
+    applies(git, worktree, file, &patch, &["-R"])?;
+    applies(git, worktree, file, &patch, &["--cached"])?;
+    apply(git, worktree, &patch, &["--cached"])?;
     Ok(())
 }
 
@@ -159,8 +161,9 @@ pub fn take_back_hunk(
     hunk: &Hunk,
 ) -> Result<(), ActionError> {
     hunk_actionable(file, hunk, HunkState::Accepted)?;
-    applies(git, worktree, file, hunk, &["-R", "--cached"])?;
-    apply(git, worktree, &hunk.patch, &["-R", "--cached"])?;
+    let patch = hunk_patch(file, hunk)?;
+    applies(git, worktree, file, &patch, &["-R", "--cached"])?;
+    apply(git, worktree, &patch, &["-R", "--cached"])?;
     Ok(())
 }
 
@@ -204,6 +207,9 @@ pub fn reject_file(
             "--no-textconv",
             "--no-color",
             "--no-relative",
+            // The repository's `diff.context` or `diff.submodule` must not shape a patch `git apply` then refuses.
+            "--unified=3",
+            "--submodule=short",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--",
@@ -230,9 +236,13 @@ pub fn reject_hunk(
     }
     hunk_actionable(file, hunk, HunkState::Pending)?;
     let folder = rejects_folder(git, worktree, session)?;
-    applies(git, worktree, file, hunk, &["-R"])?;
-    let saved = save(&folder, &hunk.patch)?;
-    apply(git, worktree, &hunk.patch, &["-R"])?;
+    let patch = hunk_patch(file, hunk)?;
+    // Still in the worktree, and not staged since it was shown: reverting the worktree alone would leave it in the
+    // index, to be committed.
+    applies(git, worktree, file, &patch, &["-R"])?;
+    applies(git, worktree, file, &patch, &["--cached"])?;
+    let saved = save(&folder, &patch)?;
+    apply(git, worktree, &patch, &["-R"])?;
     Ok(saved)
 }
 
@@ -297,16 +307,25 @@ fn hunk_actionable(file: &FileChange, hunk: &Hunk, wanted: HunkState) -> Result<
     Ok(())
 }
 
-/// Fails with [`ActionError::Stale`] unless `file` reads now as it did when shown, limited or loaded whole.
+/// Fails with [`ActionError::Stale`] unless `file` reads now as it did when shown. Only its own paths are read
+/// again, within the limits; whole only when it was shown whole and is now past them.
 fn unchanged(git: &GitCli, worktree: &Path, file: &FileChange) -> Result<(), ActionError> {
-    let matches = |limit: bool| -> Result<bool, ActionError> {
-        Ok(read_uncommitted(git, worktree, limit)?
-            .iter()
-            .any(|now| now == file))
-    };
-    // A small body reads the same both ways; a big one shown with its counts only matches the limited read, and
-    // loaded whole ("Show anyway") the unlimited one.
-    if matches(true)? || matches(false)? {
+    let mut paths = vec![utf8(&file.path)?];
+    if let Some(old) = &file.old_path {
+        paths.push(utf8(old)?);
+    }
+    let limited = read_uncommitted(git, worktree, true, &paths)?;
+    if limited.contains(file) {
+        return Ok(());
+    }
+    let shown_whole = !matches!(file.body, Body::TooLarge { .. });
+    let now_too_large = limited
+        .iter()
+        .any(|now| now.path == file.path && matches!(now.body, Body::TooLarge { .. }));
+    if shown_whole
+        && now_too_large
+        && read_uncommitted(git, worktree, false, &paths)?.contains(file)
+    {
         return Ok(());
     }
     Err(ActionError::Stale {
@@ -314,17 +333,59 @@ fn unchanged(git: &GitCli, worktree: &Path, file: &FileChange) -> Result<(), Act
     })
 }
 
+/// The hunk's patch as `git apply` takes it for one hunk: a rename or copy header would move the whole file with
+/// it, so the hunk is written against the new path only.
+fn hunk_patch(file: &FileChange, hunk: &Hunk) -> Result<Vec<u8>, ActionError> {
+    if file.old_path.is_none() {
+        return Ok(hunk.patch.clone());
+    }
+    let path = utf8(&file.path)?.as_bytes();
+    let renaming: [&[u8]; 6] = [
+        b"similarity index ",
+        b"dissimilarity index ",
+        b"rename from ",
+        b"rename to ",
+        b"copy from ",
+        b"copy to ",
+    ];
+    let mut out = Vec::with_capacity(hunk.patch.len());
+    let mut in_header = true;
+    for line in hunk.patch.split_inclusive(|byte| *byte == b'\n') {
+        if in_header && line.starts_with(b"@@") {
+            in_header = false;
+        }
+        if !in_header {
+            out.extend_from_slice(line);
+        } else if renaming.iter().any(|prefix| line.starts_with(prefix)) {
+            continue;
+        } else if line.starts_with(b"diff --git ") {
+            out.extend_from_slice(b"diff --git ");
+            out.extend(quoted("a/", path));
+            out.push(b' ');
+            out.extend(quoted("b/", path));
+            out.push(b'\n');
+        } else if line.starts_with(b"--- ") && !line.starts_with(b"--- /dev/null") {
+            out.extend_from_slice(b"--- ");
+            out.extend(quoted("a/", path));
+            out.push(b'\n');
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    Ok(out)
+}
+
 /// Fails with [`ActionError::Stale`] unless the hunk applies with `flags` (`git apply --check`).
 fn applies(
     git: &GitCli,
     worktree: &Path,
     file: &FileChange,
-    hunk: &Hunk,
+    patch: &[u8],
     flags: &[&str],
 ) -> Result<(), ActionError> {
     let mut check = vec!["--check"];
     check.extend_from_slice(flags);
-    match apply(git, worktree, &hunk.patch, &check) {
+    match apply(git, worktree, patch, &check) {
         Err(ActionError::Changes(ChangesError::Git(GitError::Failed { .. }))) => {
             Err(ActionError::Stale {
                 path: file.path.clone(),
@@ -401,6 +462,7 @@ fn new_file_patch(git: &GitCli, worktree: &Path, path: &str) -> Result<Vec<u8>, 
         "diff",
         "--no-index",
         "--binary",
+        "--unified=3",
         "--no-ext-diff",
         "--no-textconv",
         "--no-color",

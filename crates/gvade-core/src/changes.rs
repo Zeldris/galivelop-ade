@@ -17,6 +17,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::git::{GitCli, GitError, line, path_from};
 
@@ -126,6 +127,18 @@ pub struct FileChange {
     pub mode: Option<ModeChange>,
     pub symlink: Option<SymlinkChange>,
     pub body: Body,
+    /// For an uncommitted binary or too large file, whose body shows only sizes or counts: what an action compares
+    /// to tell that the file changed since it was shown. `None` otherwise.
+    pub stamp: Option<Stamp>,
+}
+
+/// The index blob and the worktree file's size and modification time of an uncommitted file, read without its
+/// content. A rewrite that keeps the size within the same modification time is not seen, as with git's own index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    index: Option<Vec<u8>>,
+    len: Option<u64>,
+    modified: Option<SystemTime>,
 }
 
 /// One commit of the session, with its diff against its first parent.
@@ -238,7 +251,7 @@ pub fn read(
 /// `HEAD` against the worktree, sorted by path: each file merges its accepted (index) and pending (worktree) hunks;
 /// untracked files that are not ignored come as new files.
 pub fn uncommitted(git: &GitCli, worktree: &Path) -> Result<Vec<FileChange>, ChangesError> {
-    read_uncommitted(git, worktree, true)
+    read_uncommitted(git, worktree, true, &[])
 }
 
 /// One file of `source` read whole, past the limits ("Show anyway"); `None` when it is no longer changed.
@@ -249,7 +262,7 @@ pub fn load_whole(
     path: &Path,
 ) -> Result<Option<FileChange>, ChangesError> {
     let files = match source {
-        Source::Uncommitted => read_uncommitted(git, worktree, false)?,
+        Source::Uncommitted => read_uncommitted(git, worktree, false, &[])?,
         Source::Commit(sha) => commit_files(git, worktree, checked_sha(sha)?, false)?,
     };
     Ok(files
@@ -324,13 +337,22 @@ pub fn session_commits(
     })
 }
 
+/// The uncommitted changes, of only `paths` (literal) when there are any.
 fn read_uncommitted(
     git: &GitCli,
     worktree: &Path,
     limit: bool,
+    paths: &[&str],
 ) -> Result<Vec<FileChange>, ChangesError> {
-    let accepted = diff_files(git, worktree, &["--cached"], HunkState::Accepted, limit)?;
-    let pending = diff_files(git, worktree, &[], HunkState::Pending, limit)?;
+    let accepted = diff_files(
+        git,
+        worktree,
+        &["--cached"],
+        paths,
+        HunkState::Accepted,
+        limit,
+    )?;
+    let pending = diff_files(git, worktree, &[], paths, HunkState::Pending, limit)?;
     let mut files = accepted;
     for file in pending {
         match files.iter().position(|known| known.path == file.path) {
@@ -341,18 +363,18 @@ fn read_uncommitted(
             None => files.push(file),
         }
     }
-    let others = git.read(
-        worktree,
-        &[
-            "-c",
-            "core.quotepath=off",
-            "ls-files",
-            "-z",
-            "--others",
-            "--exclude-standard",
-            "--",
-        ],
-    )?;
+    let mut args = vec![
+        "--literal-pathspecs",
+        "-c",
+        "core.quotepath=off",
+        "ls-files",
+        "-z",
+        "--others",
+        "--exclude-standard",
+        "--",
+    ];
+    args.extend_from_slice(paths);
+    let others = git.read(worktree, &args)?;
     for rel in others
         .split(|byte| *byte == 0)
         .filter(|rel| !rel.is_empty())
@@ -361,7 +383,55 @@ fn read_uncommitted(
         files.push(untracked::untracked_file(worktree, rel, limit)?);
     }
     files.sort_by(|left, right| left.path.cmp(&right.path));
+    stamp(git, worktree, &mut files)?;
     Ok(files)
+}
+
+/// Sets [`FileChange::stamp`] on the files whose body does not show their content.
+fn stamp(git: &GitCli, worktree: &Path, files: &mut [FileChange]) -> Result<(), ChangesError> {
+    let blind: Vec<usize> = (0..files.len())
+        .filter(|&index| {
+            matches!(
+                files[index].body,
+                Body::Binary { .. } | Body::TooLarge { .. }
+            )
+        })
+        .collect();
+    if blind.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["--literal-pathspecs", "ls-files", "--stage", "-z", "--"];
+    let names: Vec<String> = blind
+        .iter()
+        .filter_map(|&index| files[index].path.to_str().map(str::to_owned))
+        .collect();
+    args.extend(names.iter().map(String::as_str));
+    let staged = git.read(worktree, &args)?;
+    // `<mode> <blob> <stage>\t<path>`, one record per stage.
+    let mut blobs: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    for record in staged
+        .split(|byte| *byte == 0)
+        .filter(|record| !record.is_empty())
+    {
+        if let Some(tab) = record.iter().position(|byte| *byte == b'\t') {
+            blobs.push((path_from(&record[tab + 1..]), record[..tab].to_vec()));
+        }
+    }
+    for index in blind {
+        let file = &mut files[index];
+        let meta = fs::symlink_metadata(worktree.join(&file.path)).ok();
+        let index_blob: Vec<u8> = blobs
+            .iter()
+            .filter(|(path, _)| *path == file.path)
+            .flat_map(|(_, blob)| blob.iter().copied().chain(*b"\n"))
+            .collect();
+        file.stamp = Some(Stamp {
+            index: (!index_blob.is_empty()).then_some(index_blob),
+            len: meta.as_ref().map(fs::Metadata::len),
+            modified: meta.and_then(|meta| meta.modified().ok()),
+        });
+    }
+    Ok(())
 }
 
 /// One file seen in both the index diff and the worktree diff.
@@ -430,6 +500,7 @@ fn merged(accepted: FileChange, pending: FileChange) -> FileChange {
         mode,
         symlink,
         body,
+        stamp: None,
     }
 }
 
@@ -440,12 +511,20 @@ fn commit_files(
     limit: bool,
 ) -> Result<Vec<FileChange>, ChangesError> {
     let parent = format!("{sha}^1");
-    diff_files(git, worktree, &[&parent, sha], HunkState::Committed, limit)
+    diff_files(
+        git,
+        worktree,
+        &[&parent, sha],
+        &[],
+        HunkState::Committed,
+        limit,
+    )
 }
 
 /// The arguments every diff shares: no program the config names runs, and the output keeps git's default shape.
-fn diff_args<'a>(extra: &[&'a str], revisions: &[&'a str]) -> Vec<&'a str> {
+fn diff_args<'a>(extra: &[&'a str], revisions: &[&'a str], paths: &[&'a str]) -> Vec<&'a str> {
     let mut args = vec![
+        "--literal-pathspecs",
         "-c",
         "core.quotepath=off",
         "diff",
@@ -462,6 +541,7 @@ fn diff_args<'a>(extra: &[&'a str], revisions: &[&'a str]) -> Vec<&'a str> {
     args.extend_from_slice(extra);
     args.extend_from_slice(revisions);
     args.push("--");
+    args.extend_from_slice(paths);
     args
 }
 
@@ -470,16 +550,20 @@ fn diff_files(
     git: &GitCli,
     worktree: &Path,
     revisions: &[&str],
+    paths: &[&str],
     state: HunkState,
     limit: bool,
 ) -> Result<Vec<FileChange>, ChangesError> {
     let raw = git.read(
         worktree,
-        &diff_args(&["--raw", "-z", "--no-abbrev"], revisions),
+        &diff_args(&["--raw", "-z", "--no-abbrev"], revisions, paths),
     )?;
     let entries = parse::parse_raw(&raw).map_err(ChangesError::Unexpected)?;
     let (entries, unmerged) = parse::split_unmerged(entries);
-    let patch = git.read(worktree, &diff_args(&["--patch", "--unified=3"], revisions))?;
+    let patch = git.read(
+        worktree,
+        &diff_args(&["--patch", "--unified=3"], revisions, paths),
+    )?;
     let mut sections = parse::split_sections(&patch).into_iter();
     let mut files = Vec::new();
     for entry in &entries {
@@ -517,6 +601,7 @@ fn diff_files(
         mode: None,
         symlink: None,
         body: Body::Text(Vec::new()),
+        stamp: None,
     }));
     Ok(files)
 }

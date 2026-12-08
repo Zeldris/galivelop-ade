@@ -420,5 +420,6 @@ pub(super) fn file_change(
         mode,
         symlink,
         body,
+        stamp: None,
     }
 }

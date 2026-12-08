@@ -35,6 +35,7 @@ pub(super) fn untracked_file(
         mode: None,
         symlink: None,
         body: Body::Text(Vec::new()),
+        stamp: None,
     };
     if meta.file_type().is_symlink() {
         let target = fs::read_link(&full).map_err(read_error)?;

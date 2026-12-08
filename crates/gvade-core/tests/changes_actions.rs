@@ -369,3 +369,121 @@ fn an_undo_with_no_reject_and_a_session_name_with_a_slash_are_refused() {
         other => panic!("a bad session name, not {other:?}"),
     }
 }
+
+#[test]
+fn a_hunk_staged_since_it_was_shown_is_not_rejected() {
+    let scratch = scratch();
+    let root = two_hunks(scratch.path());
+    let shown = file(&root, "notes.txt");
+    git(&root, &["add", "notes.txt"]);
+
+    match changes::reject_hunk(&cli(), &root, SESSION, &shown, &hunks(&shown)[0]) {
+        Err(ActionError::Stale { path }) => assert_eq!(path, Path::new("notes.txt")),
+        other => panic!("stale, not {other:?}"),
+    }
+    assert_eq!(git(&root, &["status", "--porcelain"]), "M  notes.txt");
+    assert_eq!(read(&root, "notes.txt"), edited().into_bytes());
+    assert_eq!(rejects(&root.join(".git")), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn one_hunk_of_a_staged_rename_is_taken_back_without_undoing_the_rename() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "project");
+    write(&root, "old.txt", &numbered(20));
+    commit(&root, "old");
+    git(&root, &["mv", "old.txt", "new.txt"]);
+    write(&root, "new.txt", &edited());
+    git(&root, &["add", "new.txt"]);
+    let renamed = file(&root, "new.txt");
+    assert_eq!(renamed.status, Status::Renamed);
+
+    changes::take_back_hunk(&cli(), &root, &renamed, &hunks(&renamed)[0]).expect("taken back");
+    assert_eq!(
+        git(&root, &["status", "--porcelain"]),
+        "RM old.txt -> new.txt"
+    );
+    let staged = git(&root, &["diff", "--cached", "-M"]);
+    assert!(
+        staged.contains("+line eighteen") && !staged.contains("line two"),
+        "{staged}"
+    );
+
+    let renamed = file(&root, "new.txt");
+    let accepted = hunks(&renamed)
+        .into_iter()
+        .find(|hunk| hunk.state == HunkState::Accepted)
+        .expect("the other hunk, still accepted");
+    changes::take_back_hunk(&cli(), &root, &renamed, &accepted).expect("taken back");
+    let staged = git(&root, &["diff", "--cached", "-M"]);
+    assert!(
+        staged.contains("rename from old.txt") && !staged.contains("eighteen"),
+        "{staged}"
+    );
+    assert_eq!(read(&root, "new.txt"), edited().into_bytes());
+}
+
+#[test]
+fn a_rejected_file_is_undone_whatever_diff_context_the_repository_sets() {
+    let scratch = scratch();
+    let root = two_hunks(scratch.path());
+    git(&root, &["config", "diff.context", "0"]);
+    changes::reject_file(&cli(), &root, SESSION, &file(&root, "notes.txt")).expect("rejected");
+    changes::undo_last_reject(&cli(), &root, SESSION).expect("undone");
+    assert_eq!(read(&root, "notes.txt"), edited().into_bytes());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_action_reads_again_only_its_own_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = scratch();
+    let root = two_hunks(scratch.path());
+    write(&root, "other.txt", "unreadable later\n");
+    let shown = file(&root, "notes.txt");
+    let other = root.join("other.txt");
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o000)).expect("unreadable");
+
+    let result = changes::accept_file(&cli(), &root, &shown);
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).expect("readable again");
+    result.expect("accepted without reading other.txt");
+    assert_eq!(
+        git(&root, &["status", "--porcelain"]),
+        "M  notes.txt\n?? other.txt"
+    );
+}
+
+#[test]
+fn a_binary_file_rewritten_to_the_same_size_since_shown_is_stale() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "project");
+    let image = root.join("image.bin");
+    let content = |seed: u8| -> Vec<u8> {
+        (0..100u8)
+            .map(|n| n.wrapping_mul(seed) ^ 0x80)
+            .chain([0])
+            .collect()
+    };
+    fs::write(&image, content(3)).expect("the file");
+    commit(&root, "image");
+    fs::write(&image, content(5)).expect("the file");
+    let shown = file(&root, "image.bin");
+    assert!(matches!(shown.body, Body::Binary { .. }), "{shown:?}");
+
+    fs::write(&image, content(7)).expect("the file");
+    let later = fs::metadata(&image)
+        .and_then(|meta| meta.modified())
+        .expect("a time")
+        + std::time::Duration::from_secs(5);
+    fs::File::options()
+        .write(true)
+        .open(&image)
+        .and_then(|out| out.set_modified(later))
+        .expect("a newer time");
+
+    match changes::accept_file(&cli(), &root, &shown) {
+        Err(ActionError::Stale { path }) => assert_eq!(path, Path::new("image.bin")),
+        other => panic!("stale, not {other:?}"),
+    }
+    assert_eq!(git(&root, &["diff", "--cached"]), "");
+}
