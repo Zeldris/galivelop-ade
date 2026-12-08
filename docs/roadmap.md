@@ -61,7 +61,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 | Id | Task | Status |
 |---|---|---|
 | T17 | `gvc` adapter over ACP, model picker from `gvc`'s measured catalogue and the machine level ([ADR 0002](adr/0002-gvc-is-the-local-harness.md)) | pending |
-| T18 | GPU lock view: who holds it and who waits (`grun.lock/1`); warning before starting heavy work while it is held | pending |
+| T18 | GPU lock view: who holds it and who waits, read from `grun status --json` (`grun.status/0`: holders of `gpu` and `cpu` and their slots, waits, registered apps, warnings such as `ollama_without_gpu`) rather than the `grun.lock/1` lock alone; warning before starting heavy work while it is held (Q-257, request `P-pqw2yy`) | pending |
 | T19 | Model call trace: rendered prompt, token counts, sampling settings, actions and their results per model call (`gdev.event/1`) | pending |
 | T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
 | T36 | State persistence sweep: the six open T4 minors of `crates/gvade-core/src/state.rs` and its failure tests in `docs/records/pending.md` | pending |
@@ -89,7 +89,7 @@ What each Galivelop repo exposes, shown and run from the ADE without its code ru
 |---|---|---|
 | T25 | Repo manifest (`gvade` namespace): schema, reading and validation | pending |
 | T26 | Declarative panels from the manifest: a file or a command's output as a table, list or log | pending |
-| T27 | Services: start, stop and watch the processes a manifest declares (queues, servers, watchers), output visible | pending |
+| T27 | Services: start, stop and watch the processes a manifest declares (queues, servers, watchers), output visible; their state read from `grun status --json` (`grun.status/0`: registered apps `grun.app/0` with their ports, warnings) and `grun doctor --json` for problems (Q-257, request `P-pqw2yy`) | pending |
 | T28 | Evaluations: `gve` runs and their results per model and task | pending |
 
 ## `0.5` — More agents
