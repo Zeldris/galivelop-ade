@@ -30,14 +30,27 @@ pub struct AcpEntry {
 }
 
 /// opencode's config, inline: edits and shell commands ask (Q-213). `OPENCODE_CONFIG_CONTENT` is "custom config
-/// content" merged over the other config files, <https://opencode.ai/docs/config/> ("Custom config content"); the
-/// `permission` keys `edit` and `bash` with `"ask"` are those of <https://opencode.ai/docs/permissions/>, read
-/// 2026-12-08 as summarised in `docs/research/approvals.md` "opencode" (confirmed: the default allows everything and
-/// `edit`/`bash` ask; unconfirmed there: the exact syntax). Not confirmed either, so guarded against: that a per-agent
-/// `agent.<name>.permission` of a repo's `opencode.json` overrides the top-level one (the built-in agents `build` and
-/// `plan` ask here too), and that an inherited `OPENCODE_PERMISSION` merges after this content (it is removed from
-/// the agent's environment, see `ENV_REMOVED`).
-pub const OPENCODE_ASK_CONFIG: &str = r#"{"permission":{"edit":"ask","bash":"ask"},"agent":{"build":{"permission":{"edit":"ask","bash":"ask"}},"plan":{"permission":{"edit":"ask","bash":"ask"}}}}"#;
+/// content" merged over the other config files, <https://opencode.ai/docs/config/> ("Custom config content").
+///
+/// It carries both of opencode's config forms, because which one the installed opencode reads is unchecked (Q-238):
+/// - V1: `permission` with `edit` and `bash` set to `"ask"`, and the same under `agent.build` and `agent.plan`, as
+///   read 2026-12-08 and summarised in `docs/research/approvals.md` "opencode".
+/// - V2, <https://opencode.ai/docs/permissions/> ("In V2, use `permissions`, `shell`, and `subagent` instead of
+///   `permission`, `bash`, and `task`"): a `permissions` rule list, combined in order with the last match winning;
+///   rules `edit` and `shell` on resource `*` with effect `ask`, and the same list under `agents.build` and
+///   `agents.plan`, whose rules are appended after the global ones, so a repo's per-agent `allow` comes before ours.
+///
+/// Unverified, logged in `docs/records/pending.md`: that opencode ignores the other form's keys rather than rejecting
+/// them. Guarded against: that a per-agent rule of a repo's `opencode.json` overrides the top-level one (the built-in
+/// agents `build` and `plan` ask here too), and that an inherited `OPENCODE_PERMISSION` merges after this content (it
+/// is removed from the agent's environment, see `ENV_REMOVED`).
+pub const OPENCODE_ASK_CONFIG: &str = concat!(
+    r#"{"permission":{"edit":"ask","bash":"ask"},"#,
+    r#""agent":{"build":{"permission":{"edit":"ask","bash":"ask"}},"plan":{"permission":{"edit":"ask","bash":"ask"}}},"#,
+    r#""permissions":[{"action":"edit","resource":"*","effect":"ask"},{"action":"shell","resource":"*","effect":"ask"}],"#,
+    r#""agents":{"build":{"permissions":[{"action":"edit","resource":"*","effect":"ask"},{"action":"shell","resource":"*","effect":"ask"}]},"#,
+    r#""plan":{"permissions":[{"action":"edit","resource":"*","effect":"ask"},{"action":"shell","resource":"*","effect":"ask"}]}}}"#
+);
 
 /// What the Codex session header says (Q-209): codex-acp runs sandboxed commands unasked in every mode.
 pub const CODEX_READ_ONLY_NOTE: &str = "read-only: Codex cannot ask before every command";
@@ -300,6 +313,21 @@ mod tests {
         ] {
             assert_eq!(permission["edit"], "ask", "{config}");
             assert_eq!(permission["bash"], "ask", "{config}");
+        }
+        for rules in [
+            &config["permissions"],
+            &config["agents"]["build"]["permissions"],
+            &config["agents"]["plan"]["permissions"],
+        ] {
+            let rules = rules.as_array().expect("a V2 rule list");
+            for action in ["edit", "shell"] {
+                assert!(
+                    rules.iter().any(|rule| rule["action"] == action
+                        && rule["resource"] == "*"
+                        && rule["effect"] == "ask"),
+                    "{action}: {config}"
+                );
+            }
         }
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["acp"]);
     }
