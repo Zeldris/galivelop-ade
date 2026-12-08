@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use crate::git::{GitCli, GitError, line, path_from};
 
+use parse::Counts;
 pub use parse::{MAX_DIFF_BYTES, MAX_DIFF_LINES};
 
 /// How a file changed.
@@ -375,7 +376,7 @@ fn merged(accepted: FileChange, pending: FileChange) -> FileChange {
             bytes,
             lines,
         } => (*added, *removed, *bytes, *lines),
-        Body::Text(hunks) => hunks.iter().fold((0, 0, 0, 0), |acc, hunk| {
+        Body::Text(hunks) => hunks.iter().fold(Counts::default(), |acc, hunk| {
             let added = hunk
                 .lines
                 .iter()
@@ -393,7 +394,7 @@ fn merged(accepted: FileChange, pending: FileChange) -> FileChange {
                 acc.3 + hunk.lines.len() as u64,
             )
         }),
-        Body::Binary { .. } => (0, 0, 0, 0),
+        Body::Binary { .. } => Counts::default(),
     };
     let body = match (accepted.body, pending.body) {
         (_, Body::Binary { kib }) | (Body::Binary { kib }, _) => Body::Binary { kib },

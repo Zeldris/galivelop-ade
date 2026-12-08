@@ -12,6 +12,9 @@ pub const MAX_DIFF_LINES: usize = 5000;
 
 const SYMLINK_MODE: u32 = 0o120000;
 
+/// Added, removed, bytes and lines of a diff.
+pub(super) type Counts = (u64, u64, u64, u64);
+
 /// One file pair of `git diff --raw -z --no-abbrev`.
 #[derive(Debug, Clone)]
 pub(super) struct RawEntry {
@@ -281,7 +284,7 @@ pub(super) fn file_change(
             old: entry.old_mode,
             new: entry.new_mode,
         });
-    let (added, removed, bytes, lines) = sections.iter().fold((0, 0, 0, 0), |acc, s| {
+    let (added, removed, bytes, lines) = sections.iter().fold(Counts::default(), |acc, s| {
         (
             acc.0 + s.added,
             acc.1 + s.removed,

@@ -1408,3 +1408,4 @@
 {"agent":"main","branch":"t9-diff","cacheRead":321799,"cacheWrite":79975,"date":"2026-12-08","input":10,"model":"claude-sonnet-5-5","output":3354,"recorded":"2026-12-08T16:33:44Z","refs":[],"session":"de09a44c"}
 {"agent":"gw-worker","branch":"t9-diff","cacheRead":578276,"cacheWrite":64539,"date":"2026-12-08","input":28,"model":"claude-sonnet-5-5","output":37063,"recorded":"2026-12-08T16:39:39Z","refs":[],"session":"de09a44c"}
 {"agent":"main","branch":"t9-diff","cacheRead":211502,"cacheWrite":578,"date":"2026-12-08","input":6,"model":"claude-sonnet-5-5","output":233,"recorded":"2026-12-08T16:39:39Z","refs":[],"session":"de09a44c"}
+{"agent":"gw-worker","branch":"t9-diff","cacheRead":877927,"cacheWrite":9892,"date":"2026-12-08","input":26,"model":"claude-sonnet-5-5","output":3652,"recorded":"2026-12-08T16:44:15Z","refs":[],"session":"de09a44c"}
