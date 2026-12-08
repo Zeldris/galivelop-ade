@@ -434,7 +434,11 @@ fn commit_files(
 /// The arguments every diff shares: no program the config names runs, and the output keeps git's default shape.
 fn diff_args<'a>(extra: &[&'a str], revisions: &[&'a str]) -> Vec<&'a str> {
     let mut args = vec![
+        "-c",
+        "core.quotepath=off",
         "diff",
+        "--no-ext-diff",
+        "--no-textconv",
         "-M",
         "--no-color",
         "--no-relative",
