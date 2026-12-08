@@ -129,7 +129,10 @@ pub(crate) fn run(
     mut tree_hidden: State<bool>,
 ) {
     // The new-session dialog is modal: Escape (its own) is the only key that acts while it is open.
-    if model.peek().new_session().is_some() || model.peek().cleanup().is_some() {
+    if model.peek().new_session().is_some()
+        || model.peek().cleanup().is_some()
+        || model.peek().trust_dialog().is_some()
+    {
         return;
     }
     let in_workspace = model.peek().screen() == Screen::Workspace;

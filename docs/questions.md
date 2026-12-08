@@ -1855,3 +1855,390 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: yes, move pending 178-179 into the retro's For Galivelop-workflow section
 - Answer: a
 - Answered: 2026-12-06
+
+## Q-207
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: Where do T8 approval rules live and who applies them: a: the ADE makes every agent ask and applies one set of rules itself (repo .claude/settings.json permissions plus personal overrides per repo in the app data folder), what is left goes to the person; b: each agent applies its own rules and the ADE only answers what reaches it
+- Recommendation: a: one rule engine in gvade-core for every agent: the ADE forces each agent to ask (Claude: default mode plus injected ask rules for Edit, Write, MultiEdit, NotebookEdit and Bash via --settings; Gemini: session/set_mode default; opencode: edit and shell set to ask through its config env; Codex: see the next question), then resolves each request with deny > ask > allow from .claude/settings.json permissions plus a personal file per repo in the app data folder; what no rule resolves goes to the person. settings.local.json is read as personal, never written
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-208
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: How do the workflow guards run for agents other than Claude (ADR 0004): a: the ADE runs the repo's PreToolUse hook commands itself with Claude-shaped hook JSON mapped from the ACP request; b: ask Galivelop-workflow for guard entry points outside Claude Code's hook runner and wait for them
+- Recommendation: a: run the repo's PreToolUse hooks from .claude/settings.json for ACP agents, with Claude-shaped JSON on stdin (execute -> Bash with rawInput.command; edit -> Edit/Write with the path from locations), honouring deny/ask/allow and exit 2 (block, with the hook's message shown); Claude runs them itself, so the ADE does not repeat them; when the input cannot be built (Gemini shell has no rawInput), the request goes to the person marked 'guards not run'. No workflow change needed now
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-209
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: Codex (codex-acp) has no mode where every shell command asks: a: Codex sessions run in its read-only mode, as ADR 0004 says for agents that cannot be stopped; b: let it run in workspace-write and accept the weaker guarantee
+- Recommendation: a: Codex sessions start in its read-only mode (every write asks; read-only commands run unasked, which cannot change the worktree), and the session header says 'read-only: Codex cannot ask before every command'; a later task can lift it if execpolicy asks are verified
+- Answer: ok (for now; a real test with Codex is logged as pending for when the ADE versions close, to look for a way to make every Codex action ask; the first MVP is Claude)
+- Answered: 2026-12-07
+
+## Q-210
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: Trust gate for repos (Q-146): a: per workspace, listing the per-agent repo files that exist with their hash, asked before the first session and again when a hash changes, no session until trusted; b: one trust flag per workspace with no file list; c: also offer a session with the repo's config turned off (claude --setting-sources user, OPENCODE_DISABLE_PROJECT_CONFIG, Gemini untrusted)
+- Recommendation: a: a gate per workspace (repo root): before the first session, list the files each offered agent loads from the repo (table Q3 of docs/research/approvals.md) that exist, with their hash, and ask to trust; hashes kept in the app data folder; a change in any of them asks again before the next session starts (running sessions are not stopped, the pane says the config changed). No session until trusted; running with the repo config off goes to 'Not here'
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-211
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: Where does 'allow always' go: a: into the ADE's personal rules for that repo, never into the agent's or the repo's files; b: pass it to the agent (Claude updatedPermissions to session or localSettings, opencode always)
+- Recommendation: a: the person's 'always' becomes an allow rule in the personal file of that repo (app data), shown and removable in settings later; the ADE never sends updatedPermissions to Claude nor writes the repo's settings files
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-212
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: The TodoWrite permission request for a call never announced (Q-162): a: the adapter allows TodoWrite and Task* by itself; b: show it to the person as any other request
+- Recommendation: a: the Claude adapter allows TodoWrite and the Task* tools at once without asking the person (they have no side effects and docs say they need no permission), and the record says why (Q-162)
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-213
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: Agent modes that approve by themselves: a: not offered in 0.1 (all approval goes through the ADE's rules); b: offered with a warning that guards may not run
+- Recommendation: a: in 0.1 the ADE does not offer the agents' auto-approve modes (Claude acceptEdits/bypassPermissions/auto, Gemini auto_edit/yolo, Codex agent/full-access); the person gets speed from rules and 'always' instead, so guards never get skipped
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-214
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D trust list: table Q3 names no exact folder for Gemini's extensions and .toml commands nor Claude's subagents; the worker used .gemini/extensions, .gemini/commands and .claude/agents. Keep them?
+- Recommendation: Confirm: .gemini/extensions, .gemini/commands and .claude/agents (folders, hashed whole)
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-215
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D trust list: left out what is not a file of the workspace (@skills-dir plugins, AGENTS.md of parent folders, opencode 'instructions' globs, Codex skills marked [U]). Log as pending?
+- Recommendation: Log them as pending (outside the workspace or [U]); the gate lists only files inside the workspace
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-216
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D trust list: trust is one path→hash map per workspace. Listing only the offered agents marks an uninstalled agent's files as Gone and asks again. a) keep the offered agents only (as done-when 9 says) b) all four agents of table Q3
+- Recommendation: b: compute the list over the four agents of table Q3, not only the offered ones, so an agent installed or removed does not re-ask for files already trusted; one path→hash map per workspace stays
+- Answer: b
+- Answered: 2026-12-07
+
+## Q-217
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 C Claude: no recording shows Claude changing mode after init; the worker assumed system/status.permissionMode (the SDK's SDKStatusMessage) and tests use hand-made lines. Log a real-install check as pending?
+- Recommendation: Log as pending: record a real mode change from Claude (who: the person, on the Deck) and fix the parser if the line differs
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-218
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 C Claude: --settings gets inline JSON; nobody checked that a Windows .cmd shim passes it intact. Log it as a Windows pending check?
+- Recommendation: Add it to T8 'Pending outside the tests' (Windows machine); if the .cmd shim mangles the JSON, switch to a temp file
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-219
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 C Claude: Task (subagent tool) is not in the auto-allowed list, only TodoWrite and TaskCreate/Get/List/Update. Keep it so?
+- Recommendation: Keep Task (the subagent tool) asking: it starts an agent that can edit; only the to-do tools Q-212 names skip the person
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-220
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 A rules: .claude/settings.local.json is read from the workspace (where Claude keeps it), not from the config folder. Keep it so?
+- Recommendation: Yes: read the workspace's own .claude/settings.local.json (where Claude keeps it, gitignored), from the workspace root, not the session worktree; T8.md is reworded to say so
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-221
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 A rules: an unreadable rules file gives a notice and turns off all allow rules while it lasts (fail closed). Confirm?
+- Recommendation: Confirm: an unreadable rules file gives a notice and turns off every allow rule (fail closed); deny and ask rules of readable files still apply
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-222
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D trust: the trust list hashes hook command lines, not the scripts they run, so editing .claude/hooks/x.sh after trusting changes nothing. Hash the scripts a hook names too?
+- Recommendation: Yes: hash the script files a hook command line names when they sit inside the workspace (path argument resolved against the workspace); a script outside it is marked like an outside symlink
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-223
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D trust: table Q3 misses Claude's CLAUDE.local.md, .claude/CLAUDE.md and .claude/rules/, and Gemini's context.fileName. Add them?
+- Recommendation: Yes: add CLAUDE.local.md, .claude/CLAUDE.md, .claude/rules/ and Gemini's context.fileName (read from its settings) to the Q3 table and the list
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-224
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D trust: a symlink that leaves the workspace is recorded as outside:<target>, so the person can trust it but a change of the outside content is not detected. Keep that, or never trust such a link?
+- Recommendation: Keep it trustable, but list it in the dialog as 'outside the workspace: <target>, its content is not checked'; the person decides
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-225
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D trust: on Windows the rename of trust.json has no retry when another process holds the file open. Log as pending for the Windows checks?
+- Recommendation: Log as pending: the Windows-held-file retry goes with the Windows checks of T8
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-226
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 A2: a Bash command containing '*' gets no 'Always' rule (no escape exists in Claude's Bash syntax). Should the box hide 'Always' in that case?
+- Recommendation: Yes: chunk E hides 'Always' for a Bash command with '*' (Claude's Bash rules have no escape for it), and keeps allow-once
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-227
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 A2: approving a Write call with 'Always' saves Write(<path>), not Edit(<path>). Keep it so?
+- Recommendation: Keep Write(<path>): it is narrower than Edit(<path>), which Claude also applies to writes
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-228
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D2a: a hook script outside the workspace is listed only if it exists and is a regular file; '~/...' always. Keep it so?
+- Recommendation: Keep it: an outside hook script is listed only when it exists as a regular file (so /dev/null is not), '~/...' always; /usr/bin/python3 shows as 'outside'
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-229
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D2b: which Gemini user/system settings files does the gate read for context.fileName?
+- Recommendation: Both: ~/.gemini/settings.json and /etc/gemini-cli/settings.json, so a context.fileName set there is listed too
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-230
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 D2b review (serious): the gate hashes the root's working tree, but the agent runs in a new worktree checked out from HEAD, so an uncommitted edit or deletion of a committed hook/CLAUDE.md hides what the session really reads. How should the gate cover it? a) gate after creating the worktree (root + worktree files, Cancel removes the worktree); b) before creating it, also hash HEAD's version of each agent file and list it when it differs; c) refuse to start while agent files have uncommitted changes
+- Recommendation: a) After creating the session worktree, gate the root's files plus the new worktree's files (keyed by the root, worktree entries shown apart); the dialog shows both; Cancel removes the new worktree
+- Answer: a
+- Answered: 2026-12-07
+
+## Q-231
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 E/B: when an allow rule matches a request, should the guards of chunk B still run before the agent gets its allow-once?
+- Recommendation: Still run them: an allow rule settles only the person's part; guards run after it, as Claude's PreToolUse hooks run before its own allow rules
+- Answer: ok 232. ok
+- Answered: 2026-12-07
+
+## Q-232
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 E1: rules are re-read from the workspace root on every request, so an allow rule added to .claude/settings.json after the trust dialog applies without the person seeing it. How should a mid-session change be treated?
+- Recommendation: Re-read per request, but a workspace settings file whose content differs from what the trust dialog recorded is skipped with a notice ("not checked") until the person trusts it again; the personal file (where 'Always' writes) is always read
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-233
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 E2a: the 'Always' button has no key, while the agent's options have digits 1..9. Should it get one?
+- Recommendation: Yes: the next free digit after the agent's options (shown in the button label), so the box stays keyboard-only like the rest
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-234
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 E2a: Q-227 (Always on a Write saves Write(<path>)) is never reached from ACP, because the request mapping turns every edit into Edit. Leave it so, or map Claude's Write calls to Write?
+- Recommendation: Leave it: ACP edits map to Edit, so Always saves Edit(<path>) for them; Write(<path>) applies only where a request arrives as Write (Claude's own shape). Note it in T8.md under done-when 12
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-235
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 E2b: Codex 'workspace-write' runs commands inside its sandbox without asking. Should a mode update to it also show the auto-approve warning?
+- Recommendation: Yes, warn on Codex workspace-write too: it runs sandboxed commands without asking, which is what the warning is for; opencode has no auto-approve mode id to warn on (its asks come from its config env, chunk C)
+- Answer: ok
+- Answered: 2026-12-07
+
+## Q-236
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 B1: the guard runner added the regex crate to gvade-core (Cargo.toml, one line in Cargo.lock) for Claude's regex hook matchers. Keep it?
+- Recommendation: Keep it: regex 1.13.2 was already in Cargo.lock (no new package) and Claude's matchers are regexes such as mcp__.*; hand-written matching would cover only part of them
+- Answer: ok
+- Answered: 2026-12-08
+
+## Q-237
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-07
+- Question: T8 B2: hooks are read only from the workspace's .claude/settings.json. Should the ADE also run PreToolUse hooks from .claude/settings.local.json and/or the person's ~/.claude/settings.json?
+- Recommendation: B2 also reads hooks from the workspace's .claude/settings.local.json, through the same trusted read (the trust gate already hashes it), as Claude does; the person's user-level ~/.claude/settings.json stays out for 0.1 (logged as pending)
+- Answer: ok
+- Answered: 2026-12-08
+
+## Q-238
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-08
+- Question: opencode's current docs (V2) name the permission key `permissions` (array of {action, resource, effect}, action `shell`, per-agent `agents.<id>.permissions`); we send the V1 form (`permission`, `bash`, `agent.build/plan.permission`). opencode is not installed here, so which form the person's opencode reads is unchecked. a) send both forms; b) V2 only; c) keep V1 and check on the real agent
+- Recommendation: a) send both forms in OPENCODE_CONFIG_CONTENT (V1 permission/bash + V2 permissions/shell array), if opencode ignores unknown keys; check on the real agent stays in pending
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-239
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: gw-update 0.10.2: ¿dónde se aplica? a) en t8-approvals (rama actual), b) rama nueva gw-update-0.10.2 desde t8-approvals con su propio PR, c) rama nueva desde origin/version/0.1.0 con su propio PR
+- Recommendation: a) aplicar en t8-approvals, en un commit propio: es un parche (0.10.1→0.10.2), los ganchos nuevos rigen ya para el resto de T8 y viaja en el PR de T8 a version/0.1.0; review-scope --workflow deja fuera las copias
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-240
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: gw-update 0.10.2: ¿borro de .claude/settings.json la entrada PreToolUse vieja de review-before-main.sh, que queda duplicada tras el merge?
+- Recommendation: sí: el merge añade la entrada nueva '^mcp__.*github.*__|^Bash$' con review-before-main.sh y deja la vieja '^mcp__github__(...)$|^Bash$' con el mismo comando, así que el guardián correría dos veces en cada Bash; borrar la vieja
+- Answer: ok
+- Answered: 2026-12-08
+
+## Q-241
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: gw-update 0.10.2: ¿paso core.hooksPath de ruta absoluta a relativa?
+- Recommendation: sí: git config core.hooksPath .githooks (relativa); con la ruta absoluta cada worktree de subagente corre los ganchos del checkout principal (otra rama). Solo cambia .git/config local
+- Answer: ok
+- Answered: 2026-12-08
+
+## Q-242
+- Refs:
+- Status: answered
+- Asked: 2026-12-08
+- Question: gw-update 0.10.2: plantillas rellenas: a) tomar upstream (solo AGENTS.md cambia de texto, una línea), b) mantener el texto del proyecto y subir solo la marca de versión
+- Recommendation: a) tomar lo de upstream: AGENTS.md línea 54 pasa a nombrar el valor de branchCheck (related) además de la clave; CLAUDE.md, REVIEW.md, GLOSSARY.md, la bitácora y las notas solo cambian la marca de versión
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-243
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-08
+- Question: Gasto T8, sesion principal: 10 sesiones, 731 llamadas, 61M de entrada (53 % de los 116M de T8), contexto medio 84k, techos de 116k y 7 compactaciones (presupuesto 2). La regla 'tras mergear un chunk con el contexto por encima de 80k, pedir /clear' ya esta en gw-orchestrate-dealer.md y no se cumplio. Bajar el medio a ~68k ahorraria ~12M por tarea como T8. Riesgo: un /clear pierde decisiones no escritas; contrapeso: el log al dia antes del /clear (ya es regla) y recover.py --state.
+- Recommendation: a: send it to the workflow (retro, For Galivelop-workflow): after merge-branch.sh or a push, a hook that prints the context estimate when it passes 80k and asks to log and /clear
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-244
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-08
+- Question: Gasto T8, workers: ~55M (47 %). Cada worker hizo 40-88 llamadas con contexto medio de 62-76k; el de E3 + Q-235 llego a 88 llamadas y 5,8M. Partir esos chunks a la mitad bajaria el contexto medio a ~45k: ~8-10M por tarea. Riesgo: mas briefs (14k de arranque cada uno) y mas merges y reviews; contrapeso: cortar siempre por grupo de 'done when', para que el review siga teniendo sentido.
+- Recommendation: a: in .claude/gw/gw-orchestrate-dealer.md, one done-when group per chunk and no extra question bundled into it; to the workflow, a gw-worker hook that warns at 40 calls to commit and hand back (the brief cap is not enforced)
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-245
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-08
+- Question: Gasto T8, relecturas: T8.md se leyo 7-12 veces por sesion (85-169k arrastrados), pending.md 4-7 y questions.md 4; ademas merge-branch.sh se leyo 4 veces (105k) y el SKILL.md del dealer entero (126k) para entender como funcionan. Las reglas (leer por seccion, una vez) ya existen. Ahorro: ~3-4M por tarea. Riesgo: bajo (es un aviso, no un bloqueo).
+- Recommendation: a: to the workflow: whole-read.py also warns on the 3rd read of the same record file (task, pending, questions) in a session, and merge-branch.sh --help says what it does so the script is not read
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-246
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-08
+- Question: Retro T8 P1: pending.md's Workflow section holds project code minors (D2b, E1, E2a, 7 T8 B2 review, T7 flaky test). Move them?
+- Recommendation: a: move them to the T8/T7 sections; keep only the merge-branch.sh ledger item under Workflow
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-247
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-08
+- Question: Retro T8 P2: tools/cargo.sh picks the host cargo even without a C linker, so every push needs ~/.cargo/bin out of PATH. Fall back to the box when cc is missing?
+- Recommendation: a: host cargo only with cc present, else the gvade-build box
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-248
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-08
+- Question: Retro T8 P3: sweep task for the hook-guard minors (guard.rs, sessions.rs: 13 open) and T8 model.rs minors into T40?
+- Recommendation: a: T41 in 0.2 for the 13 guard.rs/sessions.rs minors; the T8 model.rs minors join T40
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-249
+- Refs: T8
+- Status: answered
+- Asked: 2026-12-08
+- Question: Retro T8 P4: send the workflow items (Q-243..Q-245, merge-branch ledger, Workflow-section safeguard) to the gw repo with gvsd send?
+- Recommendation: a: send the five workflow items of the retro to gw with gvsd send
+- Answer: a
+- Answered: 2026-12-08

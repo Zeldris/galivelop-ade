@@ -44,6 +44,9 @@ fn main() {
             nothing_can_be_asked_before_the_session_starts,
             a_folder_that_is_relative_or_missing_is_refused,
             a_program_that_does_not_exist_is_reported_as_not_found,
+            the_mode_session_new_gives_arrives_as_a_mode_update,
+            the_start_mode_is_set_after_session_new,
+            a_refused_start_mode_fails_the_start_with_the_agents_message,
         ],
     );
 }
@@ -104,6 +107,11 @@ impl Client {
     }
 
     fn new_session(&mut self) {
+        self.new_session_in(None);
+    }
+
+    /// Answers `session/new`, with the mode the session starts in when `mode` names one.
+    fn new_session_in(&mut self, mode: Option<&str>) {
         let (id, params) = self.request("session/new");
         let cwd = PathBuf::from(params["cwd"].as_str().expect("a folder"));
         assert!(cwd.is_absolute(), "{}", cwd.display());
@@ -113,7 +121,17 @@ impl Client {
             here.canonicalize().expect("the working folder")
         );
         assert_eq!(params["mcpServers"], json!([]));
-        send(json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": SESSION}}));
+        let mut result = json!({"sessionId": SESSION});
+        if let Some(mode) = mode {
+            result["modes"] = json!({
+                "currentModeId": mode,
+                "availableModes": [
+                    {"id": "read-only", "name": "Read Only"},
+                    {"id": mode, "name": mode}
+                ]
+            });
+        }
+        send(json!({"jsonrpc": "2.0", "id": id, "result": result}));
     }
 
     /// Waits for the client to close the input.
@@ -160,8 +178,26 @@ fn fake_agent(mode: &str) {
         return;
     }
     client.initialize(1);
+    if mode == "start-mode" {
+        client.new_session_in(Some("agent-full-access"));
+        client.drain();
+        return;
+    }
     client.new_session();
     match mode {
+        "set-mode" | "set-mode-refused" => {
+            let (id, params) = client.request("session/set_mode");
+            assert_eq!(params["sessionId"], SESSION, "{params}");
+            assert_eq!(params["modeId"], "read-only", "{params}");
+            if mode == "set-mode" {
+                send(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+            } else {
+                send(json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "error": {"code": -32602, "message": "mode read-only is not allowed here"}
+                }));
+            }
+        }
         "chunks" => {
             let id = client.prompt("say hello");
             chunk("Hel");
@@ -628,4 +664,53 @@ fn a_program_that_does_not_exist_is_reported_as_not_found() {
             .contains("`gvade-no-such-program` was not found"),
         "{error}"
     );
+}
+
+/// Done-when 8 of T8: an agent that starts in a mode of its own (Codex's default `agent`, Gemini's settings) says so
+/// only in `session/new`; the client hands it on as a mode update, so the pane can warn of it with no update sent.
+fn the_mode_session_new_gives_arrives_as_a_mode_update() {
+    let session = start("start-mode");
+    match session.update() {
+        SessionUpdate::CurrentModeUpdate(update) => {
+            assert_eq!(update.current_mode_id.0.as_ref(), "agent-full-access");
+        }
+        other => panic!("a mode update, not {other:?}"),
+    }
+    session.close();
+}
+
+/// Q-207, Q-209: an agent with a start mode is put in it with `session/set_mode` right after `session/new`, and the
+/// pane hears of the mode as an update.
+fn the_start_mode_is_set_after_session_new() {
+    let folder = TempDir::new().expect("a folder");
+    let mut agent = agent("set-mode").with_start_mode("read-only");
+    let events = agent
+        .start_session(folder.path(), never())
+        .expect("a session");
+    let session = Session {
+        agent,
+        events,
+        _folder: folder,
+    };
+    match session.update() {
+        SessionUpdate::CurrentModeUpdate(update) => {
+            assert_eq!(update.current_mode_id.0.as_ref(), "read-only");
+        }
+        other => panic!("a mode update, not {other:?}"),
+    }
+    session.close();
+}
+
+/// An agent that refuses the start mode does not start: the error is the agent's own.
+fn a_refused_start_mode_fails_the_start_with_the_agents_message() {
+    let folder = TempDir::new().expect("a folder");
+    let mut agent = agent("set-mode-refused").with_start_mode("read-only");
+    match agent.start_session(folder.path(), never()) {
+        Err(AgentError::Rejected(error)) => {
+            assert_eq!(error.message, "mode read-only is not allowed here");
+        }
+        Err(other) => panic!("the agent's refusal, not {other}"),
+        Ok(_) => panic!("a refused mode must fail the start"),
+    }
+    assert!(agent.session_id().is_none());
 }

@@ -65,6 +65,27 @@ impl Component for SessionPane {
             id: view.record.id.clone(),
             ask,
         });
+        // An auto-approve mode is warned of above the transcript for as long as the agent stays in it (T8 done-when 8).
+        let warning = view.mode_warning().map(|warning| {
+            rect()
+                .width(Size::fill())
+                .margin(ESPACIO_8)
+                .padding(ESPACIO_8)
+                .border(
+                    Border::new()
+                        .fill(theme::color(OSCURO.estado.esperando))
+                        .width(1.),
+                )
+                .child(text(warning, LETRA_85, OSCURO.tinta))
+        });
+        // How the agent asks, when it cannot ask before everything (Codex runs read-only, Q-209).
+        let header_note = view.header_note().map(|note| {
+            rect().width(Size::fill()).padding(ESPACIO_8).child(text(
+                note.to_owned(),
+                LETRA_85,
+                OSCURO.texto_3,
+            ))
+        });
         let rows: Vec<Element> = view.transcript.entries().iter().map(entry).collect();
         let jump =
             (!*following.read()).then(|| action(strings::FOLLOW_END, move || following.set(true)));
@@ -87,6 +108,8 @@ impl Component for SessionPane {
         rect()
             .expanded()
             .a11y_alt(strings::SESSION_PANE)
+            .maybe_child(header_note)
+            .maybe_child(warning)
             .child(log)
             .maybe_child(permission)
             .child(
@@ -165,7 +188,8 @@ struct PermissionBox {
 impl Component for PermissionBox {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
-        let count = self.ask.options.len();
+        // "Always", when shown, takes the digit after the agent's options (Q-233).
+        let count = self.ask.options.len() + usize::from(self.ask.always.is_some());
         let version = self.ask.version;
         let id = self.id.clone();
         let a11y_id = use_a11y();
@@ -189,6 +213,31 @@ impl Component for PermissionBox {
                         model.write().answer_permission(&id, version, index);
                     })
                     .child(text(line, LETRA_85, OSCURO.tinta).width(Size::auto())),
+            );
+        }
+        if let Some(rule) = &self.ask.always {
+            let id = id.clone();
+            buttons = buttons.child(
+                rect()
+                    .a11y_focusable(true)
+                    .a11y_role(AccessibilityRole::Button)
+                    .a11y_alt(strings::permission_always(rule))
+                    .padding((ESPACIO_4, ESPACIO_12))
+                    .background(theme::color(OSCURO.superficie_2))
+                    .on_press(move |_| {
+                        model.write().answer_permission_always(&id, version);
+                    })
+                    .child(
+                        text(
+                            strings::permission_option(
+                                self.ask.options.len() + 1,
+                                strings::PERMISSION_ALWAYS,
+                            ),
+                            LETRA_85,
+                            OSCURO.tinta,
+                        )
+                        .width(Size::auto()),
+                    ),
             );
         }
         rect()
@@ -226,6 +275,11 @@ impl Component for PermissionBox {
                 LETRA_85,
                 OSCURO.tinta,
             ))
+            .child(text(
+                strings::ask_reason(&self.ask.reason),
+                LETRA_75,
+                OSCURO.texto_3,
+            ))
             .child(buttons)
     }
 }
@@ -237,6 +291,7 @@ fn entry(entry: &Entry) -> Element {
         Entry::Agent(words) => text(words.clone(), LETRA_85, OSCURO.tinta).into_element(),
         Entry::Thought(words) => Thought(words.clone()).into_element(),
         Entry::Tool(tool) => tool_line(tool),
+        Entry::Note(line) => text(line.clone(), LETRA_75, OSCURO.texto_3).into_element(),
         Entry::Trimmed(count) => {
             text(strings::history_trimmed(*count), LETRA_75, OSCURO.texto_3).into_element()
         }

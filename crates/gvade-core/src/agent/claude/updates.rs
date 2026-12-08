@@ -7,12 +7,14 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::super::acp::{
-    ContentChunk, Diff, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionUpdate,
-    ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    ContentChunk, CurrentModeUpdate, Diff, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus,
+    SessionUpdate, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
+    ToolCallUpdateFields, ToolKind,
 };
+use super::super::permission::{AUTO_APPROVE_WARNING, CLAUDE_AUTO_APPROVE_MODES};
 
 /// The largest file whose text goes into a diff: it is read on the thread that reads `claude`.
 const DIFF_BYTES: u64 = 1 << 20;
@@ -23,9 +25,17 @@ const O_NONBLOCK: i32 = 0o4000;
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
 const O_NONBLOCK: i32 = 0x4;
 
+/// The mode the adapter launches `claude` in, and the one it starts from.
+pub(super) const LAUNCH_MODE: &str = "default";
+
+/// The alias Claude Code gives `default` (same source).
+const DEFAULT_ALIAS: &str = "manual";
+
 /// Turns the lines of one session into updates.
 pub(super) struct Mapper {
     cwd: PathBuf,
+    /// The permission mode `claude` last reported.
+    mode: String,
     /// The announced tool calls still without a result, with the diffs of their content.
     calls: HashMap<String, Vec<ToolCallContent>>,
 }
@@ -34,8 +44,34 @@ impl Mapper {
     pub(super) fn new(cwd: PathBuf) -> Self {
         Self {
             cwd,
+            mode: LAUNCH_MODE.to_owned(),
             calls: HashMap::new(),
         }
+    }
+
+    /// The mode update of a `system` line whose `permissionMode` differs from the last one; one that lets `claude`
+    /// approve its own calls carries the warning under [`AUTO_APPROVE_WARNING`].
+    pub(super) fn mode(&mut self, line: &Value) -> Option<SessionUpdate> {
+        let mode = match line["permissionMode"].as_str()? {
+            DEFAULT_ALIAS => LAUNCH_MODE,
+            mode => mode,
+        };
+        if mode == self.mode {
+            return None;
+        }
+        self.mode = mode.to_owned();
+        let mut update = CurrentModeUpdate::new(mode.to_owned());
+        if let Some((_, effect)) = CLAUDE_AUTO_APPROVE_MODES
+            .iter()
+            .find(|(name, _)| *name == mode)
+        {
+            let warning = format!("Claude is in `{mode}` mode, which {effect}.");
+            update = update.meta(Map::from_iter([(
+                AUTO_APPROVE_WARNING.to_owned(),
+                Value::String(warning),
+            )]));
+        }
+        Some(SessionUpdate::CurrentModeUpdate(update))
     }
 
     /// The updates of a line of type `kind`.
@@ -164,6 +200,21 @@ fn delta(event: &Value) -> Option<SessionUpdate> {
         "thinking_delta" => chunk(&delta["thinking"]).map(SessionUpdate::AgentThoughtChunk),
         _ => None,
     }
+}
+
+/// Where a file tool works: the `file_path` of `Edit`, `MultiEdit`, `Write` and `Read`, the `notebook_path` of
+/// `NotebookEdit`, so the rules see an edit's path (T8 chunk A2). Other tools have none.
+pub(super) fn locations(name: &str, input: &Value) -> Vec<ToolCallLocation> {
+    let key = match name {
+        "Edit" | "MultiEdit" | "Write" | "Read" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        _ => return Vec::new(),
+    };
+    input[key]
+        .as_str()
+        .filter(|path| !path.is_empty())
+        .map(|path| vec![ToolCallLocation::new(path)])
+        .unwrap_or_default()
 }
 
 /// The ACP kind of a tool.

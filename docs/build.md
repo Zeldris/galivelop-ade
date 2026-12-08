@@ -15,7 +15,7 @@ bash tools/cargo.sh run -p gvade
 bash tools/cargo.sh test --workspace --locked
 ```
 
-`tools/cargo.sh` runs `cargo` on the host when there is one, and otherwise inside the `gvade-build` box (below).
+`tools/cargo.sh` runs `cargo` on the host when it has cargo and a C linker (`cc`), and otherwise inside the `gvade-build` box (below).
 A `test` run gets its own `TMPDIR` under `~/.cache` (`gvade-test.*`), removed on exit, because `/tmp` may have a
 per-user quota; a killed run can leave one behind, safe to delete.
 

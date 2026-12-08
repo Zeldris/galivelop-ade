@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.10.2 -->
 # Log (hand-off)
 
 > Read it whole at the start of every session. What is not pushed does not exist: commit + push at every stable
@@ -8,12 +8,12 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t7-sessions`, cut from `version/0.1.0` (`7a25f48`) with `main` (`34a8c6d`) merged in; goes back to `version/0.1.0` by pull request |
-| **Phase / task** | `0.1` (shell). T6 done and in `version/0.1.0` (PR #1). T7 (agent sessions), record `docs/tasks/T7.md`, decisions Q-174 to Q-203, research `docs/research/t7-sessions.md`: A1-B, C1-C4b2 built and reviewed (minors in pending); C4b3 (app exit asks before ending a running turn, `ExitGate` + `Model::request_exit`) done and reviewed, fixes in; D1, D2a and D2b (cleanup view: list, remove, forced remove, forget, unlock of stale locks) done and reviewed (minors in pending); D2c (Forget also drops git's worktree entry through `gvade_core::session::cleanup::forget`, off the UI thread; the branch stays; a locked entry is refused) done and reviewed, fix in (3 minors to pending). Compaction budget: 2 |
-| **Last stable point** | `version/0.1.0` at `7a25f48` (PR #1), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `t8-approvals`, from `version/0.1.0` (`752a7c2`) plus the T7 log commit (`3d45d3c`); `t7-sessions` is merged and can be deleted |
+| **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A, C Claude part, D core) merged. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
+| **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T7 close: PR #3 (`t7-sessions` to `version/0.1.0`) was red on Windows (5 tests: `core.hooksPath` rooted at `\` not seen as absolute, the dialog's suggestion overwrote typed text, two test races or path comparisons); fixed; the next CI left one, the bad-name test typing before the preview on Windows (test now waits; the dropped Enter is in pending). Re-mark with `reviewed.sh`, push, wait for CI and merge with CI green (the person said yes). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md` and `T37.md` |
-| **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
+| **Next step** | T8 closed: PR #4 `t8-approvals` → `version/0.1.0` open. Its first `windows` job failed (12 T8 tests: displayed paths, 8.3 temp names in the fixtures, unescaped hook path in the guard test JSON); fixed and merged from a subagent branch; the second run left one: the "Always" rule was written from case-folded parts (`//c:/…`), now written as the call gives the path and compared folded (`rule::as_given`); the third run left `C:\` not taken as the filesystem root (fixed: a bare drive is the root). Not yet seen green on Windows. Next: wait for every check of PR #4 (`gh pr checks 4`), then merge it (the person confirmed), then the next roadmap task of `0.1`. Workflow request `P-zw43bv` open in `gw` (`gvsd inbox`; close it after its delivery). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
+| **Check** | Full check green on Linux on the subagent branch (Windows fix), 2026-12-08; clippy for `x86_64-pc-windows-gnu` green on gvade-core; Windows tests only in CI |
 
 ## For the next release
 
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-06 — T7 D2b: Forget of a gone row and Unlock of a stale gvade lock off the UI thread (pid asked again, pid reuse judged by sessions::lock_holder_running), reviewed, fixes in; D1 review fixes (view follows the active workspace, list scrolls, digit keys inert under a dialog)
-2. 2026-12-05 — T6 done and merged into `version/0.1.0` (PR #1): ACP client core and the Claude Code adapter, with recorded sessions of claude replayed in tests. MIT licence on `main` (PR #2).
-3. 2026-12-05 — T4 done: workspaces merged into `version/0.1.0` (PR #7), first Windows run of the tests green.
-4. 2026-12-04 — T3 built: tokens file, generator, generated Rust, brand and contrast tests; Q-65…Q-68 answered as recommended.
-5. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
+1. 2026-12-08 — T8 wave 2: chunk C (d2e8560), Q-237 (afc23b6), review fixes merged at d20d8bf (Findings: 2); Q-238 both opencode config forms merged at 86653d0 (real-agent check in pending). Workflow updated 0.10.1 → 0.10.2 on t8-approvals (Q-239..Q-242: upstream templates, duplicate review-before-main entry removed, core.hooksPath relative)
+2. 2026-12-07 — Chunk B2: guards wired into the gvade approval policy (off the reader, after the rules, not for Claude)
+3. 2026-12-07 — T8 wave 2: A2, D2a, D2b, E1, E2a (`1197073`), E2b (`60df6af`), E3 (Q-232 + Q-235, merged at `ab8dd59`); chunk B1 (core guard runner, `approval::Guards`, `22db32f`) reviewed and its 4 findings fixed (process group kill, pipes joined against the deadline, Git Bash on Windows, typed `GuardResult::NotChecked`)
+4. 2026-12-07 — T8 D2b: trust dialog in gvade and the gate at session start, over the root's and the session worktree's files (Q-230 a), checked again after trust; review fixes in (Findings 2 + 1)
+5. 2026-12-06 — T7 D2b: Forget of a gone row and Unlock of a stale gvade lock off the UI thread (pid asked again, pid reuse judged by sessions::lock_holder_running), reviewed, fixes in; D1 review fixes (view follows the active workspace, list scrolls, digit keys inert under a dialog)
 
 ## Pending
 

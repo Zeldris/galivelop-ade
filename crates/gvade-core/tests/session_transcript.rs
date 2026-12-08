@@ -258,3 +258,46 @@ fn a_huge_message_is_cut_with_a_marker() {
     assert!(words.len() <= MAX_TEXT_BYTES + CUT_TEXT.len());
     assert!(words.ends_with(CUT_TEXT));
 }
+
+/// T8 done-when 8: the modes in which an agent approves edits or commands by itself, and the ones that ask.
+#[test]
+fn auto_approve_modes_are_classified_per_agent() {
+    use gvade_core::agent::permission::is_auto_approve;
+    let table = [
+        ("claude", "acceptEdits", true),
+        ("claude", "bypassPermissions", true),
+        ("claude", "auto", true),
+        ("claude", "default", false),
+        ("claude", "plan", false),
+        ("gemini", "auto_edit", true),
+        ("gemini", "yolo", true),
+        ("gemini", "default", false),
+        ("gemini", "plan", false),
+        ("codex", "agent", true),
+        ("codex", "agent-full-access", true),
+        // Q-235: it runs commands inside its sandbox without asking.
+        ("codex", "workspace-write", true),
+        ("codex", "read-only", false),
+        // A mode id is only auto-approve for the agent that has it.
+        ("gemini", "bypassPermissions", false),
+        ("opencode", "yolo", false),
+    ];
+    for (agent, mode, expected) in table {
+        assert_eq!(is_auto_approve(agent, mode), expected, "{agent} {mode}");
+    }
+}
+
+/// The transcript keeps the mode the agent last reported.
+#[test]
+fn the_transcript_keeps_the_last_mode() {
+    use gvade_core::agent::acp::CurrentModeUpdate;
+    use gvade_core::session::transcript::Transcript;
+    let mut transcript = Transcript::new();
+    assert_eq!(transcript.mode(), None);
+    for mode in ["yolo", "default"] {
+        transcript.apply(&update(SessionUpdate::CurrentModeUpdate(
+            CurrentModeUpdate::new(mode.to_owned()),
+        )));
+        assert_eq!(transcript.mode(), Some(mode));
+    }
+}

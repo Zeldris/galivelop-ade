@@ -21,8 +21,11 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
   (T6 retro, Q-160). **Size each chunk for 35 calls or fewer** (one done-when group, about three files touched): T7
   chunks still ran to 50-80 calls (C2: 80 calls at 87.7k average context, 7.0M, 23 % of the subagent spend), because
   the cap is only a brief line; a hook that enforces it is proposed to the workflow (T7 retro).
+  T8 workers still ran to 40-88 calls at 62-76k average context (E3 + Q-235: 88 calls, 5.8M): **never bundle a
+  question's fix or a second group into a chunk**; it becomes its own chunk (Q-244).
 - **Workers wait without polling:** each brief says "run `check.sh` and `tests-for` in the foreground with a `timeout`
   of 600000 when they fit; otherwise one `Monitor` with an `until` loop; never an empty wait (`sleep 1; echo
   waiting`)". T7 workers made 89 `Monitor` calls, each paying the whole context (about 5M; T7 retro).
 - **After a chunk is merged and pushed, with the context past 80k, ask for a `/clear`** (log first) instead of letting
-  the session compact (T6 retro, Q-158).
+  the session compact (T6 retro, Q-158). T8 still ran to 116k ceilings with 7 compactions (budget 2); a hook that
+  prints the context after `merge-branch.sh` or a push is proposed to the workflow (Q-243).

@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.10.2 -->
 # gw-opt-tokens — project notes
 
 Read by the `gw-opt-tokens` skill before proposing anything, and updated when the person approves a change. Created by
@@ -50,3 +50,7 @@ the workflow once; from then on it belongs to the project.
 - 2026-12-06, T7 (last session, `d0391567`): main 174 calls, 14.7M input, average context 84.6k, ceilings 102-117k,
   2 compactions (budget 2); subagents 22 logs, 542 calls, 31.0M input (two thirds of the spend); total 45.7M.
   Chunk C2 alone 80 calls, 7.0M; 89 `Monitor` waits in workers. Retro `docs/records/retro-2026-12-06-t7.md`.
+- 2026-12-08, T8 (10 sessions on `t8-approvals`, design to close): main 731 calls, ~61M input, average context
+  ~84k, ceilings 94-117k, 7 compactions (budget 2); subagents ~55M input (workers 40-88 calls each at 62-76k);
+  total ~116M. `docs/tasks/T8.md` re-read 7-12 times per session (85-169k dragged), `merge-branch.sh` 4 times
+  (105k). Q-243..Q-245: `/clear` hook, chunk size and repeated-read warning, the last two parts sent to the workflow.

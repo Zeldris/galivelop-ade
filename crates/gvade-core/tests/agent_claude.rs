@@ -23,9 +23,10 @@ use gvade_core::agent::acp::{
     ToolCallUpdate, ToolKind,
 };
 use gvade_core::agent::claude::ClaudeAgent;
-use gvade_core::agent::permission::{PermissionPolicy, PermissionReply};
+use gvade_core::agent::permission::{PermissionPolicy, PermissionReply, auto_approve_warning};
 use gvade_core::agent::process::ProcessEnd;
 use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
+use gvade_core::approval::{Mapped, ToolCall as RuleCall, map_request};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -36,8 +37,8 @@ const SESSION: &str = "00000000-0000-4000-8000-000000000001";
 
 const PROMPT: &str = "go";
 
-/// Done-when 7.
-const FLAGS: [&str; 8] = [
+/// Done-when 7 of T6 and 6 of T8.
+const FLAGS: [&str; 12] = [
     "--output-format",
     "stream-json",
     "--verbose",
@@ -46,6 +47,10 @@ const FLAGS: [&str; 8] = [
     "--include-partial-messages",
     "--permission-prompt-tool",
     "stdio",
+    "--permission-mode",
+    "default",
+    "--settings",
+    r#"{"permissions":{"ask":["Edit","Write","MultiEdit","NotebookEdit","Bash"]}}"#,
 ];
 
 /// The folder the fake `claude` expects to run in.
@@ -84,7 +89,12 @@ fn main() {
             a_prompt_after_the_process_ended_says_how_it_ended,
             a_recorded_permission_allowed_answers_with_the_input,
             a_recorded_permission_rejected_is_denied,
-            a_permission_for_a_todo_write_describes_its_call,
+            the_task_list_tools_are_allowed_without_asking,
+            an_edit_request_carries_its_path_for_the_rules,
+            a_mode_that_approves_by_itself_carries_a_warning,
+            a_mode_reported_again_or_one_that_asks_has_no_warning,
+            manual_is_the_default_mode_under_another_name,
+            the_launch_settings_ask_for_every_edit_and_command,
             an_option_that_was_not_offered_denies,
             a_policy_that_answers_cancelled_interrupts,
             a_turn_the_policy_cancels_on_the_reading_thread_ends_cancelled,
@@ -1457,23 +1467,162 @@ fn a_recorded_permission_rejected_is_denied() {
     recorded_permission("write_denied");
 }
 
-fn a_permission_for_a_todo_write_describes_its_call() {
-    let input = json!({"todos": [{"content": "one", "status": "pending"}]});
-    let script = session_of(vec![
-        tool_use("t1", "TodoWrite", input.clone()),
-        can_use_tool("r1", "t1", "TodoWrite", input.clone()),
-        answer("r1", json!({"behavior": "allow", "updatedInput": input})),
-        success(),
-    ]);
-    let mut session = Session::hand_made_with(script, allow());
+/// Q-212: the policy never hears of them, and each is answered with its input.
+fn the_task_list_tools_are_allowed_without_asking() {
+    let tools = [
+        "TodoWrite",
+        "TaskCreate",
+        "TaskGet",
+        "TaskList",
+        "TaskUpdate",
+    ];
+    let mut lines = Vec::new();
+    for (number, name) in tools.iter().enumerate() {
+        let id = format!("r{number}");
+        let input = json!({"todos": [{"content": name, "status": "pending"}]});
+        lines.push(can_use_tool(&id, &id, name, input.clone()));
+        lines.push(answer(
+            &id,
+            json!({"behavior": "allow", "updatedInput": input}),
+        ));
+    }
+    lines.push(success());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let policy = move |request: &RequestPermissionRequest, _: PermissionReply| {
+        seen.lock()
+            .expect("the requests")
+            .push(request.tool_call.fields.title.clone());
+    };
+    let mut session = Session::hand_made_with(session_of(lines), Arc::new(policy));
     session.agent.prompt(PROMPT).expect("the prompt");
-    let call = session.permission().tool_call;
-    assert_eq!(&*call.tool_call_id.0, "t1");
-    assert_eq!(call.fields.title.as_deref(), Some("TodoWrite"));
-    assert_eq!(call.fields.kind, Some(ToolKind::Other));
-    assert_eq!(call.fields.raw_input, Some(input));
-    session.turn_end();
+    // Not a permission request: the end of the turn comes first.
+    assert_eq!(session.turn_end().0, StopReason::EndTurn);
     session.finish();
+    assert!(asked.lock().expect("the requests").is_empty());
+}
+
+/// T8 chunk A2: an edit's permission request names its path, so the rules map it to `Edit {file_path}`.
+fn an_edit_request_carries_its_path_for_the_rules() {
+    let tools = [
+        (
+            "Edit",
+            json!({"file_path": "/w/a.rs", "old_string": "a", "new_string": "b"}),
+        ),
+        ("Write", json!({"file_path": "/w/b.rs", "content": "b"})),
+        ("MultiEdit", json!({"file_path": "/w/c.rs", "edits": []})),
+        (
+            "NotebookEdit",
+            json!({"notebook_path": "/w/d.ipynb", "new_source": "x"}),
+        ),
+        ("Bash", json!({"command": "ls"})),
+    ];
+    let mut lines = Vec::new();
+    for (number, (name, input)) in tools.iter().enumerate() {
+        let id = format!("r{number}");
+        lines.push(can_use_tool(&id, &id, name, input.clone()));
+        lines.push(denied(&id));
+    }
+    lines.push(success());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let policy = move |request: &RequestPermissionRequest, reply: PermissionReply| {
+        seen.lock()
+            .expect("the requests")
+            .push(map_request(request, Path::new("/elsewhere")));
+        reply.select("reject");
+    };
+    let mut session = Session::hand_made_with(session_of(lines), Arc::new(policy));
+    session.agent.prompt(PROMPT).expect("the prompt");
+    for _ in &tools {
+        session.permission();
+    }
+    assert_eq!(session.turn_end().0, StopReason::EndTurn);
+    session.finish();
+    let edit = |path: &str| {
+        Mapped::Calls(vec![RuleCall::Edit {
+            file_path: Some(PathBuf::from(path)),
+        }])
+    };
+    let bash = Mapped::Calls(vec![RuleCall::Bash {
+        command: "ls".to_owned(),
+    }]);
+    assert_eq!(
+        *asked.lock().expect("the requests"),
+        [
+            edit("/w/a.rs"),
+            edit("/w/b.rs"),
+            edit("/w/c.rs"),
+            edit("/w/d.ipynb"),
+            bash
+        ]
+    );
+}
+
+fn mode_line(mode: &str) -> Value {
+    out(json!({"type": "system", "subtype": "status", "status": null, "permissionMode": mode}))
+}
+
+/// The mode updates of a session whose `claude` reports `modes`, with their warnings.
+fn modes_reported(modes: &[&str]) -> Vec<(String, Option<String>)> {
+    let mut lines: Vec<Value> = modes.iter().map(|mode| mode_line(mode)).collect();
+    lines.push(success());
+    Session::hand_made(session_of(lines))
+        .updates(PROMPT)
+        .into_iter()
+        .filter_map(|update| match update {
+            SessionUpdate::CurrentModeUpdate(update) => Some((
+                update.current_mode_id.0.to_string(),
+                auto_approve_warning(&update).map(str::to_owned),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Done-when 8 of T8: the ADE never selects these modes, so `claude` reporting one is warned of.
+fn a_mode_that_approves_by_itself_carries_a_warning() {
+    let modes = ["acceptEdits", "bypassPermissions", "auto"];
+    let reported = modes_reported(&modes);
+    assert_eq!(reported.len(), 3, "{reported:?}");
+    for ((mode, warning), expected) in reported.iter().zip(modes) {
+        assert_eq!(mode, expected);
+        let warning = warning.as_deref().expect("a warning");
+        assert!(warning.contains(&format!("`{expected}`")), "{warning}");
+        assert!(warning.contains("without asking"), "{warning}");
+    }
+}
+
+fn a_mode_reported_again_or_one_that_asks_has_no_warning() {
+    let reported = modes_reported(&["default", "plan", "plan", "acceptEdits", "default"]);
+    let expected = [
+        ("plan".to_owned(), None),
+        ("acceptEdits".to_owned(), Some(())),
+        ("default".to_owned(), None),
+    ];
+    let shapes: Vec<_> = reported
+        .iter()
+        .map(|(mode, warning)| (mode.clone(), warning.as_ref().map(|_| ())))
+        .collect();
+    assert_eq!(shapes, expected);
+}
+
+fn manual_is_the_default_mode_under_another_name() {
+    assert_eq!(modes_reported(&["manual"]), []);
+    assert_eq!(
+        modes_reported(&["plan", "manual"]),
+        [("plan".to_owned(), None), ("default".to_owned(), None)]
+    );
+}
+
+/// The settings `claude` is launched with parse as JSON and ask for each tool that edits or runs commands.
+fn the_launch_settings_ask_for_every_edit_and_command() {
+    let settings: Value = serde_json::from_str(FLAGS[11]).expect("JSON settings");
+    assert_eq!(FLAGS[8..11], ["--permission-mode", "default", "--settings"]);
+    assert_eq!(
+        settings,
+        json!({"permissions": {"ask": ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"]}})
+    );
 }
 
 fn answered_with(policy: Arc<dyn PermissionPolicy>, expected: Value) {

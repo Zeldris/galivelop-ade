@@ -627,6 +627,11 @@ pub fn session_cost(cost: Option<(f64, &str)>) -> String {
     }
 }
 
+/// The pane's warning for an agent that reported a mode in which it approves edits or commands by itself.
+pub fn auto_approve_mode(agent: &str, mode: &str) -> String {
+    format!("{agent} is in `{mode}` mode, which approves edits or commands without asking")
+}
+
 pub const SESSION_NOT_RUNNING: &str = "Not running; the transcript is not kept";
 pub const COST_UNKNOWN: &str = "unknown";
 pub const SESSION_PANE: &str = "Session";
@@ -650,6 +655,104 @@ pub fn permission_ask(title: &str, queued: usize) -> String {
     match queued {
         0 => format!("The agent asks: {title}"),
         more => format!("The agent asks: {title} ({more} more waiting)"),
+    }
+}
+
+/// The transcript line of a request a rule or a guard allowed without the person (T8 done-when 11).
+pub fn allowed_by(by: &crate::sessions::Resolver, title: &str) -> String {
+    match by {
+        crate::sessions::Resolver::Rule(rule) => format!("Allowed by `{rule}`: {title}"),
+        crate::sessions::Resolver::Guard { name, .. } => {
+            format!("Allowed by guard `{name}`: {title}")
+        }
+    }
+}
+
+/// The transcript line of a request a rule or a guard denied without the person (T8 done-when 11).
+pub fn denied_by(by: &crate::sessions::Resolver, title: &str) -> String {
+    match by {
+        crate::sessions::Resolver::Rule(rule) => format!("Denied by `{rule}`: {title}"),
+        crate::sessions::Resolver::Guard { name, message } => denied_by_guard(name, message, title),
+    }
+}
+
+/// The transcript line of a request a guard denied (T8 done-when 4): its name, what it said and the request.
+pub fn denied_by_guard(name: &str, message: &str, title: &str) -> String {
+    format!("Denied by guard `{name}`: {message} ({title})")
+}
+
+/// Why the permission box asks the person, under the request.
+pub fn ask_reason(reason: &crate::sessions::AskReason) -> String {
+    use crate::sessions::AskReason;
+    match reason {
+        AskReason::NoRule => "No rule covers this request.".to_owned(),
+        AskReason::AskRule(rule) => format!("The rule `{rule}` asks you."),
+        AskReason::NoAllowOnce(rule) => {
+            format!("The rule `{rule}` allows it, but the agent offers no allow-once option.")
+        }
+        AskReason::Unmapped => "No rule reads this kind of request.".to_owned(),
+        AskReason::NotChecked => "Rules and guards not checked.".to_owned(),
+        AskReason::GuardAsk { guard, message } => guard_asks(guard, message),
+    }
+}
+
+/// Why the permission box asks the person when a guard asks (T8 done-when 4): its name and what it said.
+pub fn guard_asks(name: &str, message: &str) -> String {
+    format!("The guard `{name}` asks you: {message}")
+}
+
+/// The permission box's "Always" button (T8 done-when 12).
+pub const PERMISSION_ALWAYS: &str = "Always";
+
+/// What the "Always" button does, for screen readers: the rule it adds.
+pub fn permission_always(rule: &str) -> String {
+    format!("Always: allow once and add `{rule}` to your own rules")
+}
+
+/// The notice when "Always" could not write its rule; the agent was still allowed once.
+pub fn always_not_saved(rule: &str, error: &str) -> String {
+    format!("`{rule}` was not saved to your rules ({error}); the request was allowed once")
+}
+
+/// A notice about the approval rules, such as a settings file that could not be read.
+pub fn rules_notice(notice: &gvade_core::approval::Notice) -> String {
+    format!("Approval rules: {notice}")
+}
+
+/// A notice about the guards (T8 done-when 4): a settings file not used, a bad hook entry, or a hook that gave no
+/// answer; none of them blocks the request.
+pub fn guard_notice(notice: &gvade_core::approval::GuardNotice) -> String {
+    use gvade_core::approval::GuardNotice;
+    match notice {
+        GuardNotice::FileSkipped { path, reason } => {
+            format!("Guards: {} skipped ({reason})", path.display())
+        }
+        GuardNotice::NotChecked { path } => format!(
+            "Guards: {} changed since it was trusted; its guards do not run",
+            path.display()
+        ),
+        GuardNotice::BadHook { matcher, reason } => {
+            format!("Guards: a hook for `{matcher}` skipped ({reason})")
+        }
+        GuardNotice::TimedOut { guard, seconds } => {
+            format!("Guard `{guard}` gave no answer within {seconds} s and was stopped")
+        }
+        GuardNotice::Failed {
+            guard,
+            code: Some(code),
+            stderr,
+        } => format!(
+            "Guard `{guard}` failed with exit code {code}: {}",
+            stderr.trim()
+        ),
+        GuardNotice::Failed {
+            guard,
+            code: None,
+            stderr,
+        } => format!("Guard `{guard}` ended by a signal: {}", stderr.trim()),
+        GuardNotice::NotStarted { guard, error } => {
+            format!("Guard `{guard}` could not start: {error}")
+        }
     }
 }
 
@@ -743,3 +846,50 @@ pub fn exit_confirm(running: usize) -> String {
 pub const EXIT_CONFIRM_DIALOG: &str = "Exit?";
 pub const EXIT_YES: &str = "Yes, exit";
 pub const EXIT_NO: &str = "No, stay";
+
+// The trust dialog (T8 done-when 10).
+pub const TRUST_DIALOG: &str = "Trust this workspace?";
+pub const TRUST_NOT_TRUSTED: &str = "The agents read these files of the workspace and may run what they name. No session starts here until you trust them.";
+pub const TRUST_CHANGED: &str = "These files changed since you trusted this workspace. No session starts here until you trust them again.";
+pub const TRUST_NO_FILES: &str = "No agent file was found in the workspace.";
+pub const TRUST_GONE: &str = "Gone since you trusted it";
+pub const TRUST_WORKTREE: &str =
+    "In the session's worktree (checked out from HEAD, where the agent runs)";
+pub const TRUST_ACCEPT: &str = "Trust and start";
+pub const TRUST_CANCELLED: &str = "Not started: the workspace was not trusted.";
+pub const TRUST_BUSY: &str = "Not started: another trust question is open.";
+pub const TRUST_NO_CONFIG: &str =
+    "Not started: there is no config folder to keep the trusted workspaces in.";
+pub const TRUST_NO_HOME: &str =
+    "Not started: the home folder, whose agent settings the trust check reads, is unknown.";
+
+/// The workspace the trust dialog is about.
+pub fn trust_workspace(workspace: &std::path::Path) -> String {
+    format!("Workspace: {}", workspace.display())
+}
+
+/// A file of the trust dialog, with its mark when it differs from the trusted list.
+pub fn trust_line(path: &str, change: Option<gvade_core::trust::Change>) -> String {
+    use gvade_core::trust::Change;
+    match change {
+        Some(Change::New) => format!("{path} (new)"),
+        Some(Change::Changed) => format!("{path} (changed)"),
+        Some(Change::Gone) => format!("{path} (gone)"),
+        None => path.to_owned(),
+    }
+}
+
+/// A trust check or record that failed: no session starts.
+pub fn trust_error(error: &gvade_core::trust::TrustError) -> String {
+    format!("Not started: the trust check failed: {error}")
+}
+
+/// A start the gate refused whose worktree git would not take back.
+pub fn trust_worktree_kept(reason: &str, kept: &str) -> String {
+    format!("{reason} Its worktree was not removed: {kept}")
+}
+
+/// The trust file could not be used, so it counted as empty: everything is asked again.
+pub fn trust_file_unusable(error: &gvade_core::trust::TrustError) -> String {
+    format!("The list of trusted workspaces counted as empty: {error}")
+}

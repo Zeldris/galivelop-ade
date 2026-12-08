@@ -3,6 +3,9 @@
 /// Driving an agent session through one model, ACP v1 (ADR 0001).
 pub mod agent;
 
+/// The approval rules of a workspace, in Claude Code's syntax, and how an agent's request is read against them.
+pub mod approval;
+
 /// Reading a file of a workspace for the read-only view.
 pub mod content;
 
@@ -33,6 +36,9 @@ pub mod time;
 
 /// The file tree of a workspace and its keyboard moves.
 pub mod tree;
+
+/// The trust gate: the repo files each agent loads, their hashes, and what the person trusted.
+pub mod trust;
 
 /// The sections of the welcome screen and its filter.
 pub mod welcome;

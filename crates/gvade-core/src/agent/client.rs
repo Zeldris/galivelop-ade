@@ -13,10 +13,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::acp::{
-    self, AGENT_METHOD_NAMES, CLIENT_METHOD_NAMES, CancelNotification, InitializeRequest,
-    InitializeResponse, NewSessionRequest, NewSessionResponse, Notification, PromptRequest,
-    PromptResponse, Request, RequestPermissionRequest, RequestPermissionResponse, SessionId,
-    SessionNotification, SessionUpdate,
+    self, AGENT_METHOD_NAMES, CLIENT_METHOD_NAMES, CancelNotification, CurrentModeUpdate,
+    InitializeRequest, InitializeResponse, NewSessionRequest, NewSessionResponse, Notification,
+    PromptRequest, PromptResponse, Request, RequestPermissionRequest, RequestPermissionResponse,
+    SessionId, SessionNotification, SessionUpdate, SetSessionModeRequest, SetSessionModeResponse,
 };
 use super::jsonrpc::{MalformedLine, RpcConnection, RpcEnd, RpcError, RpcHandler, RpcPeer};
 use super::permission::{PermissionDesk, PermissionPolicy};
@@ -29,6 +29,7 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 /// A native ACP agent and its one session.
 pub struct AcpAgent {
     command: Box<dyn FnMut() -> Command + Send>,
+    start_mode: Option<&'static str>,
     session: Option<Session>,
 }
 
@@ -44,8 +45,27 @@ impl AcpAgent {
     pub fn new(command: impl FnMut() -> Command + Send + 'static) -> Self {
         Self {
             command: Box::new(command),
+            start_mode: None,
             session: None,
         }
+    }
+
+    /// The same agent, put in `mode` with `session/set_mode` right after `session/new` (Q-207, Q-209); the start
+    /// fails with the agent's error if it refuses.
+    #[must_use]
+    pub fn with_start_mode(mut self, mode: &'static str) -> Self {
+        self.start_mode = Some(mode);
+        self
+    }
+
+    /// The mode the agent is put in right after `session/new`, if any.
+    pub fn start_mode(&self) -> Option<&'static str> {
+        self.start_mode
+    }
+
+    /// The command the agent would be run with now, before its working folder is set.
+    pub fn command(&mut self) -> Command {
+        (self.command)()
     }
 
     fn session(&self) -> Result<&Session, AgentError> {
@@ -76,8 +96,19 @@ impl Agent for AcpAgent {
         };
         let connection = RpcConnection::spawn(command, handler)
             .map_err(|source| AgentError::launch(program, source))?;
-        match handshake(connection.peer(), cwd) {
-            Ok(id) => {
+        match handshake(connection.peer(), cwd, self.start_mode) {
+            Ok((id, mode)) => {
+                // The mode the agent starts in, as if it had reported it: one that approves by itself is warned
+                // of from the start (done-when 8 of T8). An update that already arrived is newer and wins.
+                let state = shared.lock();
+                if let Some(mode) = mode
+                    && !state.mode_reported
+                {
+                    state.send(AgentEvent::Update(Box::new(
+                        SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new(mode)),
+                    )));
+                }
+                drop(state);
                 self.session = Some(Session {
                     connection,
                     id,
@@ -154,7 +185,13 @@ impl Agent for AcpAgent {
 }
 
 /// Opens the session: the protocol version is agreed, then the session is created in `cwd` with no MCP servers.
-fn handshake(peer: &RpcPeer, cwd: &Path) -> Result<SessionId, AgentError> {
+/// With `start_mode`, the session is then put in that mode. Returns the session's id and the mode it starts in, when
+/// known.
+fn handshake(
+    peer: &RpcPeer,
+    cwd: &Path,
+    start_mode: Option<&'static str>,
+) -> Result<(SessionId, Option<acp::SessionModeId>), AgentError> {
     let initialized: InitializeResponse = ask(
         peer,
         AGENT_METHOD_NAMES.initialize,
@@ -172,7 +209,16 @@ fn handshake(peer: &RpcPeer, cwd: &Path) -> Result<SessionId, AgentError> {
         AGENT_METHOD_NAMES.session_new,
         &NewSessionRequest::new(cwd),
     )?;
-    Ok(session.session_id)
+    let mut mode = session.modes.map(|modes| modes.current_mode_id);
+    if let Some(start_mode) = start_mode {
+        let _: SetSessionModeResponse = ask(
+            peer,
+            AGENT_METHOD_NAMES.session_set_mode,
+            &SetSessionModeRequest::new(session.session_id.clone(), start_mode),
+        )?;
+        mode = Some(acp::SessionModeId::new(start_mode));
+    }
+    Ok((session.session_id, mode))
 }
 
 /// Sends a request of the handshake and waits for its answer.
@@ -204,6 +250,8 @@ struct State {
     cost: Option<acp::Cost>,
     /// The session is being closed by us.
     closing: bool,
+    /// The agent sent a mode update: the mode `session/new` gave is older.
+    mode_reported: bool,
     /// Why the agent's line could not be read, which ended the session.
     refused: Option<String>,
     ended: Option<ProcessEnd>,
@@ -216,6 +264,7 @@ impl State {
             in_turn: false,
             cost: None,
             closing: false,
+            mode_reported: false,
             refused: None,
             ended: None,
         }
@@ -315,6 +364,9 @@ impl RpcHandler for Handler {
             return;
         };
         let mut state = self.shared.lock();
+        if matches!(update, SessionUpdate::CurrentModeUpdate(_)) {
+            state.mode_reported = true;
+        }
         if let SessionUpdate::UsageUpdate(usage) = &update
             && let Some(cost) = &usage.cost
         {

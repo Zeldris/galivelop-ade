@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.10.2 -->
 # Glossary
 
 Vocabulary of galivelop-ade. The workflow's terms come first; the project adds its own domain terms below and keeps
