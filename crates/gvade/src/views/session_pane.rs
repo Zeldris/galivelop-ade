@@ -8,6 +8,7 @@ use gvade_core::tokens::{
     ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, LETRA_100, OSCURO, Rgba,
 };
 
+use super::changes::ChangesTab;
 use super::keyboard::permission_key;
 use super::widgets::{action, field, scrollbar};
 use crate::model::{Model, Sent, SessionView};
@@ -32,6 +33,7 @@ pub struct SessionPane;
 impl Component for SessionPane {
     fn render(&self) -> impl IntoElement {
         let model = use_consume::<State<Model>>();
+        let tab = use_state(|| Tab::Transcript);
         let mut scroll = use_scroll_controller(ScrollConfig::default);
         let mut following = use_state(|| true);
         let view = {
@@ -42,12 +44,35 @@ impl Component for SessionPane {
         let Some(view) = view else {
             return rect().expanded();
         };
+        // The Changes tab, for running and ended sessions while the worktree exists (T9 done-when 10); it reads the
+        // changes each time it opens.
+        let has_worktree = view.record.worktree.is_dir();
+        let tabs = has_worktree.then(|| tab_bar(tab));
+        let changes = (has_worktree && *tab.read() == Tab::Changes).then(|| {
+            rect()
+                .expanded()
+                // Its own key: the input box below is keyed by the bare id, and siblings may not share one.
+                .key(format!("changes {}", view.record.id))
+                .child(ChangesTab {
+                    worktree: view.record.worktree.clone(),
+                    base_commit: view.record.base_commit.clone(),
+                    base_branch: view.record.base_branch.clone(),
+                })
+        });
         if let Some(note) = view.note() {
+            let body = match changes {
+                Some(changes) => changes.into_element(),
+                None => rect()
+                    .expanded()
+                    .padding(ESPACIO_12)
+                    .child(text(note.to_owned(), LETRA_85, OSCURO.texto_3))
+                    .into_element(),
+            };
             return rect()
                 .expanded()
                 .a11y_alt(strings::SESSION_PANE)
-                .padding(ESPACIO_12)
-                .child(text(note.to_owned(), LETRA_85, OSCURO.texto_3));
+                .maybe_child(tabs)
+                .child(body);
         }
         // Only a transcript that changed moves the view: a render for another reason leaves where it is.
         let seen = use_hook(|| Rc::new(Cell::new(0_u64)));
@@ -108,9 +133,13 @@ impl Component for SessionPane {
         rect()
             .expanded()
             .a11y_alt(strings::SESSION_PANE)
+            .maybe_child(tabs)
             .maybe_child(header_note)
             .maybe_child(warning)
-            .child(log)
+            .child(match changes {
+                Some(changes) => changes.into_element(),
+                None => log.into_element(),
+            })
             .maybe_child(permission)
             .child(
                 rect()
@@ -119,6 +148,46 @@ impl Component for SessionPane {
                     .child(input),
             )
     }
+}
+
+/// The tabs of the pane.
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Transcript,
+    Changes,
+}
+
+/// The row of tabs over the pane: the one shown has a mark before its name, not only another ground.
+fn tab_bar(mut tab: State<Tab>) -> Element {
+    let shown = *tab.read();
+    let mut bar = rect()
+        .width(Size::fill())
+        .horizontal()
+        .spacing(ESPACIO_8)
+        .padding((ESPACIO_4, ESPACIO_12));
+    for (which, name) in [
+        (Tab::Transcript, strings::TRANSCRIPT_TAB),
+        (Tab::Changes, strings::CHANGES_TAB),
+    ] {
+        let is = shown == which;
+        let line = if is {
+            format!("{} {name}", strings::TAB_SHOWN)
+        } else {
+            name.to_owned()
+        };
+        let mut button = rect()
+            .a11y_focusable(true)
+            .a11y_role(AccessibilityRole::Tab)
+            .a11y_alt(strings::tab_name(name, is))
+            .padding((ESPACIO_4, ESPACIO_12))
+            .on_press(move |_| tab.set(which))
+            .child(rect().child(text(line, LETRA_85, OSCURO.tinta).width(Size::auto())));
+        if is {
+            button = button.background(theme::color(OSCURO.superficie_2));
+        }
+        bar = bar.child(button);
+    }
+    bar.into_element()
 }
 
 /// The input box at the bottom: it stays writable while a turn runs, Send waits for it to end and Stop cancels it.
