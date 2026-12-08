@@ -43,7 +43,7 @@ pub struct AcpEntry {
 /// Unverified, logged in `docs/records/pending.md`: that opencode ignores the other form's keys rather than rejecting
 /// them. Guarded against: that a per-agent rule of a repo's `opencode.json` overrides the top-level one (the built-in
 /// agents `build` and `plan` ask here too), and that an inherited `OPENCODE_PERMISSION` merges after this content (it
-/// is removed from the agent's environment, see `ENV_REMOVED`).
+/// is removed from the agent's environment, see `AcpEntry::env_removed`).
 pub const OPENCODE_ASK_CONFIG: &str = concat!(
     r#"{"permission":{"edit":"ask","bash":"ask"},"#,
     r#""agent":{"build":{"permission":{"edit":"ask","bash":"ask"}},"plan":{"permission":{"edit":"ask","bash":"ask"}}},"#,
