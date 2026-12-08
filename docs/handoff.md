@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t8-approvals` (PR #4 merged into `version/0.1.0`; `t8-approvals` and `t7-sessions` can be deleted). T9 starts on a new branch `t9-diff` from `version/0.1.0` plus this log commit |
-| **Phase / task** | `0.1` (shell). T4, T5, T6, T7, T8 and T37 done and in `version/0.1.0`. Next: T9 (diff view of a session's changes, with accept, reject and commit), not designed yet. Compaction budget: 2 |
+| **Branch** | `t9-diff`, from `version/0.1.0` (`6e65d95`) plus the T8 log commit. `t8-approvals` and `t7-sessions` can be deleted |
+| **Phase / task** | `0.1` (shell). T4, T5, T6, T7, T8 and T37 done and in `version/0.1.0`. In progress: T9 (diff view of a session's changes, with accept, reject and commit), design: questions Q-250 to Q-257 asked. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `6e65d95` (PR #4, T8), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Design T9 on `t9-diff` from `version/0.1.0` (`docs/tasks/T9.md`, questions to the person first). Workflow request `P-zw43bv` open in `gw` (`gvsd inbox`; close it after its delivery). T8 left a security-relevant minor for the T41 sweep (`rule::resolve` stops at a trailing `..`, `docs/records/pending.md`). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
+| **Next step** | The person answers Q-250 to Q-257 (`questions.py answer`); then write `docs/tasks/T9.md` with its chunks from the answers, and act on the inbox request `P-pqw2yy` per Q-257. Workflow request `P-zw43bv` open in `gw` (close it after its delivery). T8 left a security-relevant minor for the T41 sweep (`rule::resolve` stops at a trailing `..`, `docs/records/pending.md`). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
 | **Check** | PR #4 CI green on `b4c9969` (check, versions, windows), 2026-12-08 |
 
 ## For the next release
