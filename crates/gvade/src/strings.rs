@@ -893,3 +893,122 @@ pub fn trust_worktree_kept(reason: &str, kept: &str) -> String {
 pub fn trust_file_unusable(error: &gvade_core::trust::TrustError) -> String {
     format!("The list of trusted workspaces counted as empty: {error}")
 }
+
+/// The session pane's tabs (T9 done-when 10): their names and how assistive technology hears the one shown.
+pub const TRANSCRIPT_TAB: &str = "Transcript";
+pub const CHANGES_TAB: &str = "Changes";
+/// The mark before the name of the tab shown, so it is not told by colour alone.
+pub const TAB_SHOWN: &str = "▸";
+pub fn tab_name(name: &str, shown: bool) -> String {
+    if shown {
+        format!("{name} tab, shown")
+    } else {
+        format!("{name} tab")
+    }
+}
+
+/// The Changes tab: its regions, its sections and what it says while it reads or when it cannot.
+pub const CHANGED_FILES: &str = "Changed files";
+pub const DIFF: &str = "Diff";
+pub const UNCOMMITTED_CHANGES: &str = "Uncommitted changes";
+pub const SESSION_COMMITS: &str = "Session commits";
+pub const NO_UNCOMMITTED: &str = "Nothing uncommitted";
+pub const NO_SESSION_COMMITS: &str = "No commits in this session yet";
+pub const CHANGES_LOADING: &str = "Reading the changes…";
+pub const NO_FILE_SELECTED: &str = "Pick a file to see its diff";
+pub const NO_TEXT_CHANGE: &str = "No change in the content";
+pub const SHOW_ANYWAY: &str = "Show anyway";
+pub const CONFLICTED: &str = "Conflicted: resolve the conflict to see its hunks";
+pub const NO_LONGER_CHANGED: &str = "This file is no longer changed; refresh the tab";
+/// The glyph and the word of an accepted hunk (in the index), never told by colour alone.
+pub const HUNK_ACCEPTED: &str = "✓ accepted";
+pub const NO_NEWLINE: &str = "\\ No newline at end of file";
+
+/// Why the changes could not be read.
+pub fn changes_failed(error: &str) -> String {
+    format!("Could not read the changes: {error}")
+}
+
+/// The letter of a file's status in the list.
+pub fn change_letter(status: gvade_core::changes::Status) -> &'static str {
+    use gvade_core::changes::Status;
+    match status {
+        Status::Added => "A",
+        Status::Modified => "M",
+        Status::Deleted => "D",
+        Status::Renamed => "R",
+        Status::Copied => "C",
+        Status::TypeChanged => "T",
+        Status::Untracked => "?",
+        Status::Conflicted => "U",
+    }
+}
+
+/// The word of a file's status, for assistive technology.
+pub fn change_word(status: gvade_core::changes::Status) -> &'static str {
+    use gvade_core::changes::Status;
+    match status {
+        Status::Added => "added",
+        Status::Modified => "modified",
+        Status::Deleted => "deleted",
+        Status::Renamed => "renamed",
+        Status::Copied => "copied",
+        Status::TypeChanged => "type changed",
+        Status::Untracked => "new, untracked",
+        Status::Conflicted => "conflicted",
+    }
+}
+
+/// The counts of a file in the list.
+pub fn change_counts(added: u64, removed: u64) -> String {
+    format!("+{added} -{removed}")
+}
+
+/// A binary file's one line.
+pub fn binary_change(kib: u64) -> String {
+    format!("binary file, {kib} KiB")
+}
+
+/// A file past the limits: its counts only, until "Show anyway".
+pub fn too_large(added: u64, removed: u64, lines: u64, bytes: u64) -> String {
+    format!(
+        "Too large to show ({lines} lines, {} KiB): +{added} -{removed}",
+        bytes.div_ceil(1024)
+    )
+}
+
+/// A mode change, as one line.
+pub fn mode_change(old: u32, new: u32) -> String {
+    format!("mode {old:o} → {new:o}")
+}
+
+/// A symlink change, as one line.
+pub fn symlink_change(old: Option<&str>, new: Option<&str>) -> String {
+    match (old, new) {
+        (None, Some(new)) => format!("symlink to {new}"),
+        (Some(old), None) => format!("symlink to {old} removed"),
+        (Some(old), Some(new)) => format!("symlink {old} → {new}"),
+        (None, None) => "symlink changed".to_owned(),
+    }
+}
+
+/// The old path of a renamed or copied file.
+pub fn renamed_from(path: &str) -> String {
+    format!("from {path}")
+}
+
+/// A session commit's row: the mark of whether it is unfolded, short sha and subject.
+pub fn commit_row(sha: &str, subject: &str, open: bool) -> String {
+    let mark = if open { "▾" } else { "▸" };
+    let short = sha.get(..7).unwrap_or(sha);
+    format!("{mark} {short} {subject}")
+}
+
+/// Said above the commits when they are listed from a merge base, not the session base.
+pub fn commits_from_merge_base(gone: bool) -> &'static str {
+    if gone {
+        "The session base is gone: commits listed from the merge base with its branch"
+    } else {
+        "The session base is not an ancestor of HEAD: commits listed from the merge base"
+    }
+}
