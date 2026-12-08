@@ -1,9 +1,9 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.10.2 -->
 # galivelop-ade — instructions for agents
 
 This project is worked on in hand-offs: a session can end at any moment (tokens, container, account switch) and the
 next one has to carry on **without losing anything and without asking where things were**. Everything in this file
-exists for that. The workflow is Galivelop-workflow v0.10.1; its scripts live in `.claude/gw/scripts/`, its
+exists for that. The workflow is Galivelop-workflow v0.10.2; its scripts live in `.claude/gw/scripts/`, its
 skills in `.claude/skills/` and its settings in `.claude/gw.json` (read only by `.claude/gw/scripts/config.py`).
 
 ## At the start of every session
@@ -51,7 +51,7 @@ Each session may run in a throwaway container: **what is not pushed does not exi
 ## Checking
 
 - **The project's check:** `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`. `.githooks/pre-push` runs it on the commit pushed to `main` or that changes
-  the environment; to another branch, only the related tests (`branchCheck`). CI (`.github/workflows/check.yml`) runs it in full
+  the environment; to another branch, `full` (`branchCheck`: `related` = only the related tests, `full` = the full check). CI (`.github/workflows/check.yml`) runs it in full
   on every pull request and, unless `ciOnPush` is false, on every push outside `main`.
 - **Before pushing to `main`, run it with `bash .claude/gw/scripts/check.sh`**: it runs the check and, when it
   passes, records it; `pre-push` does not repeat it on the same tree (`GW_CHECK_CACHE=0` turns that off).

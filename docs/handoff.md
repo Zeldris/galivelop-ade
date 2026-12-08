@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.10.2 -->
 # Log (hand-off)
 
 > Read it whole at the start of every session. What is not pushed does not exist: commit + push at every stable
@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A, C Claude part, D core) merged. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | gw-update 0.10.1 → 0.10.2 in progress: dry run done (nothing written), waiting for the person on Q-239..Q-242 (branch, duplicate review-before-main entry, relative core.hooksPath, take upstream templates); then `apply.py --update` from the v0.10.2 tag. Before that: T8 wave 2 built: chunk C (`d2e8560`), Q-237 (`afc23b6`), review fixes merged at `d20d8bf` (`Findings: 2`, fix diff reviewed in session); minors in pending. Q-238 answered a: send both opencode config forms (V1 `permission`/`bash` and V2 `permissions` array with `shell`), merged at `86653d0` (both forms, diff reviewed in session; real-agent check in pending). Next: CI of the push, then T8 close (all chunks built; the person's real-agent checks stay in `docs/tasks/T8.md` pending). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
+| **Next step** | Push the 0.10.2 update and look at its CI; then T8 close (all chunks built; the person's real-agent checks stay in `docs/tasks/T8.md` pending). The host now has a `~/.cargo/bin/cargo` without `cc`, so `tools/cargo.sh` skips the `gvade-build` box and `cargo test` fails to link: push with `~/.cargo/bin` out of `PATH` until that is fixed. The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
 | **Check** | Full check green (merge-branch.sh) on `86653d0`, 2026-12-08; CI green on `71b839e` |
 
 ## For the next release
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-07 — Chunk B2: guards wired into the gvade approval policy (off the reader, after the rules, not for Claude)
-2. 2026-12-07 — T8 wave 2: A2, D2a, D2b, E1, E2a (`1197073`), E2b (`60df6af`), E3 (Q-232 + Q-235, merged at `ab8dd59`); chunk B1 (core guard runner, `approval::Guards`, `22db32f`) reviewed and its 4 findings fixed (process group kill, pipes joined against the deadline, Git Bash on Windows, typed `GuardResult::NotChecked`)
-3. 2026-12-07 — T8 D2b: trust dialog in gvade and the gate at session start, over the root's and the session worktree's files (Q-230 a), checked again after trust; review fixes in (Findings 2 + 1)
-4. 2026-12-06 — T7 D2b: Forget of a gone row and Unlock of a stale gvade lock off the UI thread (pid asked again, pid reuse judged by sessions::lock_holder_running), reviewed, fixes in; D1 review fixes (view follows the active workspace, list scrolls, digit keys inert under a dialog)
-5. 2026-12-05 — T6 done and merged into `version/0.1.0` (PR #1): ACP client core and the Claude Code adapter, with recorded sessions of claude replayed in tests. MIT licence on `main` (PR #2).
+1. 2026-12-08 — T8 wave 2: chunk C (d2e8560), Q-237 (afc23b6), review fixes merged at d20d8bf (Findings: 2); Q-238 both opencode config forms merged at 86653d0 (real-agent check in pending). Workflow updated 0.10.1 → 0.10.2 on t8-approvals (Q-239..Q-242: upstream templates, duplicate review-before-main entry removed, core.hooksPath relative)
+2. 2026-12-07 — Chunk B2: guards wired into the gvade approval policy (off the reader, after the rules, not for Claude)
+3. 2026-12-07 — T8 wave 2: A2, D2a, D2b, E1, E2a (`1197073`), E2b (`60df6af`), E3 (Q-232 + Q-235, merged at `ab8dd59`); chunk B1 (core guard runner, `approval::Guards`, `22db32f`) reviewed and its 4 findings fixed (process group kill, pipes joined against the deadline, Git Bash on Windows, typed `GuardResult::NotChecked`)
+4. 2026-12-07 — T8 D2b: trust dialog in gvade and the gate at session start, over the root's and the session worktree's files (Q-230 a), checked again after trust; review fixes in (Findings 2 + 1)
+5. 2026-12-06 — T7 D2b: Forget of a gone row and Unlock of a stale gvade lock off the UI thread (pid asked again, pid reuse judged by sessions::lock_holder_running), reviewed, fixes in; D1 review fixes (view follows the active workspace, list scrolls, digit keys inert under a dialog)
 
 ## Pending
 

@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.10.2 -->
 # gw-opt-tokens — project notes
 
 Read by the `gw-opt-tokens` skill before proposing anything, and updated when the person approves a change. Created by

@@ -2146,28 +2146,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-239
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: gw-update 0.10.2: ¿dónde se aplica? a) en t8-approvals (rama actual), b) rama nueva gw-update-0.10.2 desde t8-approvals con su propio PR, c) rama nueva desde origin/version/0.1.0 con su propio PR
 - Recommendation: a) aplicar en t8-approvals, en un commit propio: es un parche (0.10.1→0.10.2), los ganchos nuevos rigen ya para el resto de T8 y viaja en el PR de T8 a version/0.1.0; review-scope --workflow deja fuera las copias
+- Answer: a
+- Answered: 2026-12-08
 
 ## Q-240
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: gw-update 0.10.2: ¿borro de .claude/settings.json la entrada PreToolUse vieja de review-before-main.sh, que queda duplicada tras el merge?
 - Recommendation: sí: el merge añade la entrada nueva '^mcp__.*github.*__|^Bash$' con review-before-main.sh y deja la vieja '^mcp__github__(...)$|^Bash$' con el mismo comando, así que el guardián correría dos veces en cada Bash; borrar la vieja
+- Answer: ok
+- Answered: 2026-12-08
 
 ## Q-241
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: gw-update 0.10.2: ¿paso core.hooksPath de ruta absoluta a relativa?
 - Recommendation: sí: git config core.hooksPath .githooks (relativa); con la ruta absoluta cada worktree de subagente corre los ganchos del checkout principal (otra rama). Solo cambia .git/config local
+- Answer: ok
+- Answered: 2026-12-08
 
 ## Q-242
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: gw-update 0.10.2: plantillas rellenas: a) tomar upstream (solo AGENTS.md cambia de texto, una línea), b) mantener el texto del proyecto y subir solo la marca de versión
 - Recommendation: a) tomar lo de upstream: AGENTS.md línea 54 pasa a nombrar el valor de branchCheck (related) además de la clave; CLAUDE.md, REVIEW.md, GLOSSARY.md, la bitácora y las notas solo cambian la marca de versión
+- Answer: a
+- Answered: 2026-12-08
