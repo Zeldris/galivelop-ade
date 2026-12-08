@@ -229,6 +229,20 @@ What is still open; the log only points here. Add and remove items in this file.
 - 8.3 short names on Windows (`RUNNER~1`): a path given with a short name never matches an allow rule (compared with its long canonical name), so it always goes to the person. Fails safe; a real fix needs `GetLongPathNameW`.
 - `trust::slashes` now drops the `\\?\` prefix on Windows: trust records written before show their outside-the-workspace entries as changed once. Also, on Linux a `\` inside a file name is still shown as `/` (old behaviour).
 
+## T9 A1 (minor, from the review)
+
+- `crates/gvade-core/src/changes.rs` `merged()` checks the limit on each side separately: 3000 accepted + 3000 pending lines in one file come back as a 6000-line Text body. Fix: check the merged counts when `limit` is set.
+- `changes.rs` `read` uses `?` on both parts, so a NoBase error also hides the uncommitted changes; NotAncestor with no merge base reports "the session base is gone". Fix: return the uncommitted part regardless (commits as a Result), separate NoBase message.
+- `changes.rs` `{sha}^1` fails for a root commit in the range (after `merge --allow-unrelated-histories`). Fix: diff a parentless commit against the empty tree (`diff-tree --root`).
+- `changes/untracked.rs` `count_lines`: a file over the byte limit still has its lines scanned up to 5001 (a file without newlines is read whole). Fix: skip counting, or cap the bytes read, once the size alone is past the limit.
+- Observation: a path deleted in the index but still on disk comes back twice (Deleted and Untracked); `load_whole` picks the first.
+- Observation: raw and patch come from two git calls and race with an agent writing; one `--patch-with-raw -z` call would remove it.
+- Observation (input of A2): `Body::Binary` and empty untracked bodies carry no patch; A2 needs `git diff --binary` / `--no-index --binary` to save one before rejecting.
+- Observation: a symlink→regular type change shows only the symlink line.
+- Observation: pending hunks' `@@` numbers count from the index, not HEAD (two numberings in the view).
+- Observation: `load_whole` re-reads every file to load one.
+- Tools: something rewrites `docs/metrics/ledger.jsonl` in an agent worktree, and the worker committed it; merging then refused over the main tree's own uncommitted ledger (resolved by hand). For the retro.
+
 ## Workflow (for the workflow repo)
 
 - T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand; again at the PR #4 Windows fix (an uncommitted ledger blocked the merge). Fix: let merge-branch commit or carry the ledger itself.
