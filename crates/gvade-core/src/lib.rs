@@ -9,6 +9,9 @@ pub mod approval;
 /// What an agent session changed in its worktree: uncommitted hunks and session commits (T9).
 pub mod changes;
 
+/// Committing what is accepted in a session's worktree, with its prefilled message (T9).
+pub mod commit;
+
 /// Reading a file of a workspace for the read-only view.
 pub mod content;
 

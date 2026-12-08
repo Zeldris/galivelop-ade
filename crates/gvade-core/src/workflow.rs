@@ -223,6 +223,10 @@ pub(crate) struct Paths {
     pending: String,
     /// `handoff.lockWait`, in seconds.
     pub(crate) lock_wait: u64,
+    /// `commitFormat` is `conventional`.
+    pub(crate) conventional: bool,
+    /// `taskId`, the pattern of a task id, when it is a string.
+    pub(crate) task_id: Option<String>,
 }
 
 fn notice(source: Source, path: &str, problem: Problem) -> Notice {
@@ -239,6 +243,8 @@ pub(crate) fn read_paths(root: &Path, notices: &mut Vec<Notice>) -> Paths {
         questions: DEFAULT_QUESTIONS.to_owned(),
         pending: DEFAULT_PENDING.to_owned(),
         lock_wait: DEFAULT_LOCK_WAIT,
+        conventional: false,
+        task_id: None,
     };
     let text = match read_source(root, CONFIG_PATH, Source::Config) {
         Ok(text) => text,
@@ -281,6 +287,14 @@ pub(crate) fn read_paths(root: &Path, notices: &mut Vec<Notice>) -> Paths {
     {
         paths.lock_wait = seconds;
     }
+    paths.conventional = object
+        .get("commitFormat")
+        .and_then(serde_json::Value::as_str)
+        == Some("conventional");
+    paths.task_id = object
+        .get("taskId")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
     paths
 }
 
