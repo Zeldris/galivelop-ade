@@ -125,7 +125,7 @@ fn geminis_context_file_names_come_from_its_settings() {
     let listed = list(&root, &Settings::default()).expect("a list");
     let gemini = agent(&listed, "gemini");
     let out = fs::canonicalize(root.join("../out.md")).expect("a path");
-    let out = out.to_string_lossy();
+    let out = trust::slashes(&out);
     assert_eq!(
         paths(gemini),
         [".gemini/settings.json", "CONTEXT.md", "docs/MORE.md", &*out]
@@ -341,7 +341,7 @@ fn user_hooks_list_only_the_workspace_files_they_run() {
     let shown = ask(&store, &root);
     let gemini = agent(shown.list(), "gemini");
     let file = home.join(".gemini/settings.json");
-    let file = file.to_string_lossy();
+    let file = trust::slashes(&file);
     assert_eq!(paths(gemini), [format!("{file}#settings")]);
     assert_eq!(
         gemini.files[0].note.as_deref(),
@@ -373,7 +373,7 @@ fn a_hook_commands_scripts_are_hashed_inside_and_marked_outside() {
     write(&root, "g.sh", "g");
     let listed = list(&root, &Settings::default()).expect("a list");
     let out = fs::canonicalize(root.join("../outside.py")).expect("a path");
-    let out = out.to_string_lossy();
+    let out = trust::slashes(&out);
     assert_eq!(
         paths(agent(&listed, "claude")),
         [
@@ -711,7 +711,7 @@ mod unix {
         );
         let listed = list(&root, &Settings::default()).expect("a list");
         let out = fs::canonicalize(outer.path().join("x.sh")).expect("a path");
-        let out = out.to_string_lossy();
+        let out = trust::slashes(&out);
         assert_eq!(
             paths(agent(&listed, "claude")),
             [".claude/settings.json", &*out, "real/y.sh"]

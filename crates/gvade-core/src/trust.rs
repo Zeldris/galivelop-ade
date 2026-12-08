@@ -357,8 +357,21 @@ fn special(_kind: &fs::FileType) -> &'static str {
     "other"
 }
 
-fn slashes(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
+/// A path as the trust dialog and the store show it, by one rule on every system: every `\` becomes `/`, and on
+/// Windows the `\\?\` prefix of a canonical path is dropped first (`\\?\C:\x` is shown `C:/x`, `\\?\UNC\host\s`
+/// is shown `//host/s`).
+pub fn slashes(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let text = if !cfg!(windows) {
+        text.into_owned()
+    } else if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        text.into_owned()
+    };
+    text.replace('\\', "/")
 }
 
 /// Collects every file under a folder with its hash, without following links.

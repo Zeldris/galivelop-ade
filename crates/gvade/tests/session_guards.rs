@@ -78,11 +78,15 @@ fn with_guard(agent: &str, script: &str, trust: bool) -> Setup {
     let root = Workspace::open(&GitCli::default(), &root)
         .expect("opens")
         .root;
+    // The hook's path goes into a JSON string and then through `bash -c`: written with `/` (Git Bash takes
+    // `C:/x`) and single-quoted, it needs no JSON escape and bash keeps it whole; a Windows `\` would be a JSON
+    // escape and, unquoted, eaten by bash.
+    let hook = gvade_core::trust::slashes(&hook);
+    assert!(!hook.contains(['\'', '"']), "a quote in {hook}");
     let settings = format!(
         r#"{{"permissions": {{"allow": ["Edit(/src/**)"], "deny": ["Edit(/secret/**)"]}},
         "hooks": {{"PreToolUse": [{{"matcher": "Edit", "hooks": [
-            {{"type": "command", "command": "bash {}", "timeout": 60}}]}}]}}}}"#,
-        hook.display()
+            {{"type": "command", "command": "bash '{hook}'", "timeout": 60}}]}}]}}}}"#
     );
     fs::create_dir_all(root.join(".claude")).expect("folder");
     fs::write(root.join(".claude/settings.json"), settings).expect("settings");

@@ -12,12 +12,27 @@ use gvade_core::approval::{
 };
 use serde_json::json;
 
+/// The temporary folder by its long, canonical name. On Windows `TEMP` may hold an 8.3 short name
+/// (`C:\Users\RUNNER~1`) that canonicalizing expands; the rules compare a path as given with the same path with its
+/// links followed and allow only when both agree, so a short name fails closed (the person is asked), which is not
+/// what these tests are about. The `\\?\` prefix is dropped so the path reads as Claude gives one.
+fn temp() -> PathBuf {
+    let temp = std::env::temp_dir();
+    let long = std::fs::canonicalize(&temp).unwrap_or(temp);
+    let short = long
+        .to_str()
+        .and_then(|text| text.strip_prefix(r"\\?\"))
+        .filter(|rest| cfg!(windows) && !rest.starts_with("UNC"))
+        .map(PathBuf::from);
+    short.unwrap_or(long)
+}
+
 fn root() -> PathBuf {
-    std::env::temp_dir().join("gvade-approval").join("repo")
+    temp().join("gvade-approval").join("repo")
 }
 
 fn home() -> PathBuf {
-    std::env::temp_dir().join("gvade-approval").join("home")
+    temp().join("gvade-approval").join("home")
 }
 
 fn bash(command: &str) -> ToolCall {
@@ -857,7 +872,7 @@ fn the_always_rule_matches_its_call_and_nothing_wider() {
         assert!(error.contains(reason), "{call:?}: {error}");
     }
     // From the session worktree, the rule is the root's relative path.
-    let wt = std::env::temp_dir().join("gvade-approval").join("wt");
+    let wt = temp().join("gvade-approval").join("wt");
     let set = RuleSet::new(&r).with_worktree(&wt);
     assert_eq!(
         set.always_rule(&edit(wt.join("src/a.rs"))),
@@ -922,7 +937,7 @@ fn deny_rules_naming_the_worktree_itself_still_match() {
 #[test]
 fn relative_paths_start_at_the_worktree() {
     let r = root();
-    let wt = std::env::temp_dir().join("gvade-approval").join("wt");
+    let wt = temp().join("gvade-approval").join("wt");
     let mut set = RuleSet::new(&r).with_worktree(&wt);
     set.add(Source::Repo, Behavior::Allow, "Edit(/src/**)")
         .unwrap();
