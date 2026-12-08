@@ -2,6 +2,7 @@
 //! index.
 
 use std::fs;
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
 
 use super::parse::{MAX_DIFF_BYTES, MAX_DIFF_LINES, quoted};
@@ -47,23 +48,30 @@ pub(super) fn untracked_file(
         // A nested repository, listed as one entry.
         return Ok(change);
     }
+    let size = meta.len();
+    let mut probe = Vec::with_capacity(BINARY_PROBE);
+    fs::File::open(&full)
+        .and_then(|file| file.take(BINARY_PROBE as u64).read_to_end(&mut probe))
+        .map_err(read_error)?;
+    if probe.contains(&0) {
+        change.body = Body::Binary { kib: kib_of(size) };
+        return Ok(change);
+    }
+    if limit {
+        // A big file is never read whole: its lines are counted up to just past the limit.
+        let lines = count_lines(&full, MAX_DIFF_LINES as u64 + 1).map_err(read_error)?;
+        if size > MAX_DIFF_BYTES as u64 || lines > MAX_DIFF_LINES as u64 {
+            change.body = Body::TooLarge {
+                added: lines,
+                removed: 0,
+                bytes: size,
+                lines,
+            };
+            return Ok(change);
+        }
+    }
     let content = fs::read(&full).map_err(read_error)?;
-    if content[..content.len().min(BINARY_PROBE)].contains(&0) {
-        change.body = Body::Binary {
-            kib: kib_of(content.len() as u64),
-        };
-        return Ok(change);
-    }
     let lines: Vec<&[u8]> = content.split_inclusive(|byte| *byte == b'\n').collect();
-    if limit && (content.len() > MAX_DIFF_BYTES || lines.len() > MAX_DIFF_LINES) {
-        change.body = Body::TooLarge {
-            added: lines.len() as u64,
-            removed: 0,
-            bytes: content.len() as u64,
-            lines: lines.len() as u64,
-        };
-        return Ok(change);
-    }
     if lines.is_empty() {
         return Ok(change);
     }
@@ -107,6 +115,27 @@ pub(super) fn untracked_file(
         patch,
     }]);
     Ok(change)
+}
+
+/// The lines of the file at `path`, read in chunks; stops counting at `stop`.
+fn count_lines(path: &Path, stop: u64) -> io::Result<u64> {
+    let mut reader = BufReader::new(fs::File::open(path)?);
+    let mut lines = 0;
+    let mut last = b'\n';
+    loop {
+        let chunk = reader.fill_buf()?;
+        let Some(&end) = chunk.last() else {
+            break;
+        };
+        lines += chunk.iter().filter(|byte| **byte == b'\n').count() as u64;
+        last = end;
+        let read = chunk.len();
+        reader.consume(read);
+        if lines >= stop {
+            return Ok(lines);
+        }
+    }
+    Ok(lines + u64::from(last != b'\n'))
 }
 
 #[cfg(unix)]

@@ -97,7 +97,8 @@ pub enum Body {
     Text(Vec<Hunk>),
     /// "binary file, N KiB", the size of its newest side rounded up.
     Binary { kib: u64 },
-    /// Past [`MAX_DIFF_BYTES`] or [`MAX_DIFF_LINES`]: counts only, until [`load_whole`] reads it.
+    /// Past [`MAX_DIFF_BYTES`] or [`MAX_DIFF_LINES`]: counts only, until [`load_whole`] reads it. An untracked file
+    /// is not read whole for them: its lines are counted only up to just past the limit.
     TooLarge {
         added: u64,
         removed: u64,
