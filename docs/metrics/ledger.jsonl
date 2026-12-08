@@ -1378,3 +1378,11 @@
 {"agent":"main","branch":"t8-approvals","cacheRead":101240,"cacheWrite":868,"date":"2026-12-08","input":2,"model":"claude-opus-5-5","output":145,"recorded":"2026-12-08T14:06:36Z","refs":[],"session":"cf8f2450"}
 {"agent":"main","branch":"t8-approvals","cacheRead":617499,"cacheWrite":2276,"date":"2026-12-08","input":16,"model":"claude-opus-5-5","output":1788,"recorded":"2026-12-08T14:10:51Z","refs":[],"session":"cf8f2450"}
 {"agent":"main","branch":"t8-approvals","cacheRead":209358,"cacheWrite":705,"date":"2026-12-08","input":6,"model":"claude-opus-5-5","output":365,"recorded":"2026-12-08T14:12:26Z","refs":[],"session":"cf8f2450"}
+{"agent":"main","branch":"t8-approvals","cacheRead":1507995,"cacheWrite":5808,"date":"2026-12-08","input":30,"model":"claude-opus-5-5","output":4326,"recorded":"2026-12-08T14:17:05Z","refs":[],"session":"cf8f2450"}
+{"agent":"main","branch":"t8-approvals","cacheRead":335954,"cacheWrite":1861,"date":"2026-12-08","input":8,"model":"claude-opus-5-5","output":923,"recorded":"2026-12-08T14:21:21Z","refs":[],"session":"cf8f2450"}
+{"agent":"gw-worker","branch":"t8-approvals","cacheRead":0,"cacheWrite":14082,"date":"2026-12-08","input":2,"model":"claude-opus-5-5","output":229,"recorded":"2026-12-08T14:32:35Z","refs":[],"session":"cf8f2450"}
+{"agent":"main","branch":"t8-approvals","cacheRead":617561,"cacheWrite":49145,"date":"2026-12-08","input":16,"model":"claude-opus-5-5","output":7023,"recorded":"2026-12-08T14:32:35Z","refs":[],"session":"cf8f2450"}
+{"agent":"gw-worker","branch":"t8-approvals","cacheRead":1010924,"cacheWrite":37078,"date":"2026-12-08","input":60,"model":"claude-opus-5-5","output":12877,"recorded":"2026-12-08T14:39:46Z","refs":[],"session":"cf8f2450"}
+{"agent":"main","branch":"t8-approvals","cacheRead":73455,"cacheWrite":1017,"date":"2026-12-08","input":4,"model":"claude-opus-5-5","output":61,"recorded":"2026-12-08T14:39:46Z","refs":[],"session":"cf8f2450"}
+{"agent":"gw-worker","branch":"t8-approvals","cacheRead":263939,"cacheWrite":54768,"date":"2026-12-08","input":18,"model":"claude-opus-5-5","output":3000,"recorded":"2026-12-08T14:50:08Z","refs":[],"session":"cf8f2450"}
+{"agent":"main","branch":"t8-approvals","cacheRead":152548,"cacheWrite":5063,"date":"2026-12-08","input":6,"model":"claude-opus-5-5","output":739,"recorded":"2026-12-08T14:50:08Z","refs":[],"session":"cf8f2450"}

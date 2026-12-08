@@ -223,6 +223,12 @@ What is still open; the log only points here. Add and remove items in this file.
 - T8 B2 review: with rules not checked and a guard asking, the result is NotChecked and the guard's message never reaches the box.
 - T8 B2 review: settings are read from the workspace root but hook scripts run from the worktree copy, hashed at the gate (Q-230) but not re-hashed per request as the settings file is.
 
+## T8 close (from the Windows CI fix of PR #4)
+
+- `crates/gvade-core/src/approval/rule.rs:416` (`rule::resolve`): stops at a trailing `..`; for a path that does not exist yet (`root/link/../new.rs`) it returns it unchanged and `components()` resolves `..` by text, so the "given vs followed" link check can miss a link followed by `..` and an allow rule can apply where Claude would act elsewhere. Security-relevant, pre-existing. Fix: carry `..`/`.` as the last part, then walk up to the parent.
+- 8.3 short names on Windows (`RUNNER~1`): a path given with a short name never matches an allow rule (compared with its long canonical name), so it always goes to the person. Fails safe; a real fix needs `GetLongPathNameW`.
+- `trust::slashes` now drops the `\\?\` prefix on Windows: trust records written before show their outside-the-workspace entries as changed once. Also, on Linux a `\` inside a file name is still shown as `/` (old behaviour).
+
 ## Workflow (for the workflow repo)
 
-- T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand. Fix: let merge-branch commit or carry the ledger itself.
+- T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand; again at the PR #4 Windows fix (an uncommitted ledger blocked the merge). Fix: let merge-branch commit or carry the ledger itself.
