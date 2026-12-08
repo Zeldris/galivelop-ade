@@ -41,7 +41,7 @@ the basics of GitHub.
 | T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md), [record](tasks/T6.md)) | done (2026-12-05) |
 | T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)). Settles the T6 wave-close observation in `docs/records/pending.md`: the two adapters behave differently behind `Agent` (Q-162) | done (2026-12-07) |
 | T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)); the trust gate for repos, since headless agents load a repo's hooks, MCP servers and instructions without asking (Q-146). Settles the T6 wave-close note in `docs/records/pending.md`: a `TodoWrite` asks permission for a tool call never announced (Q-162) ([record](tasks/T8.md)) | done (2026-12-08) |
-| T9 | Diff view of a session's changes, with accept, reject and commit | in progress |
+| T9 | Diff view of a session's changes, with accept, reject and commit ([record](tasks/T9.md)) | in progress |
 | T10 | Terminal pane with the GVTerm palette | pending |
 | T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts | pending |
 | T12 | GitHub login (reuse `gh`, else device flow; token in the system keyring), pull requests (list, create, view) and CI status | pending |
@@ -53,6 +53,7 @@ the basics of GitHub.
 | T33 | Brand scan sweep: the five open minors of `crates/gvade/tests/brand.rs` in `docs/records/pending.md`, each with its must-flag and must-pass samples | pending |
 | T34 | `tools/tokens.py` sweep: tests first (one per `validate` message, the `compare` parsers), then the five open minors in `docs/records/pending.md` | pending |
 | T35 | Fuzzy quick open (Ctrl+P) over the active workspace's files (left out of T4, Q-96) | pending |
+| T42 | Syntax highlighting with `freya-code-editor` (tree-sitter) in the file view and the diff view, with the binary size and idle RAM it adds measured against the limits (moved out of T9, Q-255) | pending |
 
 ## `0.2` — Local models
 
