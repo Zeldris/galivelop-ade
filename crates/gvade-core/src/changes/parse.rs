@@ -92,10 +92,59 @@ pub(super) fn split_unmerged(entries: Vec<RawEntry>) -> (Vec<RawEntry>, Vec<Vec<
     (entries, unmerged)
 }
 
-/// The patch split into one section per `diff --git` header; combined sections (`diff --cc`) are dropped.
+/// Where [`split_sections`] stands.
+#[derive(Clone, Copy)]
+enum At {
+    /// Between sections, or in one that is not paired (`diff --cc`): lines are dropped.
+    Outside,
+    /// The extended header of a `diff --git` section.
+    Header,
+    /// Inside a hunk, with the old and new lines still to come.
+    Hunk { old: u64, new: u64 },
+    /// After a hunk's last line: a `\ No newline` line or the next hunk may follow.
+    AfterHunk,
+}
+
+/// The lines git writes in a `diff --git` header before its first hunk.
+const HEADER_LINES: [&[u8]; 15] = [
+    b"index ",
+    b"old mode ",
+    b"new mode ",
+    b"deleted file mode ",
+    b"new file mode ",
+    b"similarity index ",
+    b"dissimilarity index ",
+    b"rename from ",
+    b"rename to ",
+    b"copy from ",
+    b"copy to ",
+    b"--- ",
+    b"+++ ",
+    b"Binary files ",
+    b"GIT binary patch",
+];
+
+/// The old and new line counts of a `@@ -a[,b] +c[,d] @@` line.
+fn hunk_counts(line: &[u8]) -> Option<(u64, u64)> {
+    let line = std::str::from_utf8(line).ok()?;
+    let mut ranges = line.strip_prefix("@@ ")?.split(' ');
+    let count = |range: &str| -> Option<u64> {
+        match range.split_once(',') {
+            Some((_, count)) => count.parse().ok(),
+            None => Some(1),
+        }
+    };
+    let old = count(ranges.next()?.strip_prefix('-')?)?;
+    let new = count(ranges.next()?.strip_prefix('+')?)?;
+    Some((old, new))
+}
+
+/// The patch split into one section per `diff --git` header. A hunk ends when its line counts are used up, so any
+/// other line git writes between sections (`* Unmerged path`, a `Submodule` log, a combined `diff --cc` section)
+/// ends the section and is dropped instead of joining the last hunk.
 pub(super) fn split_sections(patch: &[u8]) -> Vec<Vec<&[u8]>> {
     let mut sections: Vec<Vec<&[u8]>> = Vec::new();
-    let mut keep = false;
+    let mut at = At::Outside;
     let body = patch.strip_suffix(b"\n").unwrap_or(patch);
     if body.is_empty() {
         return sections;
@@ -103,10 +152,46 @@ pub(super) fn split_sections(patch: &[u8]) -> Vec<Vec<&[u8]>> {
     for line in body.split(|byte| *byte == b'\n') {
         if line.starts_with(b"diff --git ") {
             sections.push(vec![line]);
-            keep = true;
-        } else if line.starts_with(b"diff --cc ") || line.starts_with(b"diff --combined ") {
-            keep = false;
-        } else if keep && let Some(section) = sections.last_mut() {
+            at = At::Header;
+            continue;
+        }
+        let keep = match at {
+            At::Outside => false,
+            At::Header | At::AfterHunk if line.starts_with(b"@@ ") => match hunk_counts(line) {
+                Some((old, new)) => {
+                    at = if old == 0 && new == 0 {
+                        At::AfterHunk
+                    } else {
+                        At::Hunk { old, new }
+                    };
+                    true
+                }
+                None => false,
+            },
+            At::Header => HEADER_LINES.iter().any(|prefix| line.starts_with(prefix)),
+            At::AfterHunk => line.starts_with(b"\\"),
+            At::Hunk { old, new } => {
+                let left = match line.first() {
+                    // `diff.suppressBlankEmpty` prints an empty context line without its space.
+                    Some(b' ') | None => Some((old.saturating_sub(1), new.saturating_sub(1))),
+                    Some(b'-') => Some((old.saturating_sub(1), new)),
+                    Some(b'+') => Some((old, new.saturating_sub(1))),
+                    Some(b'\\') => Some((old, new)),
+                    _ => None,
+                };
+                if let Some((old, new)) = left {
+                    at = if old == 0 && new == 0 {
+                        At::AfterHunk
+                    } else {
+                        At::Hunk { old, new }
+                    };
+                }
+                left.is_some()
+            }
+        };
+        if !keep {
+            at = At::Outside;
+        } else if let Some(section) = sections.last_mut() {
             section.push(line);
         }
     }
