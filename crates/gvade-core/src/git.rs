@@ -114,10 +114,7 @@ impl GitCli {
     /// A `git` call in `dir` whose answer depends neither on the locale nor on inherited `GIT_*` paths. The user's
     /// configuration still applies (`safe.directory`, global excludes).
     fn command(&self, dir: &Path, args: &[&str]) -> Command {
-        let mut command = Command::new(&self.program);
-        for name in REDIRECTING_VARIABLES {
-            command.env_remove(name);
-        }
+        let mut command = self.bare_command();
         command
             // Failures are told apart by git's messages.
             .env("LC_ALL", "C")
@@ -129,8 +126,18 @@ impl GitCli {
             // `core.fsmonitor` names a program: the config of an opened repository must not get it run.
             .args(["-c", "core.fsmonitor=false", "-C"])
             .arg(dir)
-            .args(args)
-            .stdin(Stdio::null());
+            .args(args);
+        command
+    }
+
+    /// The `git` binary without the inherited `GIT_*` paths, with a null standard input and, on Windows, no console
+    /// window; none of the query-only settings of [`Self::command`].
+    fn bare_command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        for name in REDIRECTING_VARIABLES {
+            command.env_remove(name);
+        }
+        command.stdin(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -139,6 +146,45 @@ impl GitCli {
             command.creation_flags(0x0800_0000);
         }
         command
+    }
+
+    /// A call that runs the repository's hooks (`git commit`), with `input` on its standard input, whatever its
+    /// result. The hooks get the person's own environment, as in a terminal: no forced locale, transports, lazy fetch
+    /// or fsmonitor setting (a hook may clone or fetch); only the inherited `GIT_*` paths are removed.
+    pub(crate) fn run_with_hooks(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<Output, GitError> {
+        use std::io::Write;
+        let mut command = self.bare_command();
+        command
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let program = self.program.clone();
+        let spawn = |source: io::Error| {
+            if source.kind() == io::ErrorKind::NotFound {
+                GitError::Missing {
+                    program: program.clone(),
+                }
+            } else {
+                GitError::Spawn {
+                    program: program.clone(),
+                    source,
+                }
+            }
+        };
+        let mut child = command.spawn().map_err(spawn)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            // A git that exits early closes the pipe: its own message says why.
+            let _ = stdin.write_all(input);
+        }
+        child.wait_with_output().map_err(spawn)
     }
 
     /// Where the working tree at `root` keeps `name` inside its git directory (`rev-parse --git-path`).
