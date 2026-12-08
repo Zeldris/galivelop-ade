@@ -2,8 +2,11 @@
 //! (in the index) or pending (only in the worktree), and the commits made since the session base. Read-only.
 //!
 //! Every diff runs through [`GitCli`] (redirecting variables cleared, no fsmonitor) with `--no-ext-diff
-//! --no-textconv -M --no-color` and `core.quotepath=off` (Q-256): the repository's config must not get a program run
-//! or the output reshaped. Paths come from `--raw -z`; each patch section is matched to its entry by its header.
+//! --no-textconv -M --no-color --submodule=short` and `core.quotepath=off` (Q-256): an external diff or textconv
+//! driver from the repository's config never runs, and the config cannot reshape the output. Clean filters
+//! (`filter.<driver>.clean`) do run on worktree files, as with `git status`: they are kept on purpose (Git LFS and the
+//! like need them), and a session only exists past T8's trust gate. Paths come from `--raw -z`; each patch section is
+//! matched to its entry by its header.
 
 mod parse;
 mod untracked;
