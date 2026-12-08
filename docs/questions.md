@@ -2137,7 +2137,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-238
 - Refs: T8
-- Status: open
+- Status: answered
 - Asked: 2026-12-08
 - Question: opencode's current docs (V2) name the permission key `permissions` (array of {action, resource, effect}, action `shell`, per-agent `agents.<id>.permissions`); we send the V1 form (`permission`, `bash`, `agent.build/plan.permission`). opencode is not installed here, so which form the person's opencode reads is unchecked. a) send both forms; b) V2 only; c) keep V1 and check on the real agent
 - Recommendation: a) send both forms in OPENCODE_CONFIG_CONTENT (V1 permission/bash + V2 permissions/shell array), if opencode ignores unknown keys; check on the real agent stays in pending
+- Answer: a
+- Answered: 2026-12-08
