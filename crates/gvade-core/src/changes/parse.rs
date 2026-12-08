@@ -301,7 +301,11 @@ pub(super) fn parse_section(lines: &[&[u8]], state: HunkState, limit: bool) -> S
         return section;
     }
     let mut file_header = Vec::new();
-    for line in header {
+    // A mode change is a file-level item: a hunk's patch must not stage or revert it with the hunk.
+    for line in header
+        .iter()
+        .filter(|line| !line.starts_with(b"old mode ") && !line.starts_with(b"new mode "))
+    {
         file_header.extend_from_slice(line);
         file_header.push(b'\n');
     }
