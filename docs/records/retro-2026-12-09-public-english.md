@@ -1,6 +1,8 @@
 # Retro: public English surface, straight to `main` (2026-12-09)
 
-**Status:** pending. The person has not decided P1 to P4 yet.
+**Status:** P1 applied, P3 applied (b), P5 decided (a), P2 deferred.
+
+Open: P4 (description and topics) waits for the person to say who applies it; P5 waits for the person to turn the setting on, checked with `gh api repos/Zeldris/galivelop-ade/private-vulnerability-reporting`.
 
 Scope: branch `docs/public-english`, cut from `main` (`34a8c6d`) outside the `version/*` flow, with the README,
 CHANGELOG, CONTRIBUTING, SECURITY and the GitHub templates. Spend: 24 main calls, average context 66k, one `sonnet`
