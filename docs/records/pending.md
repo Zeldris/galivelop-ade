@@ -4,6 +4,10 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## Pending
 
+- Public docs review, minor: `CHANGELOG.md` has a `0.0.0 (untagged)` heading with no link target; add one when `v0.0.0` or `v0.1.0` is tagged.
+- Public docs review, minor: `CHANGELOG.md` lists T8 as added while `docs/roadmap.md` on `version/0.1.0` still shows it `pending`; fix the roadmap row there.
+- Public docs review, minor: `CONTRIBUTING.md` branch flow does not mention the docs-only exception that goes straight to `main`; decide whether to name it.
+- Public docs review, minor: the log's `Phase / task` row on `main` still describes the 0.0 release; refresh it at the next `main` log edit.
 - T1 Windows figures: the person runs the `measure` script of `spike/t1-footprint` on another machine with Windows (Q-48); not blocking T2, the MVP is Linux.
 - T16: pin the release runner to `ubuntu-24.04` (not `ubuntu-latest`) so host binaries keep glibc at or below SteamOS's 2.43 (ADR 0006).
 - T16: `#![windows_subsystem = "windows"]` in `crates/gvade/src/main.rs` for release builds, else Windows opens a console behind the app.
