@@ -2,7 +2,7 @@
 
 **Status:** P1 applied, P3 applied (b), P5 decided (a), P2 deferred.
 
-Open: P4 (description and topics) waits for the person to say who applies it; P5 waits for the person to turn the setting on, checked with `gh api repos/Zeldris/galivelop-ade/private-vulnerability-reporting`.
+P4 applied by the agent on the person's word (description and nine topics); P5 done by the person, private reporting enabled and checked with `gh api`.
 
 Scope: branch `docs/public-english`, cut from `main` (`34a8c6d`) outside the `version/*` flow, with the README,
 CHANGELOG, CONTRIBUTING, SECURITY and the GitHub templates. Spend: 24 main calls, average context 66k, one `sonnet`
