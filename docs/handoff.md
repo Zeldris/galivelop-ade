@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `p0-release` (from `p0-close` at `d53ac27`, `version/0.0.0` at `768c2ef`, PR #4 merged): release of `version/0.0.0` to `main` |
+| **Branch** | `docs/public-english`, from `main` (`34a8c6d`): English public face of the repo, straight to `main` by pull request, outside the version flow (the person, 2026-12-09) |
 | **Phase / task** | `0.0` release: retro decided and applied ([record](records/retro-2026-12-04-phase-0.0.md)); PR #4 merged with Linux and Windows CI green; phase 1 review of `1e90f93..d53ac27` trivial (13 code lines), no findings (2026-12-04). Compaction budget: 1 |
 | **Last stable point** | `t3-tokens` at the commit that carries this line: check green locally (8/8, tree of `1e90f93`), `compare` equal on 120 inherited tokens, CI green up to `5c0e8f3`. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | The person confirmed going to `main` (Q-77, 2026-12-04): PR `p0-release` → `version/0.0.0` with CI green, merge, then PR `version/0.0.0` → `main` with CI green and merge. The person disconnects unused MCP connectors (Q-72) |
+| **Next step** | Review, retro presented to the person, pull request to `main` with CI green; then the person applies the repo description and topics (`gh repo edit`). Work on `version/0.1.0` carries on from `t9-diff` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-04 — T3 built: tokens file, generator, generated Rust, brand and contrast tests; Q-65…Q-68 answered as recommended.
-2. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
-3. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
-4. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
-5. 2026-12-04 — T1 record written (shell, measurements, where code and figures live); Deck has no Rust, C compiler or WebKitGTK; Q-46…Q-48 asked.
+1. 2026-12-09 — Public English surface: README (+ `README.es.md`), CHANGELOG, CONTRIBUTING, SECURITY, issue and PR templates; public text is English first from now on.
+2. 2026-12-04 — T3 built: tokens file, generator, generated Rust, brand and contrast tests; Q-65…Q-68 answered as recommended.
+3. 2026-12-04 — T1 done: accent accepted (Q-49); Tauri out on idle RAM; Freya and iced under the limit.
+4. 2026-12-04 — T1: three shells built and measured on the Deck; figures in `docs/research/footprint.md`; Q-49 (accent on screen) asked.
+5. 2026-12-04 — T1: box `gvade-build` created; spike contract, fixtures and measure harness on `spike/t1-footprint`; three shells dealt out.
 
 ## Pending
 
