@@ -33,6 +33,14 @@ flows back into `version/0.1.0` the two logs conflict. Options: (a) keep the edi
 because the work is one PR and the commit and the CHANGELOG already record it; the next `version/0.1.0` session
 adds the row.
 
+### P5. Private vulnerability reporting is off (decision for the person)
+
+The review found it (serious): `SECURITY.md` and `ISSUE_TEMPLATE/config.yml` link to GitHub's private reporting, which is
+disabled on the repo, so the link leads to a page that takes no reports. Options: (a) the person turns it on in
+Settings, Code security, then it works as written; (b) the files name another private contact, which the person
+supplies (an email goes public, so I do not choose one). Recommended: (a), one click and no address published.
+The merge waits for this.
+
 ### P4. Repo description and topics (the person applies)
 
 Description and topics are the one public item that is not a file. Proposed text is in the PR description. Applying it

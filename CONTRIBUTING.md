@@ -19,7 +19,7 @@ bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings
 bash tools/cargo.sh test --workspace --locked
 ```
 
-CI runs the same checks on Linux and Windows for every pull request.
+CI runs at least these checks on Linux and Windows for every pull request.
 
 ## Branches
 

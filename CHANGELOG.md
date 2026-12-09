@@ -10,6 +10,10 @@ There is no published release yet.
 
 Work for version `0.1` (the shell) lives on the `version/0.1.0` branch and is not on `main` yet.
 
+### Added on `main`
+
+- MIT licence (2026-12-05).
+
 ### Added in `version/0.1.0`
 
 - Workspaces: open any git repository, recent list, repos folders, file tree and a read-only file view (T4).
@@ -30,6 +34,5 @@ Design and spike, merged to `main` on this date. No application release and no t
 - Domain design: research, questions, glossary, architecture decision records and brand sheet.
 - Footprint spike and the stack decision: Rust with Freya ([ADR 0006](docs/adr/0006-rust-and-freya.md)).
 - Brand tokens in a format-neutral JSON and the brand check (T3).
-- MIT licence.
 
 [Unreleased]: https://github.com/Zeldris/galivelop-ade/compare/main...version/0.1.0
