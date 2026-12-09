@@ -12,7 +12,7 @@
 | **Phase / task** | `0.0` release: retro decided and applied ([record](records/retro-2026-12-04-phase-0.0.md)); PR #4 merged with Linux and Windows CI green; phase 1 review of `1e90f93..d53ac27` trivial (13 code lines), no findings (2026-12-04). Compaction budget: 1 |
 | **Last stable point** | `t3-tokens` at the commit that carries this line: check green locally (8/8, tree of `1e90f93`), `compare` equal on 120 inherited tokens, CI green up to `5c0e8f3`. `version/0.0.0` at `410aec1` (T1, T2). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Review, retro presented to the person, pull request to `main` with CI green; then the person applies the repo description and topics (`gh repo edit`). Work on `version/0.1.0` carries on from `t9-diff` |
+| **Next step** | Review in progress (`gw-reviewer`), retro written with `**Status:** pending` in `docs/records/retro-2026-12-09-public-english.md`: the person decides P1 to P4, then apply, `reviewed.sh`, pull request to `main` with CI green. Work on `version/0.1.0` carries on from `t9-diff` |
 | **Check** | The workflow's scripts plus `bash tools/cargo.sh fmt --all --check`, `clippy … -D warnings` and `test --workspace --locked` (cargo through the `gvade-build` box on the Deck): green |
 
 ## For the next release
