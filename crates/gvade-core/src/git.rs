@@ -23,6 +23,13 @@ pub enum Head {
     Detached(String),
 }
 
+/// Whether the person trusts a workspace (T8). Reading an untrusted one runs none of its code, so there is no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trust {
+    Trusted,
+    Untrusted,
+}
+
 /// Why a git question has no answer.
 #[derive(Debug)]
 pub enum GitError {

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::git::{Git, GitCli, GitError, Head, path_from};
+use crate::git::{Git, GitCli, GitError, Head, Trust, path_from};
 
 /// The upstream of a branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,7 +127,7 @@ fn add(folders: &mut BTreeMap<PathBuf, Mark>, folder: &Path, mark: Mark) {
 }
 
 /// The status of the checkout at `root`, its top level. It takes no lock, so it never gets in the way of a job.
-pub fn status(git: &GitCli, root: &Path) -> Result<Status, GitError> {
+pub fn status(git: &GitCli, root: &Path, _trust: Trust) -> Result<Status, GitError> {
     // The flags win over the user's configuration, which could hide untracked files, renames or the counts.
     let args = [
         "--no-optional-locks",

@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 
 use common::{bare, commit, git, repo, scratch, try_git, write};
 use gvade_core::git::status::{Change, Mark, Status, Upstream, status};
-use gvade_core::git::{GitCli, GitError, Head};
+use gvade_core::git::{GitCli, GitError, Head, Trust};
 
 fn read(root: &Path) -> Status {
-    status(&GitCli::default(), root).expect("a status")
+    status(&GitCli::default(), root, Trust::Trusted).expect("a status")
 }
 
 fn marks(status: &Status) -> Vec<(String, char)> {
@@ -249,6 +249,6 @@ fn folders_aggregate_the_marks_under_them() {
 #[test]
 fn outside_a_repository_the_reason_is_said() {
     let dir = scratch();
-    let error = status(&GitCli::default(), dir.path()).unwrap_err();
+    let error = status(&GitCli::default(), dir.path(), Trust::Trusted).unwrap_err();
     assert!(matches!(error, GitError::NotAWorkTree { .. }), "{error}");
 }
