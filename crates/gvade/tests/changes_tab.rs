@@ -59,6 +59,7 @@ fn window(root: &Path, changes: Changes, (width, height): (f32, f32)) -> Testing
         ChangesView {
             worktree: root.clone(),
             changes: changes.clone(),
+            controls: None,
         }
         .into_element()
     };

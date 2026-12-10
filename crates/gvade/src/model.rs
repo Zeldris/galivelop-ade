@@ -5,13 +5,14 @@
 //! them over, [`Job::run`] may run on any thread and [`Model::apply`] takes the answer back (Q-92). An answer that a
 //! newer question or a close has overtaken is dropped.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
+use gvade_core::changes::ActionError;
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
@@ -150,6 +151,29 @@ pub enum FolderReport<'a> {
     },
     /// The message saying why there is no listing.
     Failed(&'a str),
+}
+
+/// The state of the Changes tab that lives longer than the tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangesStatus {
+    /// Goes up each time the changes are to be read again (F5, window focus, an action).
+    pub epoch: u64,
+    /// A turn runs: working or needs input.
+    pub blocked: bool,
+    /// An action is on its way.
+    pub busy: bool,
+    /// The last reject can be undone.
+    pub undo: bool,
+    /// Why the last action failed.
+    pub error: Option<String>,
+}
+
+/// What an action on the changes does to the Undo button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    Reject,
+    Undo,
+    Other,
 }
 
 /// Slow work to run off the UI thread.
@@ -656,6 +680,12 @@ pub struct Model {
     trust_ask: Option<TrustAsk>,
     /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
     exit_discard: Option<u64>,
+    changes_epoch: u64,
+    /// The sessions with an action on their changes on its way.
+    acting: HashSet<String>,
+    /// The sessions with a reject to undo, and whether they had already ended when it was made.
+    undoable: HashMap<String, bool>,
+    change_errors: HashMap<String, String>,
 }
 
 /// What asking to close a workspace came to (T7 done-when 8 and 17).
@@ -865,6 +895,10 @@ impl Model {
             notices,
             jobs: Vec::new(),
             tickets: 0,
+            changes_epoch: 0,
+            acting: HashSet::new(),
+            undoable: HashMap::new(),
+            change_errors: HashMap::new(),
             round: 0,
             live: OpenSessions::new(),
             live_ids: BTreeSet::new(),
@@ -1367,12 +1401,72 @@ impl Model {
     /// Looks again at the active workspace (F5 and window focus). While a scan of it is on its way, however often this
     /// is asked, one more follows the answer.
     pub fn refresh(&mut self) {
+        self.changes_epoch += 1;
         let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
             return;
         };
         match self.sessions.get_mut(&root) {
             Some(session) if session.loading => session.again = true,
             _ => self.queue_scan(&root),
+        }
+    }
+
+    /// Whether a turn runs in session `id` (working or needs input): its changes are not acted on then.
+    fn turn_runs(&self, id: &str) -> bool {
+        self.live.get(id).is_some_and(|live| {
+            live.would_interrupt() || self.requests.get(id).and_then(Requests::front).is_some()
+        })
+    }
+
+    /// What the Changes tab of session `id` needs to know besides the changes (T9 done-when 12-13).
+    pub fn changes_status(&self, id: &str) -> ChangesStatus {
+        let ended = self
+            .state
+            .session(id)
+            .is_some_and(|record| record.ended.is_some());
+        ChangesStatus {
+            epoch: self.changes_epoch,
+            blocked: self.turn_runs(id),
+            busy: self.acting.contains(id),
+            // A reject made while the session ran is forgotten when it ends.
+            undo: self.undoable.get(id) == Some(&ended),
+            error: self.change_errors.get(id).cloned(),
+        }
+    }
+
+    /// Claims an action on the changes of session `id` and gives its worktree and name; `None` while a turn runs,
+    /// while another action of the session is on its way, or when there is no such session.
+    pub fn begin_change(&mut self, id: &str) -> Option<(PathBuf, String)> {
+        if self.turn_runs(id) || self.acting.contains(id) {
+            return None;
+        }
+        let record = self.state.session(id)?;
+        let target = (record.worktree.clone(), record.name.clone());
+        self.acting.insert(id.to_owned());
+        self.change_errors.remove(id);
+        Some(target)
+    }
+
+    /// Takes in the end of the action claimed by [`Model::begin_change`]. The tab reads the changes again whatever
+    /// happened; a change that was out of date says nothing, any other failure is shown.
+    pub fn finish_change(&mut self, id: &str, kind: ChangeKind, result: Result<(), ActionError>) {
+        self.acting.remove(id);
+        self.changes_epoch += 1;
+        match result {
+            Ok(()) if kind == ChangeKind::Reject => {
+                let ended = self
+                    .state
+                    .session(id)
+                    .is_some_and(|record| record.ended.is_some());
+                self.undoable.insert(id.to_owned(), ended);
+            }
+            Ok(()) if kind == ChangeKind::Undo => {
+                self.undoable.remove(id);
+            }
+            Ok(()) | Err(ActionError::Stale { .. }) => {}
+            Err(error) => {
+                self.change_errors.insert(id.to_owned(), error.to_string());
+            }
         }
     }
 
