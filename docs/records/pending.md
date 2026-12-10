@@ -275,3 +275,13 @@ What is still open; the log only points here. Add and remove items in this file.
 ## Workflow (for the workflow repo)
 
 - T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand; again at the PR #4 Windows fix (an uncommitted ledger blocked the merge). Fix: let merge-branch commit or carry the ledger itself.
+
+## T11 A2 (git jobs): minor findings and observations
+
+- Cancel is SIGKILL on the whole group, so a cancelled merge can leave `.git/index.lock`; SIGTERM first would avoid it.
+- A job leads a background process group: with a `core.sshCommand` without BatchMode and the ADE started from a terminal, ssh can stop on SIGTTIN and the job hangs until cancelled. Jobs also outlive an ADE that crashes.
+- Windows: the job object and suspended start are only type-checked and the runner tests are `cfg(unix)`; a `cmd /c` test with a grandchild alive after `cancel` would cover them in CI.
+- Unix: a cancel in the 1 s grace after the child is reaped could `kill(-pgid)` a reused group (`job.rs`).
+- A panic in a line handler drops the pipe and git dies of SIGPIPE as an ordinary failure; `Jobs::start` does not say it replaces the caller's creation flags and process group.
+- `strip_ansi` ignores the C1 CSI byte and an escape split by the 16 KiB cut; "Host key verification failed." is shown as a raw git error.
+- `tests/git_job.rs` leaves a `sleep 8` behind.
