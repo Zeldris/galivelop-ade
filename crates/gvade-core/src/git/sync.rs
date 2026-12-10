@@ -14,10 +14,13 @@ use crate::git::status::Upstream;
 use crate::git::{Git, GitCli, GitError, Head, REDIRECTING_VARIABLES, line};
 use crate::interpreters::{Lookup, MissingInterpreter};
 use crate::job::{Job, JobError, JobEvent, Jobs};
-use crate::workflow::is_workflow_repo;
+use crate::workflow::{Notice, is_workflow_repo, protected_branch};
 
 /// Relative to the workspace root.
 const MERGE_MAIN: &str = ".claude/gw/scripts/merge-main.py";
+
+/// An environment variable that is always empty, for `--config-env` to read.
+const EMPTY_VARIABLE: &str = "GVADE_EMPTY";
 
 /// Why a fetch or a bring in did not start.
 #[derive(Debug)]
@@ -34,6 +37,8 @@ pub enum SyncError {
     NoRemote,
     /// The workspace does not use the workflow: it has no protected branch to bring in.
     NotAWorkflowRepo,
+    /// A workflow repo whose settings cannot say which branch is the protected one.
+    Settings(Notice),
     /// The workflow's script cannot run.
     Interpreter(MissingInterpreter),
     /// The job did not start.
@@ -57,6 +62,7 @@ impl fmt::Display for SyncError {
                 f.write_str("there is nothing to fetch: no upstream remote and no `origin`")
             }
             Self::NotAWorkflowRepo => f.write_str("this repository does not use the workflow"),
+            Self::Settings(notice) => notice.fmt(f),
             Self::Interpreter(error) => error.fmt(f),
             Self::Job(error) => error.fmt(f),
             Self::Git(error) => error.fmt(f),
@@ -126,16 +132,26 @@ pub fn fetch(
 }
 
 /// `git merge --ff-only @{u}` as the job of `root`; once `confirmed` says so, `git merge --no-edit @{u}`. It merges
-/// what was last fetched.
+/// what was last fetched. In a workflow repo, another branch whose upstream is the protected branch on `origin` goes
+/// through [`bring_in_protected`] instead, which asks for no confirmation.
 pub fn bring_in_upstream(
     git: &GitCli,
     jobs: &Jobs,
     root: &Path,
+    lookup: &Lookup,
     confirmed: Confirmation,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<BringIn, SyncError> {
     refuse_merging(git, root)?;
-    let upstream = upstream(git, root)?;
+    let (branch, upstream) = upstream(git, root)?;
+    if is_workflow_repo(root) {
+        let protected = protected_branch(root).map_err(SyncError::Settings)?;
+        if branch != protected && upstream.name == format!("origin/{protected}") {
+            let job = bring_in_protected(git, jobs, root, lookup, handler)?;
+            return Ok(BringIn::Started(job));
+        }
+    }
+    // The flags win over the person's `merge.autostash`, which can leave conflicts behind a successful exit.
     let args: &[&str] = match confirmed {
         Confirmation::None if upstream.ahead > 0 && upstream.behind > 0 => {
             return Ok(BringIn::Diverged {
@@ -143,12 +159,33 @@ pub fn bring_in_upstream(
                 behind: upstream.behind,
             });
         }
-        Confirmation::None => &["merge", "--ff-only", "@{u}"],
+        Confirmation::None => &[
+            "merge",
+            "--ff-only",
+            "--no-autostash",
+            "--no-squash",
+            "@{u}",
+        ],
         // `--ff` wins over `merge.ff=only`, which would refuse what the person confirmed.
-        Confirmation::Merge => &["merge", "--ff", "--no-edit", "@{u}"],
+        Confirmation::Merge => &[
+            "merge",
+            "--ff",
+            "--no-edit",
+            "--no-autostash",
+            "--no-squash",
+            "--commit",
+            "@{u}",
+        ],
     };
     // The network variables: a hook, or the lazy fetch of a partial clone, may reach a remote.
-    let command = git.network_command(root, args)?;
+    // `branch.<name>.mergeoptions` is emptied: it can leave `HEAD` where it was, or pick a strategy that drops what
+    // the upstream brings. Unlike `-c`, `--config-env` splits at the last `=`, and a branch name may hold one.
+    let option = format!("--config-env=branch.{branch}.mergeoptions={EMPTY_VARIABLE}");
+    let args: Vec<&str> = std::iter::once(option.as_str())
+        .chain(args.iter().copied())
+        .collect();
+    let mut command = git.network_command(root, &args)?;
+    command.env(EMPTY_VARIABLE, "");
     let job = jobs.start(root, "bring in", command, handler)?;
     Ok(BringIn::Started(job))
 }
@@ -172,7 +209,9 @@ pub fn bring_in_protected(
         .args([MERGE_MAIN, "--root", "."])
         .current_dir(root)
         // So that its lines and git's arrive in the order they happen.
-        .env("PYTHONUNBUFFERED", "1");
+        .env("PYTHONUNBUFFERED", "1")
+        // Before Python 3.15 (PEP 686) its pipes on Windows use the ANSI code page, which cannot hold every path.
+        .env("PYTHONUTF8", "1");
     for name in REDIRECTING_VARIABLES {
         command.env_remove(name);
     }
@@ -195,8 +234,8 @@ fn current_branch(git: &GitCli, root: &Path) -> Result<String, SyncError> {
     }
 }
 
-/// The upstream of the current branch, which exists.
-fn upstream(git: &GitCli, root: &Path) -> Result<Upstream, SyncError> {
+/// The current branch and its upstream, which exists.
+fn upstream(git: &GitCli, root: &Path) -> Result<(String, Upstream), SyncError> {
     let branch = current_branch(git, root)?;
     let list = list_branches(git, root)?;
     let upstream = list
@@ -205,13 +244,15 @@ fn upstream(git: &GitCli, root: &Path) -> Result<Upstream, SyncError> {
         .chain(list.sessions)
         .find(|local| local.current)
         .and_then(|local| local.upstream)
-        .ok_or(SyncError::NoUpstream { branch })?;
+        .ok_or_else(|| SyncError::NoUpstream {
+            branch: branch.clone(),
+        })?;
     if upstream.gone {
         return Err(SyncError::UpstreamGone {
             upstream: upstream.name,
         });
     }
-    Ok(upstream)
+    Ok((branch, upstream))
 }
 
 /// The remote of the current branch, else `origin`.
