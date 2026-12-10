@@ -928,8 +928,27 @@ pub const ACCEPT: &str = "Accept";
 pub const TAKE_BACK: &str = "Take back";
 pub const REJECT: &str = "Reject";
 pub const UNDO_REJECT: &str = "Undo reject";
-pub const CHANGES_BLOCKED: &str =
-    "Accept, reject and undo wait: a turn is running (the agent works or needs your answer)";
+pub const CHANGES_BLOCKED: &str = "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)";
+
+/// The commit box of the Changes tab (T9 done-when 13).
+pub const COMMIT_BOX: &str = "Commit box";
+pub const COMMIT_MESSAGE: &str = "Commit message";
+pub const COMMIT: &str = "Commit";
+/// The Commit button for assistive technology.
+pub const COMMIT_NAME: &str = "Commit accepted files";
+pub const COMMITTING: &str = "Committing…";
+pub const COMMIT_NOTHING: &str = "Nothing accepted: accept a file or hunk to commit it";
+pub const COMMIT_BLANK: &str = "Write a message to commit";
+pub const COMMIT_OUTPUT: &str = "Why the commit failed";
+/// What stands for the start of an output too long to show whole.
+pub const OUTPUT_CUT: &str = "(the start of the output is left out)\n";
+
+pub fn accepted_files(count: usize) -> String {
+    match count {
+        1 => "1 file accepted".to_owned(),
+        count => format!("{count} files accepted"),
+    }
+}
 
 /// The name of a hunk for assistive technology.
 pub fn hunk_name(accepted: bool, header: &str) -> String {

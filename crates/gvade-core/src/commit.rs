@@ -70,6 +70,27 @@ pub fn commit(git: &GitCli, root: &Path, message: &str) -> Result<String, Commit
     Ok(String::from_utf8_lossy(line(&sha)).into_owned())
 }
 
+/// How many files a commit made now would hold: those whose index differs from `HEAD`, a rename counted once.
+pub fn accepted_files(git: &GitCli, root: &Path) -> Result<usize, GitError> {
+    let names = git.read(
+        root,
+        &[
+            "diff",
+            "--cached",
+            "--name-only",
+            "-z",
+            "-M",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=none",
+        ],
+    )?;
+    Ok(names
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .count())
+}
+
 /// Whether the index differs from `HEAD` (from the empty tree on a branch without commits).
 fn has_accepted(git: &GitCli, root: &Path) -> Result<bool, CommitError> {
     let args = [
