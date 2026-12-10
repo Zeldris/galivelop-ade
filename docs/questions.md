@@ -2242,3 +2242,102 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: send the five workflow items of the retro to gw with gvsd send
 - Answer: a
 - Answered: 2026-12-08
+
+## Q-250
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-08
+- Question: T9 scope: which changes of a session does the diff view show?
+- Recommendation: c: two parts: uncommitted changes (worktree against its HEAD, untracked files as new) with accept and reject, and the session's commits since its base, listed read-only with their diff
+- Answer: c
+- Answered: 2026-12-08
+
+## Q-251
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-08
+- Question: T9 accept and reject: what do they do in git, and at what grain?
+- Recommendation: a: accept stages (git add for a file, git apply --cached for a hunk), reject discards (restore from the index and HEAD, delete an untracked file); per file and per hunk, no line level
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-252
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-08
+- Question: T9 reject is destructive: how is it made safe?
+- Recommendation: a: before discarding, the rejected patch is saved under the common git dir (gvade/rejected/<session>/<time>.patch) and the view offers Undo for the last reject; no confirm dialog
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-253
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-08
+- Question: T9 when can the person act, and when does the view refresh?
+- Recommendation: a: accept, reject and commit are disabled while a turn runs (working or needs input); the view refreshes when a turn ends, on window focus and with F5, no file watcher; an ended session keeps its view while its worktree exists
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-254
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-08
+- Question: T9 commit: who writes the message and what runs?
+- Recommendation: a: the person types the message in a box, prefilled '<log task id>: ' in a workflow repo (in 'type(id): ' form with commitFormat conventional); git commit in the worktree commits only what is accepted, with the repo's hooks (never --no-verify), and a refusal shows the hook's output; no push (T11)
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-255
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-08
+- Question: T9 layout, colours and syntax highlighting?
+- Recommendation: a: a Changes tab in the session pane: file list (status, +/- counts) and a unified diff, stacked below 1200 px wide; colours from marca.md (+ done green, - peligro magenta, with glyphs); no syntax highlighting in T9: a new task T42 brings freya-code-editor to the file view and the diff with its size measured
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-256
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-08
+- Question: T9 limits and git safety: binary, huge files, renames, external diff tools?
+- Recommendation: a: git runs with --no-ext-diff --no-textconv -M and core.quotepath=off; a binary file shows 'binary file, N KiB'; a file diff over 2 MiB or 5000 lines shows its counts and a 'Show anyway' button; mode changes and symlinks show as one line
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-257
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-08
+- Question: Inbox P-pqw2yy from galivelop-runtime: T18 and T27 read grun status --json (grun.status/0). Accept?
+- Recommendation: a: accept P-pqw2yy: rows T18 and T27 of docs/roadmap.md name grun status --json (grun.status/0) as their source; deliver with that commit (gvsd deliver --commit)
+- Answer: a
+- Answered: 2026-12-08
+
+## Q-258
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-10
+- Question: Retro T9 P1: one gw-reviewer asks both 'what is missing' and 'what breaks across chunks' when the last wave closes the task (saves about 1M tokens per task)?
+- Recommendation: apply
+- Answer: a
+- Answered: 2026-12-10
+
+## Q-259
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-10
+- Question: Retro T9 P2: at session start use recover.py --state instead of reading docs/handoff.md whole (AGENTS.md steps 1 and 2 merged)?
+- Recommendation: apply
+- Answer: a
+- Answered: 2026-12-10
+
+## Q-260
+- Refs: T9
+- Status: answered
+- Asked: 2026-12-10
+- Question: Retro T9 P3: add a REVIEW.md rule on jobs that outlive their tab, session or worktree?
+- Recommendation: apply
+- Answer: a
+- Answered: 2026-12-10

@@ -40,8 +40,8 @@ the basics of GitHub.
 | T37 | Answering a workflow question from the ADE: the open questions of the card answered by number, written to the questions file as `questions.py answer` does (left out of T5, Q-117) ([record](tasks/T37.md)) | done (2026-12-05) |
 | T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md), [record](tasks/T6.md)) | done (2026-12-05) |
 | T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)). Settles the T6 wave-close observation in `docs/records/pending.md`: the two adapters behave differently behind `Agent` (Q-162) | done (2026-12-07) |
-| T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)); the trust gate for repos, since headless agents load a repo's hooks, MCP servers and instructions without asking (Q-146). Settles the T6 wave-close note in `docs/records/pending.md`: a `TodoWrite` asks permission for a tool call never announced (Q-162) | pending |
-| T9 | Diff view of a session's changes, with accept, reject and commit | pending |
+| T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)); the trust gate for repos, since headless agents load a repo's hooks, MCP servers and instructions without asking (Q-146). Settles the T6 wave-close note in `docs/records/pending.md`: a `TodoWrite` asks permission for a tool call never announced (Q-162) ([record](tasks/T8.md)) | done (2026-12-08) |
+| T9 | Diff view of a session's changes, with accept, reject and commit ([record](tasks/T9.md)) | in progress |
 | T10 | Terminal pane with the GVTerm palette | pending |
 | T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts | pending |
 | T12 | GitHub login (reuse `gh`, else device flow; token in the system keyring), pull requests (list, create, view) and CI status | pending |
@@ -53,6 +53,7 @@ the basics of GitHub.
 | T33 | Brand scan sweep: the five open minors of `crates/gvade/tests/brand.rs` in `docs/records/pending.md`, each with its must-flag and must-pass samples | pending |
 | T34 | `tools/tokens.py` sweep: tests first (one per `validate` message, the `compare` parsers), then the five open minors in `docs/records/pending.md` | pending |
 | T35 | Fuzzy quick open (Ctrl+P) over the active workspace's files (left out of T4, Q-96) | pending |
+| T42 | Syntax highlighting with `freya-code-editor` (tree-sitter) in the file view and the diff view, with the binary size and idle RAM it adds measured against the limits (moved out of T9, Q-255) | pending |
 
 ## `0.2` — Local models
 
@@ -61,7 +62,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 | Id | Task | Status |
 |---|---|---|
 | T17 | `gvc` adapter over ACP, model picker from `gvc`'s measured catalogue and the machine level ([ADR 0002](adr/0002-gvc-is-the-local-harness.md)) | pending |
-| T18 | GPU lock view: who holds it and who waits (`grun.lock/1`); warning before starting heavy work while it is held | pending |
+| T18 | GPU lock view: who holds it and who waits, read from `grun status --json` (`grun.status/0`: holders of `gpu` and `cpu` and their slots, waits, registered apps, warnings such as `ollama_without_gpu`) rather than the `grun.lock/1` lock alone; warning before starting heavy work while it is held (Q-257, request `P-pqw2yy`) | pending |
 | T19 | Model call trace: rendered prompt, token counts, sampling settings, actions and their results per model call (`gdev.event/1`) | pending |
 | T20 | Local provider health: Ollama and llama-server status, loaded models, context size against what the session needs (Ollama's silent 4 k cut) | pending |
 | T36 | State persistence sweep: the six open T4 minors of `crates/gvade-core/src/state.rs` and its failure tests in `docs/records/pending.md` | pending |
@@ -89,7 +90,7 @@ What each Galivelop repo exposes, shown and run from the ADE without its code ru
 |---|---|---|
 | T25 | Repo manifest (`gvade` namespace): schema, reading and validation | pending |
 | T26 | Declarative panels from the manifest: a file or a command's output as a table, list or log | pending |
-| T27 | Services: start, stop and watch the processes a manifest declares (queues, servers, watchers), output visible | pending |
+| T27 | Services: start, stop and watch the processes a manifest declares (queues, servers, watchers), output visible; their state read from `grun status --json` (`grun.status/0`: registered apps `grun.app/0` with their ports, warnings) and `grun doctor --json` for problems (Q-257, request `P-pqw2yy`) | pending |
 | T28 | Evaluations: `gve` runs and their results per model and task | pending |
 
 ## `0.5` — More agents

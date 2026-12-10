@@ -54,3 +54,6 @@ the workflow once; from then on it belongs to the project.
   ~84k, ceilings 94-117k, 7 compactions (budget 2); subagents ~55M input (workers 40-88 calls each at 62-76k);
   total ~116M. `docs/tasks/T8.md` re-read 7-12 times per session (85-169k dragged), `merge-branch.sh` 4 times
   (105k). Q-243..Q-245: `/clear` hook, chunk size and repeated-read warning, the last two parts sent to the workflow.
+- 2026-12-10, T9 (5 sessions on `t9-diff`, design to phase 1): main 287 calls, 25.5M input, average context 80-93k,
+  ceilings 105-117k, 2 compactions (budget 2); subagents 564 calls, 34.0M; total 59.6M. Workers 18-71 calls. Retro
+  `docs/records/retro-2026-12-10-t9.md`.

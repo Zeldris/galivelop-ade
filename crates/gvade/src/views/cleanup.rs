@@ -1,7 +1,9 @@
 //! The cleanup view (T7 done-when 19, the listing): the ended sessions of the active workspace with branch, base and
-//! the state of each, and the worktrees nobody recorded, marked. An ended session can be removed; a refused removal asks
-//! again before forcing it. One whose worktree is gone can be forgotten, and a lock left by a `gvade` that is no longer
-//! running can be unlocked. Esc drops the question, else closes the view.
+//! the state of each, and the worktrees nobody recorded, marked. An ended session can be removed; a refused removal
+//! asks again before forcing it; while the session's changes are being acted on or committed, it is neither removed nor
+//! forgotten, and the view says why. One with its worktree can be opened on its changes. One whose worktree is gone can
+//! be forgotten, and a lock left by a `gvade` that is no longer running can be unlocked. Esc drops the question, else
+//! closes the view.
 
 use freya::prelude::*;
 use gvade_core::tokens::{
@@ -47,6 +49,16 @@ impl Component for CleanupView {
         if let Some(ask) = &view.confirm {
             list = list.child(text(&ask.text, LETRA_90, OSCURO.tinta));
         }
+        // The session the question is about, while its changes keep it from being removed.
+        let asked_busy = view
+            .confirm
+            .as_ref()
+            .filter(|ask| model.read().changes_status(&ask.id).busy)
+            .and_then(|ask| view.rows.iter().find(|row| row.id == ask.id))
+            .map(|row| row.name.clone());
+        if let Some(name) = &asked_busy {
+            list = list.child(text(&strings::cleanup_busy(name), LETRA_90, OSCURO.tinta_2));
+        }
         let asking = view.confirm.is_some();
         let rows = if asking { &[][..] } else { &view.rows[..] };
         if view.loading {
@@ -64,13 +76,35 @@ impl Component for CleanupView {
                 LETRA_90,
                 ink,
             ));
+            let busy = model.read().changes_status(&row.id).busy;
+            if busy {
+                list = list.child(text(
+                    &strings::cleanup_busy(&row.name),
+                    LETRA_90,
+                    OSCURO.tinta_2,
+                ));
+            }
+            if row.has_worktree {
+                let id = row.id.clone();
+                list = list.child(
+                    action(strings::CLEANUP_CHANGES, move || {
+                        model.write().show_changes(&id)
+                    })
+                    .named(strings::cleanup_changes_named(&row.name))
+                    .disabled(removing),
+                );
+            }
             let id = row.id.clone();
             list = list.child(
                 action(strings::CLEANUP_REMOVE, move || {
                     model.write().remove_session(&id)
                 })
-                .named(strings::cleanup_remove_named(&row.name))
-                .disabled(removing),
+                .named(if busy {
+                    strings::cleanup_remove_busy_named(&row.name)
+                } else {
+                    strings::cleanup_remove_named(&row.name)
+                })
+                .disabled(removing || busy),
             );
             if row.gone {
                 let id = row.id.clone();
@@ -78,8 +112,12 @@ impl Component for CleanupView {
                     action(strings::CLEANUP_FORGET, move || {
                         model.write().forget_session(&id)
                     })
-                    .named(strings::cleanup_forget_named(&row.name))
-                    .disabled(removing),
+                    .named(if busy {
+                        strings::cleanup_forget_busy_named(&row.name)
+                    } else {
+                        strings::cleanup_forget_named(&row.name)
+                    })
+                    .disabled(removing || busy),
                 );
             }
         }
@@ -125,13 +163,19 @@ impl Component for CleanupView {
         let mut buttons = rect().horizontal().spacing(ESPACIO_8);
         if let Some(ask) = &view.confirm {
             let id = ask.id.clone();
+            let mut force = action(strings::CLEANUP_FORCE, move || {
+                model.write().confirm_removal(&id)
+            });
+            if let Some(name) = &asked_busy {
+                force = force
+                    .named(strings::cleanup_force_busy_named(name))
+                    .disabled(true);
+            }
             buttons = buttons
                 .child(action(strings::CANCEL, move || {
                     model.write().escape_cleanup()
                 }))
-                .child(action(strings::CLEANUP_FORCE, move || {
-                    model.write().confirm_removal(&id)
-                }));
+                .child(force);
         } else {
             buttons = buttons.child(action(strings::CLEANUP_CLOSE, move || {
                 model.write().close_cleanup()

@@ -17,6 +17,8 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
 
 ## Chunks and context
 
+- **One final review per task:** when the wave being closed is the task's last, a single `gw-reviewer` brief asks both
+  what is missing and what breaks across chunks, as two separate sections of its report (T9 retro, Q-258).
 - **One done-when group per chunk**, so that a worker ends near the ~30-call cap; three T6 chunks ran to 33-43 calls
   (T6 retro, Q-160). **Size each chunk for 35 calls or fewer** (one done-when group, about three files touched): T7
   chunks still ran to 50-80 calls (C2: 80 calls at 87.7k average context, 7.0M, 23 % of the subagent spend), because

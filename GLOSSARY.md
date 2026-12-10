@@ -64,6 +64,16 @@ The commit an agent session was cut from (the workspace's HEAD when it was creat
 session is merged when its branch tip is an ancestor of that branch's current tip.
 _Avoid_: parent, origin
 
+**Session changes**:
+What an agent session changed: its uncommitted changes (the worktree against its HEAD, hunk by hunk, each accepted or
+pending) and its session commits since the session base, read-only (T9).
+_Avoid_: edits, delta, patchset
+
+**Accept / Reject** (of a change):
+Accept puts a file or hunk of the session changes in the worktree's index, ready to commit; reject discards it from
+the worktree after saving it as a patch, so the last reject can be undone (T9).
+_Avoid_: approve, keep, revert
+
 **Cleanup view**:
 The view that lists a workspace's ended agent sessions, with whether each is merged, dirty or unpushed, plus foreign
 and orphan worktrees, and removes or forgets them.

@@ -5,6 +5,10 @@ What is still open; the log only points here. Add and remove items in this file.
 ## Pending
 
 - T7: before opening a PR, run `clippy` for the Windows target too (`bash tools/cargo.sh clippy -p gvade-core --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`): an unused `mut` outside Unix reached PR #10's Windows run.
+- Public docs review, minor: `CHANGELOG.md` has a `0.0.0 (untagged)` heading with no link target; add one when `v0.0.0` or `v0.1.0` is tagged.
+- Public docs review, minor: `CHANGELOG.md` lists T8 as added while `docs/roadmap.md` on `version/0.1.0` still shows it `pending`; fix the roadmap row there.
+- Public docs review, minor: `CONTRIBUTING.md` branch flow does not mention the docs-only exception that goes straight to `main`; decide whether to name it.
+- Public docs review, minor: the log's `Phase / task` row on `main` still describes the 0.0 release; refresh it at the next `main` log edit.
 - T1 Windows figures: the person runs the `measure` script of `spike/t1-footprint` on another machine with Windows (Q-48); not blocking T2, the MVP is Linux.
 - T16: pin the release runner to `ubuntu-24.04` (not `ubuntu-latest`) so host binaries keep glibc at or below SteamOS's 2.43 (ADR 0006).
 - T8 · Q-209 (decided 2026-12-07, when the ADE versions close): a real test with Codex (codex-acp) in the ADE, looking for a way to make every Codex command ask (execpolicy rules, hooks, a newer approval policy) so it leaves read-only mode; until then Codex runs read-only. The first MVP is Claude; the other agents follow step by step.
@@ -228,6 +232,45 @@ What is still open; the log only points here. Add and remove items in this file.
 - `crates/gvade-core/src/approval/rule.rs:416` (`rule::resolve`): stops at a trailing `..`; for a path that does not exist yet (`root/link/../new.rs`) it returns it unchanged and `components()` resolves `..` by text, so the "given vs followed" link check can miss a link followed by `..` and an allow rule can apply where Claude would act elsewhere. Security-relevant, pre-existing. Fix: carry `..`/`.` as the last part, then walk up to the parent.
 - 8.3 short names on Windows (`RUNNER~1`): a path given with a short name never matches an allow rule (compared with its long canonical name), so it always goes to the person. Fails safe; a real fix needs `GetLongPathNameW`.
 - `trust::slashes` now drops the `\\?\` prefix on Windows: trust records written before show their outside-the-workspace entries as changed once. Also, on Linux a `\` inside a file name is still shown as `/` (old behaviour).
+
+## T9 A1 (minor, from the review)
+
+- `crates/gvade-core/src/changes.rs` `merged()` checks the limit on each side separately: 3000 accepted + 3000 pending lines in one file come back as a 6000-line Text body. Fix: check the merged counts when `limit` is set.
+- `changes.rs` `read` uses `?` on both parts, so a NoBase error also hides the uncommitted changes; NotAncestor with no merge base reports "the session base is gone". Fix: return the uncommitted part regardless (commits as a Result), separate NoBase message.
+- `changes.rs` `{sha}^1` fails for a root commit in the range (after `merge --allow-unrelated-histories`). Fix: diff a parentless commit against the empty tree (`diff-tree --root`).
+- `changes/untracked.rs` `count_lines`: a file over the byte limit still has its lines scanned up to 5001 (a file without newlines is read whole). Fix: skip counting, or cap the bytes read, once the size alone is past the limit.
+- Observation: a path deleted in the index but still on disk comes back twice (Deleted and Untracked); `load_whole` picks the first.
+- Observation: raw and patch come from two git calls and race with an agent writing; one `--patch-with-raw -z` call would remove it.
+- Observation (input of A2): `Body::Binary` and empty untracked bodies carry no patch; A2 needs `git diff --binary` / `--no-index --binary` to save one before rejecting.
+- Observation: a symlink→regular type change shows only the symlink line.
+- Observation: pending hunks' `@@` numbers count from the index, not HEAD (two numberings in the view).
+- Observation: `load_whole` re-reads every file to load one.
+- Tools: something rewrites `docs/metrics/ledger.jsonl` in an agent worktree, and the worker committed it; merging then refused over the main tree's own uncommitted ledger (resolved by hand). For the retro.
+
+## T9 A2, A3, B1 (minor, from the reviews)
+
+- **A2 actions:** the clash suffix and a clock set back break "newest" patch (`actions.rs:457`); a second undo re-picks the same patch (`:240`); `read_dir` errors reported as nothing to undo (`:246`); a failed untracked delete gets the wrong error and leaves its patch behind (`:182`); raw pathspec git errors on take-back of an untracked file and on accept of an already-staged deletion (`:110`, `:118`). Observations: an agent write between `reject_file` reading the diff and restoring is lost unsaved (only outside the app, actions are off during a turn); an untracked nested repository is neither refused nor handled (accept adds a gitlink); accepting the symlink hunk of a regular-to-symlink change first fails as Stale; a hunk with repeated context can apply at another copy once the file shifted; reject folder names Windows refuses fail as a Save error; `tests/changes_actions.rs:305` fails if run as root; each file action reads the whole worktree status.
+- **A3 commit:** a merge resolved wholly to HEAD's side keeps MERGE_HEAD but `diff --cached --quiet` is clean, so it is refused as NothingAccepted (`commit.rs:64`). Observations: no identity gives git's "Author identity unknown" text as Refused; `commit.gpgsign` with a slow gpg or GUI pinentry blocks `GitCli::run` (no timeout): B2 runs commit in a job; the sha returned is HEAD after hooks (a post-commit amend changes it).
+- **B1 tab:** `", selected"`, file-row and "Show anyway" names put together in the view, not in strings.rs (`changes.rs:264`, `:354`); a commit row's name never says folded/unfolded (`:319`); `worktree.is_dir()` stats the disk on every pane render (`session_pane.rs:49`); an empty added/untracked file says "No change in the content" (`changes.rs:416`). Observations: one Label per diff line in a plain ScrollView, no virtual scroll (5000 lines, unlimited after "Show anyway"); side by side picked by window width, not pane width; B2's refresh must reset the `selected` and `whole` indexes or a stale index panics (`:160`, `:162`).
+- **B1 tests missing after the fixes:** no test switches to another session while the tab reads (the test cannot write the model's State from outside the pane), and none covers the "Show anyway" retry or the ignored press while it loads (a failing `load_whole` is hard to set up). The fix commit `7aaafba` was re-made with `--no-verify` to drop the ledger (its message had passed commit-msg first).
+- **A2 stale stamp:** binary and too-large files are compared by a `stamp` (index blob, size, mtime), not a content hash: a rewrite keeping the same size within one mtime tick passes as unchanged.
+- **B2a keys:** the hunk's focus key includes its accepted/pending state, so after `a` or `u` the re-read remounts it and focus is lost (`views/changes.rs:811`).
+- **B2a reject:** file-level Reject is offered on a file with an accepted hunk and core always refuses it (`views/changes.rs:207`).
+- **B2a undo:** a reject that fails after saving its patch leaves the older reject in `undoable`, while Undo applies the newest patch on disk (`model.rs:1457`): clear `undoable` when a reject fails. Observations: a prompt can be sent while an action runs, so git and the agent write at once; `strings::CHANGES_BLOCKED` omits take back; `a`/`u`/`r` act on a focused file row that is not the one shown, and do nothing on the header buttons; "Show anyway" is lost after each action; Undo does not survive an app restart; each render clones every uncommitted `FileChange`.
+- **B2b-1 count:** `commit::accepted_files` lists unmerged paths too, so a conflicted merge shows a file accepted and enables Commit, which git then refuses (`commit.rs:80`: add `--diff-filter=u`).
+- **B2b-1 silent hook:** a hook that fails with no output leaves a blank area under the commit box; nothing visible says the commit failed (`views/changes.rs:186`). Observations: the output scroll starts at the top of the tail, so the last error lines are out of view; the untouched prefill commits an empty subject when no hook refuses it; no test of Enter and Shift+Enter in the box; focus is probably lost after a commit. A `model.try_write()` that returns `None` after a job (`views/changes.rs:291`, `:314`) leaves `acting` set, which now also keeps Remove and Forget disabled until restart.
+- **B2b-2 (observations):** the test helper `pane_under_cleanup` mounts `SessionPane` with no open session, unlike `workspace.rs`; no test asks for the changes of the session already open on Changes; the new effect in `session_pane.rs` runs on every model write; the module doc line of `views/cleanup.rs` needs re-wrapping.
+- **A3 dialog:** the new-session name suggestion now comes from the shared `workflow::task_in_progress` (gated on `.claude/gw.json`, follows `taskId`): for "T4 and T5 done. In progress: T9" it suggests `T9-` (was `T4-`).
+
+## T9 cross-chunk review (minor, phase 1 of the pull request)
+
+- **Index lock race:** `crates/gvade/src/views/changes.rs:63` starts a read on every epoch change, even with `status.busy` set (F5, window focus, mount, "Show anyway"), and the cleanup list's `git status` (`crates/gvade-core/src/session/cleanup.rs:189`) runs at any time. A stat-dirty read takes `.git/index.lock`, so an action's `git add`/`apply --cached`/`restore` or the `git commit` in the same moment fails with a raw lock error (a commit's shows as hook output). Nothing is lost; retrying works. Fix: `GIT_OPTIONAL_LOCKS=0` on the read-only calls in `GitCli::command`, or no read while `busy`.
+- Observation: a `git commit` that succeeds followed by a failing `rev-parse HEAD` is shown as a failed commit (`Controls::commit`).
+- Observation: a pre-commit hook that stages files commits what the person did not accept; Q-254 allows it, but the commit box does not say so.
+
+## T9 close (from the Windows CI of PR #6)
+
+- Flaky on Windows, from T7: `a_stale_lock_is_offered_and_unlocked_once` (`crates/gvade/tests/session_cleanup_view.rs:554`) failed once with the lock still there after the unlock (`locks(&one)` 1), run 48568999031; it passed in the run before with the same product code. Cause not looked into; a reused PID from `dead_pid()` is one guess. Fix: reproduce on Windows CI, then correct the test or the stale-lock check.
 
 ## Workflow (for the workflow repo)
 

@@ -168,11 +168,6 @@ pub fn worktrees_dir(root: &Path) -> PathBuf {
         .fold(root.to_path_buf(), |dir, part| dir.join(part))
 }
 
-/// Whether `root` has the workflow's settings file, which makes it a workflow repo.
-fn is_workflow_repo(root: &Path) -> bool {
-    root.join(".claude").join("gw.json").is_file()
-}
-
 /// The branch prefix of sessions in the workspace at `root`: `branchPrefixes.agent` of a workflow repo (the first
 /// pattern of the form `<prefix>/*`, else the first pattern without its star), else `agent/`.
 pub fn branch_prefix(root: &Path) -> String {
@@ -207,20 +202,6 @@ pub fn branch_for(root: &Path, name: &str) -> String {
     format!("{}{name}", branch_prefix(root))
 }
 
-/// The first task id of the log's task row, such as `T7`: a capital letter and digits, as a whole word.
-fn task_id(text: &str) -> Option<String> {
-    text.split(|c: char| !c.is_ascii_alphanumeric())
-        .find_map(|word| {
-            let mut chars = word.chars();
-            let first = chars.next()?;
-            let rest = chars.as_str();
-            (first.is_ascii_uppercase()
-                && !rest.is_empty()
-                && rest.chars().all(|c| c.is_ascii_digit()))
-            .then(|| word.to_owned())
-        })
-}
-
 /// The task id a branch name starts with: a letter, digits and a dash (`t7-sessions` gives `T7`).
 fn branch_task_id(branch: &str) -> Option<String> {
     let (id, _) = branch.split_once('-')?;
@@ -234,20 +215,17 @@ fn branch_task_id(branch: &str) -> Option<String> {
 /// The name the new-session dialog starts with: `<log task id>-` in a workflow repo whose log names a task, else the
 /// lowest unused `s<n>`.
 pub fn suggested_name(git: &GitCli, root: &Path) -> String {
-    if is_workflow_repo(root) {
-        let card = workflow::read_card(root, None);
-        if let Some(text) = card.task.as_deref() {
-            // The workspace's branch (`t7-sessions`) picks among the log's ids only when the log names it.
-            let from_branch = match git.head(root) {
-                Ok(Head::Branch(branch)) => branch_task_id(&branch),
-                _ => None,
-            };
-            if let Some(id) = from_branch.filter(|id| has_word(text, id)) {
-                return format!("{id}-");
-            }
-            if let Some(id) = task_id(text) {
-                return format!("{id}-");
-            }
+    if let Some(task) = workflow::log_task(root) {
+        // The workspace's branch (`t7-sessions`) picks among the log's ids only when the log names it.
+        let from_branch = match git.head(root) {
+            Ok(Head::Branch(branch)) => branch_task_id(&branch),
+            _ => None,
+        };
+        if let Some(id) = from_branch.filter(|id| has_word(&task.row, id)) {
+            return format!("{id}-");
+        }
+        if let Some(id) = task.id {
+            return format!("{id}-");
         }
     }
     (1u32..)

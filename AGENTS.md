@@ -8,9 +8,10 @@ skills in `.claude/skills/` and its settings in `.claude/gw.json` (read only by 
 
 ## At the start of every session
 
-1. Read the log, `docs/handoff.md`: branch, task in progress, what is pending and the next step.
-2. `git fetch origin <branch>`; `python3 .claude/gw/scripts/recover.py --state` says under "Remote" whether you are up to date
-   with `origin/<branch>`, and the last commit must match what the log says.
+1. `git fetch origin <branch>`, then `python3 .claude/gw/scripts/recover.py --state`: it prints the log's current state (branch,
+   task in progress, next step) and the pending count. Do not read `docs/handoff.md` whole; open a section of it by name.
+2. Under "Remote" that output says whether you are up to date with `origin/<branch>`, and the last commit must match what
+   the log says.
 3. Check the state is green before touching anything: `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`.
 4. Carry on with the log's **next step**, unless the person asks for something else.
 5. At the start of every task, bring in the protected branch with `python3 .claude/gw/scripts/merge-main.py` (fetch, commit of

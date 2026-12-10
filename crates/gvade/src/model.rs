@@ -5,13 +5,14 @@
 //! them over, [`Job::run`] may run on any thread and [`Model::apply`] takes the answer back (Q-92). An answer that a
 //! newer question or a close has overtaken is dropped.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
+use gvade_core::changes::ActionError;
 use gvade_core::git::GitCli;
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
@@ -152,6 +153,60 @@ pub enum FolderReport<'a> {
     Failed(&'a str),
 }
 
+/// The state of the Changes tab that lives longer than the tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangesStatus {
+    /// Goes up each time the changes are to be read again (F5, window focus, an action).
+    pub epoch: u64,
+    /// A turn runs: working or needs input.
+    pub blocked: bool,
+    /// An action is on its way.
+    pub busy: bool,
+    /// Its worktree is being removed or forgotten.
+    pub removing: bool,
+    /// The last reject can be undone.
+    pub undo: bool,
+    /// Why the last action failed.
+    pub error: Option<String>,
+}
+
+/// What an action on the changes does to the Undo button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    Reject,
+    Undo,
+    Other,
+}
+
+/// The commit box of one session: what is written in it and how its last commit went. It lives here so that leaving
+/// the tab or the session loses neither, and a commit that ends later lands on its own session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommitBox {
+    pub message: String,
+    /// The prefill last offered; a message that differs from it was edited by the person.
+    prefill: String,
+    /// Goes up when the model, not the person, changes the message: the field then starts over.
+    pub revision: u64,
+    pub committing: bool,
+    /// What the last commit printed when it failed.
+    pub failure: Option<String>,
+}
+
+/// The most of a failed commit's output that is kept, from its end.
+const OUTPUT_KEPT: usize = 16 * 1024;
+
+/// The end of `output`, saying when the start was left out.
+fn output_tail(output: String) -> String {
+    if output.len() <= OUTPUT_KEPT {
+        return output;
+    }
+    let mut from = output.len() - OUTPUT_KEPT;
+    while !output.is_char_boundary(from) {
+        from += 1;
+    }
+    format!("{}{}", strings::OUTPUT_CUT, &output[from..])
+}
+
 /// Slow work to run off the UI thread.
 #[must_use]
 pub struct Job {
@@ -266,6 +321,8 @@ pub struct CleanupRow {
     pub status: Result<CleanupStatus, String>,
     /// Its worktree is gone from the disk: the record can be forgotten.
     pub gone: bool,
+    /// Whether its worktree is there to show its changes.
+    pub has_worktree: bool,
 }
 
 /// The cleanup view of one workspace.
@@ -475,6 +532,7 @@ impl Job {
                             .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
                         status: status(&git, record).map_err(|error| strings::git_error(&error)),
                         gone: matches!(record.worktree.try_exists(), Ok(false)),
+                        has_worktree: record.worktree.is_dir(),
                     })
                     .collect();
                 Answer::Cleaned {
@@ -656,6 +714,15 @@ pub struct Model {
     trust_ask: Option<TrustAsk>,
     /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
     exit_discard: Option<u64>,
+    changes_epoch: u64,
+    /// The session pane is to show its Changes tab: it takes this once.
+    changes_asked: bool,
+    /// The sessions with an action on their changes on its way.
+    acting: HashSet<String>,
+    /// The sessions with a reject to undo, and whether they had already ended when it was made.
+    undoable: HashMap<String, bool>,
+    change_errors: HashMap<String, String>,
+    commit_boxes: HashMap<String, CommitBox>,
 }
 
 /// What asking to close a workspace came to (T7 done-when 8 and 17).
@@ -865,6 +932,12 @@ impl Model {
             notices,
             jobs: Vec::new(),
             tickets: 0,
+            changes_asked: false,
+            changes_epoch: 0,
+            acting: HashSet::new(),
+            undoable: HashMap::new(),
+            change_errors: HashMap::new(),
+            commit_boxes: HashMap::new(),
             round: 0,
             live: OpenSessions::new(),
             live_ids: BTreeSet::new(),
@@ -1367,12 +1440,126 @@ impl Model {
     /// Looks again at the active workspace (F5 and window focus). While a scan of it is on its way, however often this
     /// is asked, one more follows the answer.
     pub fn refresh(&mut self) {
+        self.changes_epoch += 1;
         let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
             return;
         };
         match self.sessions.get_mut(&root) {
             Some(session) if session.loading => session.again = true,
             _ => self.queue_scan(&root),
+        }
+    }
+
+    /// Whether a turn runs in session `id` (working or needs input): its changes are not acted on then.
+    fn turn_runs(&self, id: &str) -> bool {
+        self.live.get(id).is_some_and(|live| {
+            live.would_interrupt() || self.requests.get(id).and_then(Requests::front).is_some()
+        })
+    }
+
+    /// What the Changes tab of session `id` needs to know besides the changes (T9 done-when 12-13).
+    pub fn changes_status(&self, id: &str) -> ChangesStatus {
+        let ended = self
+            .state
+            .session(id)
+            .is_some_and(|record| record.ended.is_some());
+        ChangesStatus {
+            epoch: self.changes_epoch,
+            blocked: self.turn_runs(id),
+            busy: self.acting.contains(id),
+            removing: self.removing.as_deref() == Some(id),
+            // A reject made while the session ran is forgotten when it ends.
+            undo: self.undoable.get(id) == Some(&ended),
+            error: self.change_errors.get(id).cloned(),
+        }
+    }
+
+    /// Claims an action on the changes of session `id` and gives its worktree and name; `None` while a turn runs,
+    /// while another action of the session or the removal of its worktree is on its way, or when there is no such
+    /// session.
+    pub fn begin_change(&mut self, id: &str) -> Option<(PathBuf, String)> {
+        let removing = self.removing.as_deref() == Some(id);
+        if self.turn_runs(id) || self.acting.contains(id) || removing {
+            return None;
+        }
+        let record = self.state.session(id)?;
+        let target = (record.worktree.clone(), record.name.clone());
+        self.acting.insert(id.to_owned());
+        self.change_errors.remove(id);
+        Some(target)
+    }
+
+    /// Takes in the end of the action claimed by [`Model::begin_change`]. The tab reads the changes again whatever
+    /// happened; a change that was out of date says nothing, any other failure is shown.
+    pub fn finish_change(&mut self, id: &str, kind: ChangeKind, result: Result<(), ActionError>) {
+        self.acting.remove(id);
+        self.changes_epoch += 1;
+        match result {
+            Ok(()) if kind == ChangeKind::Reject => {
+                let ended = self
+                    .state
+                    .session(id)
+                    .is_some_and(|record| record.ended.is_some());
+                self.undoable.insert(id.to_owned(), ended);
+            }
+            Ok(()) if kind == ChangeKind::Undo => {
+                self.undoable.remove(id);
+            }
+            Ok(()) | Err(ActionError::Stale { .. }) => {}
+            Err(error) => {
+                self.change_errors.insert(id.to_owned(), error.to_string());
+            }
+        }
+    }
+
+    /// The commit box of session `id`.
+    pub fn commit_box(&self, id: &str) -> CommitBox {
+        self.commit_boxes.get(id).cloned().unwrap_or_default()
+    }
+
+    /// What the person wrote in the commit box of session `id`.
+    pub fn set_commit_message(&mut self, id: &str, message: String) {
+        self.commit_boxes.entry(id.to_owned()).or_default().message = message;
+    }
+
+    /// Offers the prefilled message read with the changes: it replaces only a message the person did not edit.
+    pub fn offer_commit_message(&mut self, id: &str, prefill: String) {
+        let draft = self.commit_boxes.entry(id.to_owned()).or_default();
+        if draft.message == draft.prefill && draft.message != prefill {
+            draft.message.clone_from(&prefill);
+            draft.revision += 1;
+        }
+        draft.prefill = prefill;
+    }
+
+    /// Claims a commit in session `id` like any other action on its changes ([`Model::begin_change`]) and gives its
+    /// worktree and the message to commit with; `None` also for a blank message.
+    pub fn begin_commit(&mut self, id: &str) -> Option<(PathBuf, String)> {
+        let message = self.commit_boxes.get(id)?.message.clone();
+        if message.trim().is_empty() {
+            return None;
+        }
+        let (worktree, _) = self.begin_change(id)?;
+        let draft = self.commit_boxes.get_mut(id)?;
+        draft.committing = true;
+        draft.failure = None;
+        Some((worktree, message))
+    }
+
+    /// Takes in the end of the commit claimed by [`Model::begin_commit`]. The tab reads the changes again; a commit
+    /// made empties the box for the next prefill, a failed one keeps the message and says why.
+    pub fn finish_commit(&mut self, id: &str, result: Result<(), String>) {
+        self.acting.remove(id);
+        self.changes_epoch += 1;
+        let draft = self.commit_boxes.entry(id.to_owned()).or_default();
+        draft.committing = false;
+        match result {
+            Ok(()) => {
+                draft.message.clear();
+                draft.prefill.clear();
+                draft.revision += 1;
+            }
+            Err(output) => draft.failure = Some(output_tail(output)),
         }
     }
 
@@ -1789,6 +1976,26 @@ impl Model {
         }
     }
 
+    /// Closes the cleanup view and opens the pane of session `id` on its Changes tab, read again (T9 done-when 10).
+    pub fn show_changes(&mut self, id: &str) {
+        self.close_cleanup();
+        self.open_session(id);
+        if self.opened_session().is_some_and(|open| open.id == id) {
+            self.changes_asked = true;
+            self.changes_epoch += 1;
+        }
+    }
+
+    /// Whether the pane was asked to show its Changes tab and has not taken it.
+    pub fn changes_asked(&self) -> bool {
+        self.changes_asked
+    }
+
+    /// Takes the ask of [`Self::show_changes`].
+    pub fn take_changes_ask(&mut self) {
+        self.changes_asked = false;
+    }
+
     /// Whether a removal is running.
     pub fn removing(&self) -> bool {
         self.removing.is_some()
@@ -1800,8 +2007,11 @@ impl Model {
     }
 
     /// Forgets the listed session with this id when its worktree is gone: git's entry off the UI thread, then the
-    /// record; one at a time, with removals. A worktree that came back is told.
+    /// record; one at a time, with removals. A worktree that came back is told. Not while its changes are acted on.
     pub fn forget_session(&mut self, id: &str) {
+        if self.acting.contains(id) {
+            return;
+        }
         let (None, Some(view)) = (
             &self.removing,
             self.cleanup.as_mut().filter(|view| view.confirm.is_none()),
@@ -1940,7 +2150,11 @@ impl Model {
         }
     }
 
+    /// Not while an action or a commit runs in the session's worktree: the question on screen, if any, stays.
     fn queue_removal(&mut self, id: &str, forced: bool) {
+        if self.acting.contains(id) {
+            return;
+        }
         let (None, Some(view)) = (&self.removing, self.cleanup.as_mut()) else {
             return;
         };

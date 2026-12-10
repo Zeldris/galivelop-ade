@@ -449,6 +449,7 @@ pub const CLEANUP_NONE: &str = "No ended sessions.";
 pub const CLEANUP_UNRECORDED: &str = "Worktrees no session recorded";
 pub const CLEANUP_CLOSE: &str = "Close";
 pub const CLEANUP_REMOVE: &str = "Remove";
+pub const CLEANUP_CHANGES: &str = "View changes";
 pub const CLEANUP_FORCE: &str = "Remove anyway";
 pub const CLEANUP_FORGET: &str = "Forget";
 pub const CLEANUP_UNLOCK: &str = "Unlock";
@@ -502,9 +503,34 @@ pub fn cleanup_unlock_refused(reason: Option<&str>) -> String {
     )
 }
 
+/// The View changes button of one session, for assistive technology.
+pub fn cleanup_changes_named(name: &str) -> String {
+    format!("View changes of {name}")
+}
+
 /// The Remove button of one session, for assistive technology.
 pub fn cleanup_remove_named(name: &str) -> String {
     format!("Remove {name}")
+}
+
+/// Why a session cannot be removed or forgotten while an action on its changes or a commit runs.
+pub fn cleanup_busy(name: &str) -> String {
+    format!("{name} cannot be removed until the work on its changes ends.")
+}
+
+/// The disabled Remove button of a busy session, for assistive technology.
+pub fn cleanup_remove_busy_named(name: &str) -> String {
+    format!("Remove {name}: off until the work on its changes ends")
+}
+
+/// The disabled Remove anyway button of a busy session, for assistive technology.
+pub fn cleanup_force_busy_named(name: &str) -> String {
+    format!("Remove {name} anyway: off until the work on its changes ends")
+}
+
+/// The disabled Forget button of a busy session, for assistive technology.
+pub fn cleanup_forget_busy_named(name: &str) -> String {
+    format!("Forget {name}: off until the work on its changes ends")
 }
 
 fn refusals(reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
@@ -892,4 +918,172 @@ pub fn trust_worktree_kept(reason: &str, kept: &str) -> String {
 /// The trust file could not be used, so it counted as empty: everything is asked again.
 pub fn trust_file_unusable(error: &gvade_core::trust::TrustError) -> String {
     format!("The list of trusted workspaces counted as empty: {error}")
+}
+
+/// The session pane's tabs (T9 done-when 10): their names and how assistive technology hears the one shown.
+pub const TRANSCRIPT_TAB: &str = "Transcript";
+pub const CHANGES_TAB: &str = "Changes";
+/// The mark before the name of the tab shown, so it is not told by colour alone.
+pub const TAB_SHOWN: &str = "▸";
+pub fn tab_name(name: &str, shown: bool) -> String {
+    if shown {
+        format!("{name} tab, shown")
+    } else {
+        format!("{name} tab")
+    }
+}
+
+/// The Changes tab: its regions, its sections and what it says while it reads or when it cannot.
+pub const CHANGED_FILES: &str = "Changed files";
+pub const DIFF: &str = "Diff";
+pub const UNCOMMITTED_CHANGES: &str = "Uncommitted changes";
+pub const SESSION_COMMITS: &str = "Session commits";
+pub const NO_UNCOMMITTED: &str = "Nothing uncommitted";
+pub const NO_SESSION_COMMITS: &str = "No commits in this session yet";
+pub const CHANGES_LOADING: &str = "Reading the changes…";
+pub const NO_FILE_SELECTED: &str = "Pick a file to see its diff";
+pub const NO_TEXT_CHANGE: &str = "No change in the content";
+pub const SHOW_ANYWAY: &str = "Show anyway";
+pub const CONFLICTED: &str = "Conflicted: resolve the conflict to see its hunks";
+pub const NO_LONGER_CHANGED: &str = "This file is no longer changed; refresh the tab";
+/// The glyph and the word of an accepted hunk (in the index), never told by colour alone.
+pub const HUNK_ACCEPTED: &str = "✓ accepted";
+pub const NO_NEWLINE: &str = "\\ No newline at end of file";
+
+pub const ACCEPT: &str = "Accept";
+pub const TAKE_BACK: &str = "Take back";
+pub const REJECT: &str = "Reject";
+pub const UNDO_REJECT: &str = "Undo reject";
+pub const CHANGES_REMOVING: &str =
+    "Accept, reject, undo and commit wait: the session's worktree is being removed";
+pub const CHANGES_BLOCKED: &str = "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)";
+
+/// The commit box of the Changes tab (T9 done-when 13).
+pub const COMMIT_BOX: &str = "Commit box";
+pub const COMMIT_MESSAGE: &str = "Commit message";
+pub const COMMIT: &str = "Commit";
+/// The Commit button for assistive technology.
+pub const COMMIT_NAME: &str = "Commit accepted files";
+pub const COMMITTING: &str = "Committing…";
+pub const COMMIT_NOTHING: &str = "Nothing accepted: accept a file or hunk to commit it";
+pub const COMMIT_BLANK: &str = "Write a message to commit";
+pub const COMMIT_OUTPUT: &str = "Why the commit failed";
+/// What stands for the start of an output too long to show whole.
+pub const OUTPUT_CUT: &str = "(the start of the output is left out)\n";
+
+pub fn accepted_files(count: usize) -> String {
+    match count {
+        1 => "1 file accepted".to_owned(),
+        count => format!("{count} files accepted"),
+    }
+}
+
+/// The name of a hunk for assistive technology.
+pub fn hunk_name(accepted: bool, header: &str) -> String {
+    let state = if accepted { "accepted" } else { "pending" };
+    format!("{state} hunk {header}")
+}
+
+/// The name of a button of the file `path`.
+pub fn file_action_name(verb: &str, path: &str) -> String {
+    format!("{verb} {path}")
+}
+
+/// The name of a button of the hunk named `hunk` in `path`.
+pub fn hunk_action_name(verb: &str, hunk: &str, path: &str) -> String {
+    format!("{verb} {hunk} of {path}")
+}
+
+/// Why an action on the changes did nothing.
+pub fn change_failed(error: &str) -> String {
+    format!("Not done: {error}")
+}
+
+/// Why the changes could not be read.
+pub fn changes_failed(error: &str) -> String {
+    format!("Could not read the changes: {error}")
+}
+
+/// The letter of a file's status in the list.
+pub fn change_letter(status: gvade_core::changes::Status) -> &'static str {
+    use gvade_core::changes::Status;
+    match status {
+        Status::Added => "A",
+        Status::Modified => "M",
+        Status::Deleted => "D",
+        Status::Renamed => "R",
+        Status::Copied => "C",
+        Status::TypeChanged => "T",
+        Status::Untracked => "?",
+        Status::Conflicted => "U",
+    }
+}
+
+/// The word of a file's status, for assistive technology.
+pub fn change_word(status: gvade_core::changes::Status) -> &'static str {
+    use gvade_core::changes::Status;
+    match status {
+        Status::Added => "added",
+        Status::Modified => "modified",
+        Status::Deleted => "deleted",
+        Status::Renamed => "renamed",
+        Status::Copied => "copied",
+        Status::TypeChanged => "type changed",
+        Status::Untracked => "new, untracked",
+        Status::Conflicted => "conflicted",
+    }
+}
+
+/// The counts of a file in the list.
+pub fn change_counts(added: u64, removed: u64) -> String {
+    format!("+{added} -{removed}")
+}
+
+/// A binary file's one line.
+pub fn binary_change(kib: u64) -> String {
+    format!("binary file, {kib} KiB")
+}
+
+/// A file past the limits: its counts only, until "Show anyway".
+pub fn too_large(added: u64, removed: u64, lines: u64, bytes: u64) -> String {
+    format!(
+        "Too large to show ({lines} lines, {} KiB): +{added} -{removed}",
+        bytes.div_ceil(1024)
+    )
+}
+
+/// A mode change, as one line.
+pub fn mode_change(old: u32, new: u32) -> String {
+    format!("mode {old:o} → {new:o}")
+}
+
+/// A symlink change, as one line.
+pub fn symlink_change(old: Option<&str>, new: Option<&str>) -> String {
+    match (old, new) {
+        (None, Some(new)) => format!("symlink to {new}"),
+        (Some(old), None) => format!("symlink to {old} removed"),
+        (Some(old), Some(new)) => format!("symlink {old} → {new}"),
+        (None, None) => "symlink changed".to_owned(),
+    }
+}
+
+/// The old path of a renamed or copied file.
+pub fn renamed_from(path: &str) -> String {
+    format!("from {path}")
+}
+
+/// A session commit's row: the mark of whether it is unfolded, short sha and subject.
+pub fn commit_row(sha: &str, subject: &str, open: bool) -> String {
+    let mark = if open { "▾" } else { "▸" };
+    let short = sha.get(..7).unwrap_or(sha);
+    format!("{mark} {short} {subject}")
+}
+
+/// Said above the commits when they are listed from a merge base, not the session base.
+pub fn commits_from_merge_base(gone: bool) -> &'static str {
+    if gone {
+        "The session base is gone: commits listed from the merge base with its branch"
+    } else {
+        "The session base is not an ancestor of HEAD: commits listed from the merge base"
+    }
 }

@@ -8,12 +8,12 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t8-approvals`, from `version/0.1.0` (`752a7c2`) plus the T7 log commit (`3d45d3c`); `t7-sessions` is merged and can be deleted |
-| **Phase / task** | `0.1` (shell). T8 (approvals and guard parity) designed in `docs/tasks/T8.md` (Q-207..Q-213); building: wave 1 (A, C Claude part, D core) merged. T4, T5, T6, T7 and T37 done and in `version/0.1.0`. Compaction budget: 2 |
-| **Last stable point** | `version/0.1.0` at `752a7c2` (PR #3, T7), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `t9-diff`, from `version/0.1.0` (`6e65d95`) plus the T8 log commit. `t8-approvals` and `t7-sessions` can be deleted |
+| **Phase / task** | `0.1` (shell). T4, T5, T6, T7, T8 and T37 done and in `version/0.1.0`. In progress: T9 (diff view of a session's changes), design closed: Q-250 to Q-256 as recommended, record `docs/tasks/T9.md` with chunks A1-A3, B1-B2; syntax highlighting moved to the new T42. Compaction budget: 2 |
+| **Last stable point** | `version/0.1.0` at `6e65d95` (PR #4, T8), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T8 closed: PR #4 `t8-approvals` → `version/0.1.0` open. Its first `windows` job failed (12 T8 tests: displayed paths, 8.3 temp names in the fixtures, unescaped hook path in the guard test JSON); fixed and merged from a subagent branch; the second run left one: the "Always" rule was written from case-folded parts (`//c:/…`), now written as the call gives the path and compared folded (`rule::as_given`); the third run left `C:\` not taken as the filesystem root (fixed: a bare drive is the root). Not yet seen green on Windows. Next: wait for every check of PR #4 (`gh pr checks 4`), then merge it (the person confirmed), then the next roadmap task of `0.1`. Workflow request `P-zw43bv` open in `gw` (`gvsd inbox`; close it after its delivery). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md` and `T8.md` |
-| **Check** | Full check green on Linux on the subagent branch (Windows fix), 2026-12-08; clippy for `x86_64-pc-windows-gnu` green on gvade-core; Windows tests only in CI |
+| **Next step** | PR of `t9-diff` to `version/0.1.0`: phase 1 closed 2026-12-10 (cross-chunk review SHIP, one minor in `docs/records/pending.md`). Phase 2 written and presented (`docs/records/retro-2026-12-10-t9.md`, P1 to P3): P1 to P3 applied (Q-258 to Q-260). Phase 3 done; PR #6 (`t9-diff` to `version/0.1.0`) open. Two Windows test fixes pushed; one flaky T7 test noted in `docs/records/pending.md`. Next: CI green on PR #6, then merge it once the person confirms. T9 prefill stays `type(T9): ` (the person, 2026-12-10). Workflow request `P-zw43bv` open in `gw`. T8 left a security-relevant minor for T41 (`rule::resolve`). The person still owes the checks under "Pending outside the tests" in `docs/tasks/T4.md`, `T5.md`, `T6.md`, `T37.md`, `T8.md` and `T9.md` |
+| **Check** | PR #4 CI green on `b4c9969` (check, versions, windows), 2026-12-08 |
 
 ## For the next release
 
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-08 — T8 wave 2: chunk C (d2e8560), Q-237 (afc23b6), review fixes merged at d20d8bf (Findings: 2); Q-238 both opencode config forms merged at 86653d0 (real-agent check in pending). Workflow updated 0.10.1 → 0.10.2 on t8-approvals (Q-239..Q-242: upstream templates, duplicate review-before-main entry removed, core.hooksPath relative)
-2. 2026-12-07 — Chunk B2: guards wired into the gvade approval policy (off the reader, after the rules, not for Claude)
-3. 2026-12-07 — T8 wave 2: A2, D2a, D2b, E1, E2a (`1197073`), E2b (`60df6af`), E3 (Q-232 + Q-235, merged at `ab8dd59`); chunk B1 (core guard runner, `approval::Guards`, `22db32f`) reviewed and its 4 findings fixed (process group kill, pipes joined against the deadline, Git Bash on Windows, typed `GuardResult::NotChecked`)
-4. 2026-12-07 — T8 D2b: trust dialog in gvade and the gate at session start, over the root's and the session worktree's files (Q-230 a), checked again after trust; review fixes in (Findings 2 + 1)
-5. 2026-12-06 — T7 D2b: Forget of a gone row and Unlock of a stale gvade lock off the UI thread (pid asked again, pid reuse judged by sessions::lock_holder_running), reviewed, fixes in; D1 review fixes (view follows the active workspace, list scrolls, digit keys inert under a dialog)
+1. 2026-12-08 — T8 merged into version/0.1.0 by PR #4 (6e65d95), CI green on Linux and Windows after three Windows fixes (displayed paths and 8.3 temp names, the Always rule keeps the call's case, a bare drive is the filesystem root)
+2. 2026-12-08 — T8 wave 2: chunk C (d2e8560), Q-237 (afc23b6), review fixes merged at d20d8bf (Findings: 2); Q-238 both opencode config forms merged at 86653d0 (real-agent check in pending). Workflow updated 0.10.1 → 0.10.2 on t8-approvals (Q-239..Q-242: upstream templates, duplicate review-before-main entry removed, core.hooksPath relative)
+3. 2026-12-07 — Chunk B2: guards wired into the gvade approval policy (off the reader, after the rules, not for Claude)
+4. 2026-12-07 — T8 wave 2: A2, D2a, D2b, E1, E2a (`1197073`), E2b (`60df6af`), E3 (Q-232 + Q-235, merged at `ab8dd59`); chunk B1 (core guard runner, `approval::Guards`, `22db32f`) reviewed and its 4 findings fixed (process group kill, pipes joined against the deadline, Git Bash on Windows, typed `GuardResult::NotChecked`)
+5. 2026-12-07 — T8 D2b: trust dialog in gvade and the gate at session start, over the root's and the session worktree's files (Q-230 a), checked again after trust; review fixes in (Findings 2 + 1)
 
 ## Pending
 
