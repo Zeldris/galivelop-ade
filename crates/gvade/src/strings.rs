@@ -449,6 +449,7 @@ pub const CLEANUP_NONE: &str = "No ended sessions.";
 pub const CLEANUP_UNRECORDED: &str = "Worktrees no session recorded";
 pub const CLEANUP_CLOSE: &str = "Close";
 pub const CLEANUP_REMOVE: &str = "Remove";
+pub const CLEANUP_CHANGES: &str = "View changes";
 pub const CLEANUP_FORCE: &str = "Remove anyway";
 pub const CLEANUP_FORGET: &str = "Forget";
 pub const CLEANUP_UNLOCK: &str = "Unlock";
@@ -500,6 +501,11 @@ pub fn cleanup_unlock_refused(reason: Option<&str>) -> String {
         "Not unlocked: the worktree is locked by another now ({}).",
         reason.unwrap_or("no reason given")
     )
+}
+
+/// The View changes button of one session, for assistive technology.
+pub fn cleanup_changes_named(name: &str) -> String {
+    format!("View changes of {name}")
 }
 
 /// The Remove button of one session, for assistive technology.

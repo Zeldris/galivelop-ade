@@ -1,6 +1,6 @@
 //! The cleanup view (T7 done-when 19, the listing): the ended sessions of the active workspace with branch, base and
 //! the state of each, and the worktrees nobody recorded, marked. An ended session can be removed; a refused removal asks
-//! again before forcing it. One whose worktree is gone can be forgotten, and a lock left by a `gvade` that is no longer
+//! again before forcing it. One with its worktree can be opened on its changes. One whose worktree is gone can be forgotten, and a lock left by a `gvade` that is no longer
 //! running can be unlocked. Esc drops the question, else closes the view.
 
 use freya::prelude::*;
@@ -64,6 +64,16 @@ impl Component for CleanupView {
                 LETRA_90,
                 ink,
             ));
+            if row.has_worktree {
+                let id = row.id.clone();
+                list = list.child(
+                    action(strings::CLEANUP_CHANGES, move || {
+                        model.write().show_changes(&id)
+                    })
+                    .named(strings::cleanup_changes_named(&row.name))
+                    .disabled(removing),
+                );
+            }
             let id = row.id.clone();
             list = list.child(
                 action(strings::CLEANUP_REMOVE, move || {

@@ -32,8 +32,15 @@ pub struct SessionPane;
 
 impl Component for SessionPane {
     fn render(&self) -> impl IntoElement {
-        let model = use_consume::<State<Model>>();
-        let tab = use_state(|| Tab::Transcript);
+        let mut model = use_consume::<State<Model>>();
+        let mut tab = use_state(|| Tab::Transcript);
+        // The cleanup view opens a session on its changes.
+        use_side_effect(move || {
+            if model.read().changes_asked() {
+                model.write().take_changes_ask();
+                tab.set(Tab::Changes);
+            }
+        });
         let mut scroll = use_scroll_controller(ScrollConfig::default);
         let mut following = use_state(|| true);
         let view = {

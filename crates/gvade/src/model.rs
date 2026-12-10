@@ -319,6 +319,8 @@ pub struct CleanupRow {
     pub status: Result<CleanupStatus, String>,
     /// Its worktree is gone from the disk: the record can be forgotten.
     pub gone: bool,
+    /// Whether its worktree is there to show its changes.
+    pub has_worktree: bool,
 }
 
 /// The cleanup view of one workspace.
@@ -528,6 +530,7 @@ impl Job {
                             .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
                         status: status(&git, record).map_err(|error| strings::git_error(&error)),
                         gone: matches!(record.worktree.try_exists(), Ok(false)),
+                        has_worktree: record.worktree.is_dir(),
                     })
                     .collect();
                 Answer::Cleaned {
@@ -710,6 +713,8 @@ pub struct Model {
     /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
     exit_discard: Option<u64>,
     changes_epoch: u64,
+    /// The session pane is to show its Changes tab: it takes this once.
+    changes_asked: bool,
     /// The sessions with an action on their changes on its way.
     acting: HashSet<String>,
     /// The sessions with a reject to undo, and whether they had already ended when it was made.
@@ -925,6 +930,7 @@ impl Model {
             notices,
             jobs: Vec::new(),
             tickets: 0,
+            changes_asked: false,
             changes_epoch: 0,
             acting: HashSet::new(),
             undoable: HashMap::new(),
@@ -1963,6 +1969,26 @@ impl Model {
             Some(view) if view.confirm.is_some() => view.confirm = None,
             _ => self.cleanup = None,
         }
+    }
+
+    /// Closes the cleanup view and opens the pane of session `id` on its Changes tab, read again (T9 done-when 10).
+    pub fn show_changes(&mut self, id: &str) {
+        self.close_cleanup();
+        self.open_session(id);
+        if self.opened_session().is_some_and(|open| open.id == id) {
+            self.changes_asked = true;
+            self.changes_epoch += 1;
+        }
+    }
+
+    /// Whether the pane was asked to show its Changes tab and has not taken it.
+    pub fn changes_asked(&self) -> bool {
+        self.changes_asked
+    }
+
+    /// Takes the ask of [`Self::show_changes`].
+    pub fn take_changes_ask(&mut self) {
+        self.changes_asked = false;
     }
 
     /// Whether a removal is running.

@@ -17,13 +17,15 @@ use freya_testing::prelude::*;
 use gvade::model::Model;
 use gvade::strings;
 use gvade::views::changes::ChangesView;
+use gvade::views::cleanup::CleanupView;
 use gvade::views::session_pane::SessionPane;
 use gvade_core::agent::acp::SessionId;
 use gvade_core::agent::permission::PermissionPolicy;
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
 use gvade_core::changes::{self, Changes};
 use gvade_core::git::GitCli;
-use gvade_core::session::{LiveSession, SessionRecord, create_session};
+use gvade_core::session::{LiveSession, SessionRecord, SessionState, create_session};
+use gvade_core::state::{AppState, StateFile};
 use gvade_core::tokens::{OSCURO, Rgba};
 use gvade_core::workspace::Workspace;
 use tempfile::TempDir;
@@ -352,4 +354,107 @@ fn leaving_the_tab_while_it_reads_does_not_crash() {
     runner.poll_n(Duration::from_millis(5), 20);
     runner.sync_and_update();
     assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
+}
+
+fn settle(model: &mut Model) {
+    while model.has_jobs() {
+        for job in model.take_jobs() {
+            let outcome = std::thread::spawn(move || job.run()).join().expect("job");
+            model.apply(outcome);
+        }
+    }
+}
+
+/// A model with the cleanup view open over ended sessions `names`, each with an untracked file; those in `gone` have
+/// lost their worktree.
+fn cleanup_open(names: &[&str], gone: &[&str]) -> (Model, TempDir) {
+    let dir = scratch();
+    let root = repo(dir.path(), "project");
+    let root = Workspace::open(&GitCli::default(), &root)
+        .expect("opens")
+        .root;
+    let mut state = AppState::default();
+    for name in names {
+        let created = create_session(&GitCli::default(), &root, name).expect("created");
+        write(&created.worktree, "only-here.txt", "x\n");
+        if gone.contains(name) {
+            std::fs::remove_dir_all(&created.worktree).expect("removed");
+        }
+        state.add_session(SessionRecord {
+            id: format!("id-{name}"),
+            name: (*name).to_owned(),
+            agent: "fake".to_owned(),
+            workspace_root: root.clone(),
+            worktree: created.worktree,
+            branch: created.branch,
+            base_commit: created.base_commit,
+            base_branch: created.base_branch,
+            created: SystemTime::UNIX_EPOCH,
+            ended: Some(SystemTime::UNIX_EPOCH),
+            state: Some(SessionState::Ended),
+            agent_session_id: None,
+        });
+    }
+    let file = StateFile::at(dir.path().join("state.json"));
+    file.save(&state).expect("saved");
+    let mut model = Model::load(Arc::new(GitCli::default()), Some(file));
+    model.open(&root).expect("opens");
+    settle(&mut model);
+    model.open_cleanup(&root);
+    settle(&mut model);
+    (model, dir)
+}
+
+/// The session pane with the cleanup view over it while it is open, as the app mounts them.
+fn pane_under_cleanup(model: Model) -> TestingRunner {
+    let model = std::cell::RefCell::new(Some(model));
+    let (mut runner, ()) = TestingRunner::new(
+        move || {
+            let taken = model.borrow_mut().take();
+            let shared = use_state(|| taken.expect("the model is taken once"));
+            use_provide_context(move || shared);
+            rect()
+                .expanded()
+                .child(SessionPane)
+                .maybe_child(shared.read().cleanup().is_some().then_some(CleanupView))
+        },
+        (1280., 800.).into(),
+        |_| {},
+        1.,
+    );
+    runner.sync_and_update();
+    runner.sync_and_update();
+    runner
+}
+
+#[test]
+fn the_cleanup_view_opens_a_session_on_its_changes() {
+    let (model, _dir) = cleanup_open(&["work"], &[]);
+    let mut runner = pane_under_cleanup(model);
+    press(&mut runner, &strings::cleanup_changes_named("work"));
+    runner.sync_and_update();
+    assert!(
+        bounds(&runner, strings::CLEANUP_DIALOG).is_none(),
+        "the cleanup view closed"
+    );
+    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB, true)).is_some());
+    wait(&mut runner, "the changes of the session", |runner| {
+        shows(runner, "only-here.txt")
+    });
+    // The tabs work as before.
+    press(
+        &mut runner,
+        &strings::tab_name(strings::TRANSCRIPT_TAB, false),
+    );
+    assert!(!shows(&runner, "only-here.txt"), "the transcript is back");
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
+}
+
+#[test]
+fn a_session_without_its_worktree_gets_no_changes_control_in_the_cleanup_view() {
+    let (model, _dir) = cleanup_open(&["kept", "lost"], &["lost"]);
+    let runner = pane_under_cleanup(model);
+    assert!(bounds(&runner, &strings::cleanup_remove_named("lost")).is_some());
+    assert!(bounds(&runner, &strings::cleanup_changes_named("kept")).is_some());
+    assert!(bounds(&runner, &strings::cleanup_changes_named("lost")).is_none());
 }
