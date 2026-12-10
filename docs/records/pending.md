@@ -268,6 +268,10 @@ What is still open; the log only points here. Add and remove items in this file.
 - Observation: a `git commit` that succeeds followed by a failing `rev-parse HEAD` is shown as a failed commit (`Controls::commit`).
 - Observation: a pre-commit hook that stages files commits what the person did not accept; Q-254 allows it, but the commit box does not say so.
 
+## T9 close (from the Windows CI of PR #6)
+
+- Flaky on Windows, from T7: `a_stale_lock_is_offered_and_unlocked_once` (`crates/gvade/tests/session_cleanup_view.rs:554`) failed once with the lock still there after the unlock (`locks(&one)` 1), run 48568999031; it passed in the run before with the same product code. Cause not looked into; a reused PID from `dead_pid()` is one guess. Fix: reproduce on Windows CI, then correct the test or the stale-lock check.
+
 ## Workflow (for the workflow repo)
 
 - T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand; again at the PR #4 Windows fix (an uncommitted ledger blocked the merge). Fix: let merge-branch commit or carry the ledger itself.
