@@ -74,6 +74,20 @@ Accept puts a file or hunk of the session changes in the worktree's index, ready
 the worktree after saving it as a patch, so the last reject can be undone (T9).
 _Avoid_: approve, keep, revert
 
+**Workspace checkout**:
+The working tree of the repo folder opened as a workspace, the person's own, as against the worktrees of agent
+sessions (T11).
+_Avoid_: main worktree, local copy
+
+**Git job**:
+One long git or workflow-script operation the ADE runs for a workspace (fetch, push, a merge with its check, the
+check), shown with its live output and able to be cancelled; one at a time per workspace (T11).
+_Avoid_: task, process, run
+
+**Bring in**:
+Merge an upstream branch, or the workflow's protected branch, into the current branch; never a rebase (T11).
+_Avoid_: pull, sync, update
+
 **Cleanup view**:
 The view that lists a workspace's ended agent sessions, with whether each is merged, dirty or unpushed, plus foreign
 and orphan worktrees, and removes or forgets them.

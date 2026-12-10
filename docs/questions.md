@@ -2461,70 +2461,97 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-274
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Layout: where do the git controls go in the workspace screen, at 960x600 and wider?
 - Recommendation: Yes: the header's branch opens a branch menu (list, switch, create, delete merged); the header gets Fetch, Bring in and Push with ahead/behind counts and 'N changes', which opens the workspace Changes view where the file view is; a job strip at the bottom of the workspace screen, one line folded, open with the output; under 1200 px wide the three buttons fold into one 'Git' menu
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-275
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Push target: which remote and branch does Push use?
 - Recommendation: Yes: the branch's upstream when it has one; otherwise push.sh in a workflow repo, git push -u origin <branch> elsewhere; no origin and no upstream: refused, saying so; several remotes and no upstream: origin
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-276
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: WIP push: does a workflow repo get 'Push as WIP' (push.sh --wip)?
 - Recommendation: Yes: in a workflow repo, 'Push as WIP' (push.sh --wip) only when HEAD's subject starts with 'WIP:' and the branch is not the protected one
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-277
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Session branches in the branch list: grouped apart and without switch or delete?
 - Recommendation: Yes: branches of a live session or worktree (agent/*) shown in their own group, without switch or delete: the cleanup view owns them
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-278
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Interpreters for the workflow scripts, above all on Windows: how are bash and python found, and what if they are missing?
 - Recommendation: Yes: bash found as T8's guards do (CLAUDE_CODE_GIT_BASH_PATH, then Git for Windows' bin/bash.exe); python as python3, then python, then py -3; when one is missing the workflow operations are refused naming it, never replaced by plain git in silence
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-279
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Concurrency: can workspace jobs run while session turns run, and what is offered while a merge is in progress?
 - Recommendation: Yes: workspace jobs run while session turns run (separate worktrees); check.sh's lock refusal shown as 'another check is running (pid, commit)'; while a merge is in progress only Abort merge and Commit are offered
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-280
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Commit in the workspace checkout: the same as T9, without a combined 'commit and push'?
 - Recommendation: Yes: as T9 (message prefilled '<task id>: ' from the log, the repo's hooks run, nothing accepted refused before git); no combined 'commit and push'; after the commit Push shows the commits ahead
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-281
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Glossary: add Workspace checkout, Git job and Bring in?
 - Recommendation: Yes: Workspace checkout (the repo folder opened as a workspace, its own working tree, as against session worktrees); Git job (one long git or workflow-script command the ADE runs for a workspace, with live output and Cancel); Bring in (merge an upstream or the protected branch into the current branch, never a rebase; avoid pull, sync)
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-282
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: ADR: record the git rules (workflow scripts, trust gate, hard rules) as ADR 0007?
 - Recommendation: Yes: ADR 0007, git operations go through the workflow's scripts in workflow repos, behind T8's trust gate, with the hard rules of Q-264: reversing any of it changes what the ADE guarantees
+- Answer: ok
+- Answered: 2026-12-10
 
 ## Q-283
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: A merge whose check fails after merging (merge-branch.sh leaves the merge done): what does the ADE offer?
 - Recommendation: Yes: the output is shown and 'Undo merge' offered as git reset --keep HEAD^1, only while HEAD is still that merge commit and not pushed (reset --keep refuses to lose local changes; reset --hard stays banned)
+- Answer: ok
+- Answered: 2026-12-10
+
+## Q-284
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Trust for git (Q-263): which repo files does T8's gate cover for git operations, and does a change to them ask again?
+- Recommendation: Yes: T8's trust list of the workspace also holds the git hooks folder when core.hooksPath points inside the workspace, .claude/gw.json and .claude/gw/scripts in a workflow repo, so a change to any of them asks again; the dialog says that git operations and the check run the repo's hooks and the commands of its check (build scripts, tests), which cannot be hashed. One list per workspace, shared with the agents
