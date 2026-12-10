@@ -285,3 +285,10 @@ What is still open; the log only points here. Add and remove items in this file.
 - A panic in a line handler drops the pipe and git dies of SIGPIPE as an ordinary failure; `Jobs::start` does not say it replaces the caller's creation flags and process group.
 - `strip_ansi` ignores the C1 CSI byte and an escape split by the 16 KiB cut; "Host key verification failed." is shown as a raw git error.
 - `tests/git_job.rs` leaves a `sleep 8` behind.
+
+## T11 A3a (fetch and bring in): observations of the review
+- `bring_in_protected` runs `merge-main.py`, which calls the `git` on `PATH`, not `GitCli`'s program; they differ only with `GitCli::with_program(<path>)`.
+- `bring_in_protected` still merges when HEAD is the protected branch itself: with only the ledger dirty, `merge-main.py` commits it locally on that branch, which can never be pushed (done-when 7).
+- `fetch` with a URL or path in `branch.<b>.remote`, or a tracked ref outside the remote's refspec, leaves `@{u}` and ahead/behind stale with no error.
+- An unborn branch with an upstream configured is reported as having no upstream.
+- For A3c: both merges are jobs named "bring in" and nothing records HEAD before them; Undo merge needs HEAD before and after from the caller.
