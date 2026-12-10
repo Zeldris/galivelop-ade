@@ -7,6 +7,7 @@ pub mod network;
 /// Status of a checkout: branch, upstream, changed paths, merge in progress.
 pub mod status;
 
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 use std::io;
@@ -21,6 +22,13 @@ pub enum Head {
     Branch(String),
     /// A detached `HEAD`, by the short sha of its commit.
     Detached(String),
+}
+
+/// Whether the person trusts a workspace (T8). Reading an untrusted one runs none of its code, so there is no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trust {
+    Trusted,
+    Untrusted,
 }
 
 /// Why a git question has no answer.
@@ -192,6 +200,60 @@ impl GitCli {
             let _ = stdin.write_all(input);
         }
         child.wait_with_output().map_err(spawn)
+    }
+
+    /// The `-c` arguments, to go before the subcommand, that keep a call reading the worktree of an untrusted
+    /// workspace (`status`, `diff`) from running the filters its own configuration names. Global and system filters
+    /// (Git LFS) are the person's own programs and stay. Such a call must also not enter submodules
+    /// (`--ignore-submodules=dirty`): their configuration is not looked at here.
+    pub(crate) fn without_repo_filters(&self, root: &Path) -> Result<Vec<String>, GitError> {
+        let args = [
+            "config",
+            "-z",
+            "--show-scope",
+            "--get-regexp",
+            r"^filter\..*\.(clean|process|required)$",
+        ];
+        let output = self.run(root, &args)?;
+        match output.status.code() {
+            // 1: no key matches.
+            Some(0 | 1) => {}
+            _ => return Err(Self::rejected(root, &args, &output)),
+        }
+        let mut names = BTreeSet::new();
+        // Each entry is its scope and then `key`, a newline and the value, both ended by a NUL.
+        let mut fields = output.stdout.split(|byte| *byte == 0);
+        while let (Some(scope), Some(entry)) = (fields.next(), fields.next()) {
+            if scope != b"local" && scope != b"worktree" {
+                continue;
+            }
+            let key = entry.split(|byte| *byte == b'\n').next().unwrap_or(entry);
+            let name = std::str::from_utf8(key)
+                .ok()
+                .and_then(|key| key.strip_prefix("filter.")?.rsplit_once('.'))
+                .map(|(name, _)| name);
+            // `-c` ends the key at the first `=`: such a filter would stay on.
+            match name {
+                Some(name) if !name.contains('=') => names.insert(name.to_owned()),
+                _ => {
+                    return Err(GitError::Failed {
+                        command: "git config".to_owned(),
+                        stderr: format!(
+                            "the filter `{}` cannot be turned off",
+                            String::from_utf8_lossy(key)
+                        ),
+                    });
+                }
+            };
+        }
+        Ok(names
+            .iter()
+            .flat_map(|name| {
+                ["clean=", "process=", "required=false"]
+                    .map(|set| ["-c".to_owned(), format!("filter.{name}.{set}")])
+            })
+            .flatten()
+            .collect())
     }
 
     /// Where the working tree at `root` keeps `name` inside its git directory (`rev-parse --git-path`).
