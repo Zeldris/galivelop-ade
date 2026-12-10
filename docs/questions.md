@@ -2317,21 +2317,27 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-258
 - Refs: T9
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Retro T9 P1: one gw-reviewer asks both 'what is missing' and 'what breaks across chunks' when the last wave closes the task (saves about 1M tokens per task)?
 - Recommendation: apply
+- Answer: a
+- Answered: 2026-12-10
 
 ## Q-259
 - Refs: T9
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Retro T9 P2: at session start use recover.py --state instead of reading docs/handoff.md whole (AGENTS.md steps 1 and 2 merged)?
 - Recommendation: apply
+- Answer: a
+- Answered: 2026-12-10
 
 ## Q-260
 - Refs: T9
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Retro T9 P3: add a REVIEW.md rule on jobs that outlive their tab, session or worktree?
 - Recommendation: apply
+- Answer: a
+- Answered: 2026-12-10

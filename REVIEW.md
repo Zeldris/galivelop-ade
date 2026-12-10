@@ -117,3 +117,5 @@ once it exists.
   (judgement)
 - No blocking I/O under `model.write()` on the UI thread (the agent's stdin, git, the disk): it goes in a job, and a
   finding of it is serious, not minor (T7 retro, Q-205). (judgement)
+- An action that runs in a job: check what happens if its tab is left, or its session or worktree is removed, before
+  the job ends (T9 retro, Q-260). (judgement)
