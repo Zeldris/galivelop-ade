@@ -19,6 +19,9 @@ use crate::workflow::{Notice, is_workflow_repo, protected_branch};
 /// Relative to the workspace root.
 const MERGE_MAIN: &str = ".claude/gw/scripts/merge-main.py";
 
+/// An environment variable that is always empty, for `--config-env` to read.
+const EMPTY_VARIABLE: &str = "GVADE_EMPTY";
+
 /// Why a fetch or a bring in did not start.
 #[derive(Debug)]
 pub enum SyncError {
@@ -148,8 +151,7 @@ pub fn bring_in_upstream(
             return Ok(BringIn::Started(job));
         }
     }
-    // The flags win over the person's `merge.autostash`, which can leave conflicts behind a successful exit, and
-    // `branch.<name>.mergeoptions`, which can leave `HEAD` where it was.
+    // The flags win over the person's `merge.autostash`, which can leave conflicts behind a successful exit.
     let args: &[&str] = match confirmed {
         Confirmation::None if upstream.ahead > 0 && upstream.behind > 0 => {
             return Ok(BringIn::Diverged {
@@ -176,7 +178,14 @@ pub fn bring_in_upstream(
         ],
     };
     // The network variables: a hook, or the lazy fetch of a partial clone, may reach a remote.
-    let command = git.network_command(root, args)?;
+    // `branch.<name>.mergeoptions` is emptied: it can leave `HEAD` where it was, or pick a strategy that drops what
+    // the upstream brings. Unlike `-c`, `--config-env` splits at the last `=`, and a branch name may hold one.
+    let option = format!("--config-env=branch.{branch}.mergeoptions={EMPTY_VARIABLE}");
+    let args: Vec<&str> = std::iter::once(option.as_str())
+        .chain(args.iter().copied())
+        .collect();
+    let mut command = git.network_command(root, &args)?;
+    command.env(EMPTY_VARIABLE, "");
     let job = jobs.start(root, "bring in", command, handler)?;
     Ok(BringIn::Started(job))
 }
@@ -201,7 +210,7 @@ pub fn bring_in_protected(
         .current_dir(root)
         // So that its lines and git's arrive in the order they happen.
         .env("PYTHONUNBUFFERED", "1")
-        // On Windows its pipes would otherwise use the ANSI code page, which cannot hold every path.
+        // Before Python 3.15 (PEP 686) its pipes on Windows use the ANSI code page, which cannot hold every path.
         .env("PYTHONUTF8", "1");
     for name in REDIRECTING_VARIABLES {
         command.env_remove(name);

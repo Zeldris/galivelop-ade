@@ -87,7 +87,7 @@ const SCRIPT_SAID: [&str; 3] = ["args --root .", "utf8 1", "merge-main: not toda
 
 /// Makes `root` a workflow repo whose `merge-main.py` says its arguments and UTF-8 variable, and refuses.
 fn workflow_repo(root: &Path) {
-    write(root, ".claude/gw.json", "{}\n");
+    write(root, ".claude/gw.json", "{\"protectedBranch\": \"main\"}\n");
     write(
         root,
         ".claude/gw/scripts/merge-main.py",
@@ -391,18 +391,21 @@ fn merge_options_of_the_branch_do_not_stop_the_fast_forward() {
 
 #[test]
 fn merge_options_of_the_branch_do_not_stop_the_confirmed_merge_commit() {
-    for options in ["--squash", "--no-commit"] {
+    for options in ["--squash", "--no-commit", "-s ours"] {
         let dir = scratch();
         let (root, other) = pair(dir.path());
         publish(&other, "theirs.txt", "theirs\n");
         write(&root, "ours.txt", "ours\n");
         commit(&root, "ours");
         assert!(fetched(&root).success());
-        git(&root, &["config", "branch.main.mergeoptions", options]);
+        // A branch name may hold `=`.
+        git(&root, &["branch", "--quiet", "-m", "a=b"]);
+        git(&root, &["config", "branch.a=b.mergeoptions", options]);
         let result = brought(&root, Confirmation::Merge);
         assert!(result.success(), "{options}: {:?}", result.last_lines);
         assert_eq!(git(&root, &["rev-parse", "HEAD^2"]), head(&other));
         assert!(!root.join(".git/MERGE_HEAD").exists(), "{options}");
+        assert!(root.join("theirs.txt").exists(), "{options}");
     }
 }
 
@@ -427,7 +430,7 @@ fn diverged_topic(parent: &Path) -> PathBuf {
 #[test]
 fn a_branch_tracking_the_protected_one_brings_it_in_through_merge_main() {
     for (protected, settings) in [
-        ("main", "{}\n"),
+        ("main", "{\"protectedBranch\": \"main\"}\n"),
         ("trunk", "{\"protectedBranch\": \"trunk\"}\n"),
     ] {
         let dir = scratch();
@@ -482,6 +485,7 @@ fn settings_that_cannot_name_the_protected_branch_refuse_the_bring_in() {
     for (settings, why) in [
         ("{", "EOF"),
         ("[]", "not a JSON object"),
+        ("{}", "not a branch name"),
         ("{\"protectedBranch\": 3}", "not a branch name"),
     ] {
         let dir = scratch();
