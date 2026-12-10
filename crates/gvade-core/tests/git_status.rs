@@ -4,6 +4,7 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use common::{bare, commit, git, repo, scratch, try_git, write};
 use gvade_core::git::status::{Change, Mark, Status, Upstream, status};
@@ -251,4 +252,84 @@ fn outside_a_repository_the_reason_is_said() {
     let dir = scratch();
     let error = status(&GitCli::default(), dir.path(), Trust::Trusted).unwrap_err();
     assert!(matches!(error, GitError::NotAWorkTree { .. }), "{error}");
+}
+
+/// Makes `file`, tracked in `root`, go through a filter of the repository's config that creates `marker`, and gives it
+/// a new modification time, so that git has to read it again.
+fn filtered(root: &Path, file: &str, kind: &str, marker: &Path) {
+    let filter = format!("marking-{kind}");
+    let info = PathBuf::from(git(root, &["rev-parse", "--git-path", "info"]));
+    write(
+        &root.join(info),
+        "attributes",
+        &format!("{file} filter={filter}\n"),
+    );
+    // Git runs filters through a shell, which reads forward slashes everywhere.
+    let marker = marker.to_str().unwrap().replace('\\', "/");
+    let then = if kind == "clean" { "cat" } else { "exit 1" };
+    git(
+        root,
+        &[
+            "config",
+            &format!("filter.{filter}.{kind}"),
+            &format!("touch '{marker}'; {then}"),
+        ],
+    );
+    if kind == "clean" {
+        git(
+            root,
+            &["config", &format!("filter.{filter}.required"), "true"],
+        );
+    }
+    let later = SystemTime::now() + Duration::from_secs(60);
+    let open = fs::File::options().write(true).open(root.join(file));
+    open.unwrap().set_modified(later).unwrap();
+}
+
+/// An untrusted status leaves `marker` unmade; a trusted one makes it, which shows the filter was in the way.
+fn only_trusted_runs_it(root: &Path, marker: &Path) {
+    let cli = GitCli::default();
+    let untrusted = status(&cli, root, Trust::Untrusted).expect("a status");
+    assert!(!marker.exists(), "the repository's filter ran");
+    assert_eq!(marks(&untrusted), expected(&[]));
+    status(&cli, root, Trust::Trusted).expect("a status");
+    assert!(marker.exists(), "the filter never runs: the test is void");
+}
+
+#[test]
+fn an_untrusted_status_runs_no_clean_filter() {
+    let dir = scratch();
+    let root = repo(dir.path(), "work");
+    let marker = dir.path().join("ran");
+    filtered(&root, "readme.txt", "clean", &marker);
+    only_trusted_runs_it(&root, &marker);
+}
+
+#[test]
+fn an_untrusted_status_runs_no_process_filter() {
+    let dir = scratch();
+    let root = repo(dir.path(), "work");
+    let marker = dir.path().join("ran");
+    filtered(&root, "readme.txt", "process", &marker);
+    only_trusted_runs_it(&root, &marker);
+}
+
+#[test]
+fn an_untrusted_status_runs_no_filter_of_a_submodule() {
+    let dir = scratch();
+    let root = repo(dir.path(), "work");
+    let inner = repo(&root, "inner");
+    commit(&root, "a repository inside");
+    let marker = dir.path().join("ran");
+    filtered(&inner, "readme.txt", "clean", &marker);
+    only_trusted_runs_it(&root, &marker);
+}
+
+#[test]
+fn a_filter_that_cannot_be_turned_off_refuses_the_untrusted_status() {
+    let dir = scratch();
+    let root = repo(dir.path(), "work");
+    git(&root, &["config", "filter.a=b.clean", "cat"]);
+    let error = status(&GitCli::default(), &root, Trust::Untrusted).unwrap_err();
+    assert!(error.to_string().contains("a=b"), "{error}");
 }

@@ -1,8 +1,9 @@
 //! Status of a checkout: branch, upstream, changed paths, merge in progress (T11, Q-261, Q-272), read with
 //! `git status --porcelain=v2 -z --branch`.
 //!
-//! `git status` runs the clean filters of the repository's config on worktree files, as the Changes view does
-//! (see [`crate::changes`]).
+//! `git status` runs clean and process filters on worktree files, and a status of each submodule with the
+//! submodule's own. In an untrusted workspace the filters of its configuration are turned off and submodules are not
+//! entered (Q-263), so a file such a filter would normalise, or a dirty submodule, may read differently.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -126,10 +127,17 @@ fn add(folders: &mut BTreeMap<PathBuf, Mark>, folder: &Path, mark: Mark) {
         .or_insert(mark);
 }
 
-/// The status of the checkout at `root`, its top level. It takes no lock, so it never gets in the way of a job.
-pub fn status(git: &GitCli, root: &Path, _trust: Trust) -> Result<Status, GitError> {
+/// The status of the checkout at `root`, its top level. It takes no lock, so it never gets in the way of a job; an
+/// untrusted one runs none of the repository's code.
+pub fn status(git: &GitCli, root: &Path, trust: Trust) -> Result<Status, GitError> {
     // The flags win over the user's configuration, which could hide untracked files, renames or the counts.
-    let args = [
+    let untrusted = trust == Trust::Untrusted;
+    let overrides = if untrusted {
+        git.without_repo_filters(root)?
+    } else {
+        Vec::new()
+    };
+    let mut args = vec![
         "--no-optional-locks",
         "-c",
         "core.quotepath=off",
@@ -142,6 +150,11 @@ pub fn status(git: &GitCli, root: &Path, _trust: Trust) -> Result<Status, GitErr
         "--ahead-behind",
         "--untracked-files=all",
     ];
+    if untrusted {
+        args.push("--ignore-submodules=dirty");
+    }
+    // Global options, before the subcommand.
+    args.splice(0..0, overrides.iter().map(String::as_str));
     let output = git.read(root, &args)?;
     let parsed = parse(&output).ok_or_else(|| GitError::Failed {
         command: format!("git {}", args.join(" ")),
