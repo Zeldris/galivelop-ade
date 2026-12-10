@@ -292,3 +292,13 @@ What is still open; the log only points here. Add and remove items in this file.
 - `fetch` with a URL or path in `branch.<b>.remote`, or a tracked ref outside the remote's refspec, leaves `@{u}` and ahead/behind stale with no error.
 - An unborn branch with an upstream configured is reported as having no upstream.
 - For A3c: both merges are jobs named "bring in" and nothing records HEAD before them; Undo merge needs HEAD before and after from the caller.
+
+## T11 A3a fixes and Q-286: minor findings and observations of the review
+
+- `workflow::protected_branch` accepts any non-empty string; the schema's `check-ref-format` pattern (leading `-`, spaces, `..`, `@{`, trailing `/` or `.`) is not checked.
+- It reads the raw `gw.json`: a person's profile that overrides `protectedBranch` makes the ADE and `merge-main.py` disagree.
+- The redirect to `merge-main.py` runs after the upstream lookup, so a branch tracking `origin/<protected>` never fetched is refused as gone or without upstream.
+- A broken `gw.json` refuses bringing in for every branch (fails closed); done-when 6 does not say so.
+- `merge-main.py` warns a non-protected branch tracking `origin/<protected>` to `--unset-upstream`, which the ADE shows although it is its way in: handle in B1/B2.
+- For A3d: `bring_in_upstream` can start repo code (`merge-main.py`), not only hooks; it needs the trust gate.
+- A local upstream on the protected branch (`branch.<b>.remote = .`) still merges with plain git.
