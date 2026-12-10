@@ -6,6 +6,8 @@ pub mod branches;
 pub mod network;
 /// Status of a checkout: branch, upstream, changed paths, merge in progress.
 pub mod status;
+/// Fetch and bringing in the upstream or the protected branch, as jobs.
+pub mod sync;
 
 use std::collections::BTreeSet;
 use std::error::Error;
