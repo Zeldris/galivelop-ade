@@ -2560,7 +2560,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-285
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: When a branch is created from the T11 branch menu, should the checkout switch to it?
 - Recommendation: Yes: the branch menu creates the branch and switches to it (the core keeps both as separate calls)
+- Answer: ok
+- Answered: 2026-12-10
