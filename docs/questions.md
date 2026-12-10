@@ -2551,7 +2551,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-284
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: Trust for git (Q-263): which repo files does T8's gate cover for git operations, and does a change to them ask again?
 - Recommendation: Yes: T8's trust list of the workspace also holds the git hooks folder when core.hooksPath points inside the workspace, .claude/gw.json and .claude/gw/scripts in a workflow repo, so a change to any of them asks again; the dialog says that git operations and the check run the repo's hooks and the commands of its check (build scripts, tests), which cannot be hashed. One list per workspace, shared with the agents
+- Answer: ok
+- Answered: 2026-12-10
