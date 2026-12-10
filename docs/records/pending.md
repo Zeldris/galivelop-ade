@@ -262,6 +262,12 @@ What is still open; the log only points here. Add and remove items in this file.
 - **B2b-2 (observations):** the test helper `pane_under_cleanup` mounts `SessionPane` with no open session, unlike `workspace.rs`; no test asks for the changes of the session already open on Changes; the new effect in `session_pane.rs` runs on every model write; the module doc line of `views/cleanup.rs` needs re-wrapping.
 - **A3 dialog:** the new-session name suggestion now comes from the shared `workflow::task_in_progress` (gated on `.claude/gw.json`, follows `taskId`): for "T4 and T5 done. In progress: T9" it suggests `T9-` (was `T4-`).
 
+## T9 cross-chunk review (minor, phase 1 of the pull request)
+
+- **Index lock race:** `crates/gvade/src/views/changes.rs:63` starts a read on every epoch change, even with `status.busy` set (F5, window focus, mount, "Show anyway"), and the cleanup list's `git status` (`crates/gvade-core/src/session/cleanup.rs:189`) runs at any time. A stat-dirty read takes `.git/index.lock`, so an action's `git add`/`apply --cached`/`restore` or the `git commit` in the same moment fails with a raw lock error (a commit's shows as hook output). Nothing is lost; retrying works. Fix: `GIT_OPTIONAL_LOCKS=0` on the read-only calls in `GitCli::command`, or no read while `busy`.
+- Observation: a `git commit` that succeeds followed by a failing `rev-parse HEAD` is shown as a failed commit (`Controls::commit`).
+- Observation: a pre-commit hook that stages files commits what the person did not accept; Q-254 allows it, but the commit box does not say so.
+
 ## Workflow (for the workflow repo)
 
 - T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand; again at the PR #4 Windows fix (an uncommitted ledger blocked the merge). Fix: let merge-branch commit or carry the ledger itself.
