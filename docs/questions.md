@@ -2569,7 +2569,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-286
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-10
 - Question: En un repo con el flujo, si una rama que no es la protegida tiene como upstream origin/<protegida>, traer el upstream la fusiona con git a secas y no con merge-main.py. ¿Qué hacemos? a) pasarlo por el camino protegido (merge-main.py); b) rechazarlo y pedir que se use traer la rama protegida; c) dejarlo como está.
 - Recommendation: a: pasarlo por bring_in_protected (merge-main.py)
+- Answer: a
+- Answered: 2026-12-10
