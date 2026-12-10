@@ -1,8 +1,9 @@
 //! The cleanup view (T7 done-when 19, the listing): the ended sessions of the active workspace with branch, base and
-//! the state of each, and the worktrees nobody recorded, marked. An ended session can be removed; a refused removal asks
-//! again before forcing it; while the session's changes are being
-//! acted on or committed, it is neither removed nor forgotten, and the view says why. One with its worktree can be opened on its changes. One whose worktree is gone can be forgotten, and a lock left by a `gvade` that is no longer
-//! running can be unlocked. Esc drops the question, else closes the view.
+//! the state of each, and the worktrees nobody recorded, marked. An ended session can be removed; a refused removal
+//! asks again before forcing it; while the session's changes are being acted on or committed, it is neither removed nor
+//! forgotten, and the view says why. One with its worktree can be opened on its changes. One whose worktree is gone can
+//! be forgotten, and a lock left by a `gvade` that is no longer running can be unlocked. Esc drops the question, else
+//! closes the view.
 
 use freya::prelude::*;
 use gvade_core::tokens::{

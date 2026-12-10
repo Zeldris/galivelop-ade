@@ -162,6 +162,8 @@ pub struct ChangesStatus {
     pub blocked: bool,
     /// An action is on its way.
     pub busy: bool,
+    /// Its worktree is being removed or forgotten.
+    pub removing: bool,
     /// The last reject can be undone.
     pub undo: bool,
     /// Why the last action failed.
@@ -1465,6 +1467,7 @@ impl Model {
             epoch: self.changes_epoch,
             blocked: self.turn_runs(id),
             busy: self.acting.contains(id),
+            removing: self.removing.as_deref() == Some(id),
             // A reject made while the session ran is forgotten when it ends.
             undo: self.undoable.get(id) == Some(&ended),
             error: self.change_errors.get(id).cloned(),

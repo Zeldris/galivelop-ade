@@ -274,7 +274,7 @@ pub struct Controls {
 
 impl Controls {
     fn idle(&self) -> bool {
-        !self.status.blocked && !self.status.busy
+        !self.status.blocked && !self.status.busy && !self.status.removing
     }
 
     /// Runs `act` off the UI thread; the model refuses it while a turn runs or another action is on its way.
@@ -665,6 +665,16 @@ impl Component for ChangesView {
                 OSCURO.tinta_2,
             )
         });
+        let removing = controls.filter(|c| c.status.removing).map(|_| {
+            rect()
+                .width(Size::fill())
+                .a11y_alt(strings::CHANGES_REMOVING)
+                .child(text(
+                    strings::CHANGES_REMOVING.to_owned(),
+                    LETRA_85,
+                    OSCURO.tinta_2,
+                ))
+        });
         let undo = controls.filter(|c| c.status.undo).map(|controls| {
             let now = controls.clone();
             action(strings::UNDO_REJECT, move || now.run(Act::Undo)).disabled(!controls.idle())
@@ -677,6 +687,7 @@ impl Component for ChangesView {
             .content(Content::Flex)
             .spacing(ESPACIO_4)
             .maybe_child(blocked)
+            .maybe_child(removing)
             .maybe_child(undo)
             .maybe_child(failed)
             .child(

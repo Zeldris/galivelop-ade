@@ -954,6 +954,8 @@ pub const ACCEPT: &str = "Accept";
 pub const TAKE_BACK: &str = "Take back";
 pub const REJECT: &str = "Reject";
 pub const UNDO_REJECT: &str = "Undo reject";
+pub const CHANGES_REMOVING: &str =
+    "Accept, reject, undo and commit wait: the session's worktree is being removed";
 pub const CHANGES_BLOCKED: &str = "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)";
 
 /// The commit box of the Changes tab (T9 done-when 13).
