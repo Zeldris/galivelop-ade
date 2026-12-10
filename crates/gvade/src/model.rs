@@ -176,6 +176,35 @@ pub enum ChangeKind {
     Other,
 }
 
+/// The commit box of one session: what is written in it and how its last commit went. It lives here so that leaving
+/// the tab or the session loses neither, and a commit that ends later lands on its own session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommitBox {
+    pub message: String,
+    /// The prefill last offered; a message that differs from it was edited by the person.
+    prefill: String,
+    /// Goes up when the model, not the person, changes the message: the field then starts over.
+    pub revision: u64,
+    pub committing: bool,
+    /// What the last commit printed when it failed.
+    pub failure: Option<String>,
+}
+
+/// The most of a failed commit's output that is kept, from its end.
+const OUTPUT_KEPT: usize = 16 * 1024;
+
+/// The end of `output`, saying when the start was left out.
+fn output_tail(output: String) -> String {
+    if output.len() <= OUTPUT_KEPT {
+        return output;
+    }
+    let mut from = output.len() - OUTPUT_KEPT;
+    while !output.is_char_boundary(from) {
+        from += 1;
+    }
+    format!("{}{}", strings::OUTPUT_CUT, &output[from..])
+}
+
 /// Slow work to run off the UI thread.
 #[must_use]
 pub struct Job {
@@ -686,6 +715,7 @@ pub struct Model {
     /// The sessions with a reject to undo, and whether they had already ended when it was made.
     undoable: HashMap<String, bool>,
     change_errors: HashMap<String, String>,
+    commit_boxes: HashMap<String, CommitBox>,
 }
 
 /// What asking to close a workspace came to (T7 done-when 8 and 17).
@@ -899,6 +929,7 @@ impl Model {
             acting: HashSet::new(),
             undoable: HashMap::new(),
             change_errors: HashMap::new(),
+            commit_boxes: HashMap::new(),
             round: 0,
             live: OpenSessions::new(),
             live_ids: BTreeSet::new(),
@@ -1467,6 +1498,57 @@ impl Model {
             Err(error) => {
                 self.change_errors.insert(id.to_owned(), error.to_string());
             }
+        }
+    }
+
+    /// The commit box of session `id`.
+    pub fn commit_box(&self, id: &str) -> CommitBox {
+        self.commit_boxes.get(id).cloned().unwrap_or_default()
+    }
+
+    /// What the person wrote in the commit box of session `id`.
+    pub fn set_commit_message(&mut self, id: &str, message: String) {
+        self.commit_boxes.entry(id.to_owned()).or_default().message = message;
+    }
+
+    /// Offers the prefilled message read with the changes: it replaces only a message the person did not edit.
+    pub fn offer_commit_message(&mut self, id: &str, prefill: String) {
+        let draft = self.commit_boxes.entry(id.to_owned()).or_default();
+        if draft.message == draft.prefill && draft.message != prefill {
+            draft.message.clone_from(&prefill);
+            draft.revision += 1;
+        }
+        draft.prefill = prefill;
+    }
+
+    /// Claims a commit in session `id` like any other action on its changes ([`Model::begin_change`]) and gives its
+    /// worktree and the message to commit with; `None` also for a blank message.
+    pub fn begin_commit(&mut self, id: &str) -> Option<(PathBuf, String)> {
+        let message = self.commit_boxes.get(id)?.message.clone();
+        if message.trim().is_empty() {
+            return None;
+        }
+        let (worktree, _) = self.begin_change(id)?;
+        let draft = self.commit_boxes.get_mut(id)?;
+        draft.committing = true;
+        draft.failure = None;
+        Some((worktree, message))
+    }
+
+    /// Takes in the end of the commit claimed by [`Model::begin_commit`]. The tab reads the changes again; a commit
+    /// made empties the box for the next prefill, a failed one keeps the message and says why.
+    pub fn finish_commit(&mut self, id: &str, result: Result<(), String>) {
+        self.acting.remove(id);
+        self.changes_epoch += 1;
+        let draft = self.commit_boxes.entry(id.to_owned()).or_default();
+        draft.committing = false;
+        match result {
+            Ok(()) => {
+                draft.message.clear();
+                draft.prefill.clear();
+                draft.revision += 1;
+            }
+            Err(output) => draft.failure = Some(output_tail(output)),
         }
     }
 

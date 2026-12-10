@@ -550,3 +550,230 @@ fn f5_and_the_focus_of_the_window_read_the_changes_again() {
         has(r, "new, untracked after-focus.txt")
     });
 }
+
+/// What the commit box holds, read from its field; the placeholder when it is empty.
+fn typed(runner: &TestingRunner) -> String {
+    let area = runner
+        .find(|node, element| {
+            let accessibility = element.accessibility();
+            let label = accessibility.builder.label()?;
+            (label == strings::COMMIT_MESSAGE).then(|| node.layout().area)
+        })
+        .expect("the commit box");
+    runner
+        .find(|node, element| {
+            let paragraph = Paragraph::try_downcast(element)?;
+            let at = node.layout().area;
+            (at.min_y() >= area.min_y() && at.max_y() <= area.max_y()).then(|| {
+                paragraph
+                    .spans
+                    .iter()
+                    .map(|span| span.text.to_string())
+                    .collect()
+            })
+        })
+        .expect("its text")
+}
+
+/// Puts the focus in the commit box, after what it holds.
+fn focus_message(runner: &mut TestingRunner) {
+    wait(runner, "the commit box", |r| {
+        has(r, strings::COMMIT_MESSAGE)
+    });
+    let (centre, ..) = found(runner, strings::COMMIT_MESSAGE).expect("waited for");
+    click(runner, centre);
+    runner.press_key(Key::Named(NamedKey::End));
+    settle(runner);
+}
+
+fn write_message(runner: &mut TestingRunner, words: &str) {
+    focus_message(runner);
+    runner.write_text(words);
+    settle(runner);
+    settle(runner);
+}
+
+/// A `commit-msg` hook for the fixture's repository.
+fn commit_hook(pane: &Pane, script: &str) {
+    let hooks = pane._dir.path().join("hooks");
+    std::fs::create_dir_all(&hooks).expect("the hooks folder");
+    let path = hooks.join("commit-msg");
+    std::fs::write(&path, script).expect("the hook");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("an executable hook");
+        exec_ready(&path);
+    }
+    let folder = hooks.to_str().expect("utf-8");
+    git(&pane.worktree, &["config", "core.hooksPath", folder]);
+}
+
+/// Makes the worktree a workflow repo with `task` in progress.
+fn workflow_task(worktree: &Path, task: &str) {
+    write(
+        worktree,
+        ".claude/gw.json",
+        "{\"log\": \"docs/handoff.md\"}\n",
+    );
+    write(
+        worktree,
+        "docs/handoff.md",
+        &format!(
+            "# Log\n\n## Current state\n\n| Field | Value |\n|---|---|\n| **Phase / task** | In progress: {task} |\n"
+        ),
+    );
+}
+
+fn last_message(worktree: &Path) -> String {
+    git(worktree, &["log", "-1", "--format=%B"])
+        .trim()
+        .to_owned()
+}
+
+fn accept_a(runner: &mut TestingRunner) {
+    press(runner, "modified a.txt");
+    press(runner, "Accept a.txt");
+    wait(runner, "accepted", |r| {
+        shows(r, &strings::accepted_files(1))
+    });
+}
+
+#[test]
+fn the_commit_box_commits_the_accepted_files_and_prefills_again() {
+    let mut pane = pane();
+    let (runner, worktree) = (&mut pane.runner, &pane.worktree);
+    workflow_task(worktree, "T9");
+    press(runner, "probe refresh");
+    wait(runner, "the prefill", |r| typed(r) == "T9: ");
+    assert!(shows(runner, &strings::accepted_files(0)));
+    assert!(shows(runner, strings::COMMIT_NOTHING));
+    assert!(disabled(runner, strings::COMMIT_NAME), "nothing accepted");
+
+    accept_a(runner);
+    assert!(!disabled(runner, strings::COMMIT_NAME));
+    write_message(runner, "box");
+    assert_eq!(typed(runner), "T9: box");
+    press(runner, strings::COMMIT_NAME);
+    wait(runner, "committed and prefilled again", |r| {
+        shows(r, &strings::accepted_files(0)) && typed(r) == "T9: "
+    });
+    assert_eq!(last_message(worktree), "T9: box");
+    assert!(disabled(runner, strings::COMMIT_NAME));
+}
+
+#[test]
+fn the_keys_of_the_changes_do_nothing_while_typing_in_the_box() {
+    let mut pane = pane();
+    let (runner, worktree) = (&mut pane.runner, &pane.worktree);
+    key(runner, UNTRACKED_ROW, "z");
+    focus_message(runner);
+    for letter in ["a", "u", "r"] {
+        runner.write_text(letter);
+        settle(runner);
+    }
+    runner.poll_n(Duration::from_millis(20), 10);
+    assert_eq!(typed(runner), "aur");
+    assert_eq!(staged(worktree), "");
+    assert_eq!(read(worktree, "new.txt"), Some("x\n".to_owned()));
+}
+
+#[test]
+fn a_refresh_keeps_a_message_the_person_edited() {
+    let mut pane = pane();
+    let (runner, worktree) = (&mut pane.runner, &pane.worktree);
+    write_message(runner, "mine");
+    workflow_task(worktree, "T9");
+    press(runner, "probe refresh");
+    wait(runner, "read again", |r| {
+        has(r, "new, untracked docs/handoff.md")
+    });
+    settle(runner);
+    assert_eq!(typed(runner), "mine");
+}
+
+#[test]
+fn a_refused_commit_shows_the_hook_output_and_keeps_the_message() {
+    let mut pane = pane();
+    commit_hook(
+        &pane,
+        "#!/bin/sh\ni=0\nwhile [ $i -lt 2000 ]; do echo \"line $i of the hook\"; i=$((i+1)); done\necho no way\nexit 1\n",
+    );
+    let (runner, worktree) = (&mut pane.runner, &pane.worktree);
+    accept_a(runner);
+    assert!(shows(runner, strings::COMMIT_BLANK));
+    assert!(disabled(runner, strings::COMMIT_NAME), "no message");
+    write_message(runner, "kept");
+    press(runner, strings::COMMIT_NAME);
+    wait(runner, "the output", |r| has(r, strings::COMMIT_OUTPUT));
+    assert!(says(runner, strings::OUTPUT_CUT), "cut from the start");
+    assert!(
+        runner
+            .find(|_, element| Label::try_downcast(element)
+                .filter(|label| label.text.ends_with("no way")))
+            .is_some()
+    );
+    assert_eq!(typed(runner), "kept");
+    assert_eq!(last_message(worktree), "a");
+    assert!(
+        !disabled(runner, strings::COMMIT_NAME),
+        "it can be tried again"
+    );
+}
+
+#[test]
+fn while_a_commit_runs_nothing_else_is_acted_on_and_it_lands_when_the_tab_is_left() {
+    let mut pane = pane();
+    let go = pane._dir.path().join("go");
+    let runs = pane._dir.path().join("runs");
+    commit_hook(
+        &pane,
+        &format!(
+            "#!/bin/sh\n[ -n \"$1\" ] || exit 0\necho x >> '{}'\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done\n",
+            runs.display(),
+            go.display()
+        ),
+    );
+    let (runner, worktree) = (&mut pane.runner, &pane.worktree);
+    accept_a(runner);
+    write_message(runner, "slow");
+    press(runner, strings::COMMIT_NAME);
+    wait(runner, "running", |r| shows(r, strings::COMMITTING));
+    for name in [strings::COMMIT_NAME, "Take back a.txt", "Accept new.txt"] {
+        if has(runner, name) {
+            assert!(disabled(runner, name), "{name} while the commit runs");
+        }
+    }
+    assert!(disabled(runner, "Take back a.txt"));
+    press(runner, strings::COMMIT_NAME);
+    press(runner, "Take back a.txt");
+    focus_message(runner);
+    runner.press_key(Key::Named(NamedKey::Enter));
+    settle(runner);
+
+    press(runner, &strings::tab_name(strings::TRANSCRIPT_TAB, false));
+    std::fs::write(&go, "").expect("let it go");
+    let started = Instant::now();
+    while last_message(worktree) != "slow" {
+        assert!(started.elapsed() < Duration::from_secs(10), "not committed");
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    runner.poll_n(Duration::from_millis(20), 10);
+    press(runner, &strings::tab_name(strings::CHANGES_TAB, false));
+    wait(runner, "an empty box", |r| {
+        shows(r, &strings::accepted_files(0)) && typed(r) == strings::COMMIT_MESSAGE
+    });
+    assert_eq!(std::fs::read_to_string(&runs).expect("ran"), "x\n", "once");
+}
+
+#[test]
+fn a_running_turn_disables_the_commit() {
+    let mut pane = pane();
+    let runner = &mut pane.runner;
+    accept_a(runner);
+    write_message(runner, "waits");
+    press(runner, "probe prompt");
+    wait(runner, "the reason", |r| shows(r, strings::CHANGES_BLOCKED));
+    assert!(disabled(runner, strings::COMMIT_NAME));
+}

@@ -4,6 +4,7 @@
 //! green with `+`, removed lines `peligro` magenta with `-`, hunk headers `tinta-2`, and an accepted hunk carries a
 //! glyph and a word. [`ChangesTab`] reads the changes when it opens, when a turn ends, on F5, on window focus and
 //! after an action; [`ChangesView`] draws what was read.
+//! Under it, the commit box commits what is accepted, with the repo's hooks, off the UI thread.
 //!
 //! Each uncommitted file and hunk is accepted, taken back or rejected with its buttons or with `a`, `u` and `r` while
 //! it has the focus; the last reject can be undone. All of it waits while a turn runs. The view holds no index into
@@ -20,12 +21,16 @@ use gvade_core::changes::{
     self, ActionError, BaseFallback, Body, Changes, FileChange, Hunk, HunkState, LineKind, Source,
     Status,
 };
+use gvade_core::commit::{self, CommitError};
 use gvade_core::git::GitCli;
 use gvade_core::tokens::{ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, OSCURO, Rgba};
 
-use super::widgets::{action, scroll};
+use super::widgets::{action, field, scroll};
 use crate::model::{ChangeKind, ChangesStatus, Model};
 use crate::{strings, theme};
+
+/// The height of the output of a failed commit; longer ones scroll.
+const OUTPUT_HEIGHT: f32 = 120.;
 
 /// From this window width the file list and the diff sit side by side; below it the diff goes under the list.
 pub const SIDE_BY_SIDE_FROM: f32 = 1200.;
@@ -51,7 +56,8 @@ impl Component for ChangesTab {
     fn render(&self) -> impl IntoElement {
         let model = use_consume::<State<Model>>();
         let status = model.read().changes_status(&self.id);
-        let mut loaded = use_state(|| None::<Result<Rc<Changes>, String>>);
+        // The changes with the number of files a commit would hold.
+        let mut loaded = use_state(|| None::<Result<(Rc<Changes>, usize), String>>);
         let seen = use_hook(|| Rc::new(Cell::new(None::<(u64, bool)>)));
         // The latest read asked for: an older one that ends after it is dropped.
         let latest = use_hook(|| Rc::new(Cell::new(0_u64)));
@@ -65,21 +71,33 @@ impl Component for ChangesTab {
             let worktree = self.worktree.clone();
             let base = self.base_commit.clone();
             let branch = self.base_branch.clone();
+            let (mut model, id) = (model, self.id.clone());
             // Scoped to this tab: leaving it (another tab, another session) cancels the read, and a read that ends
             // after the tab is gone writes nothing.
             spawn(async move {
                 let read = blocking::unblock(move || {
-                    changes::read(&GitCli::default(), &worktree, &base, branch.as_deref())
-                        .map_err(|error| error.to_string())
+                    let git = GitCli::default();
+                    let changes = changes::read(&git, &worktree, &base, branch.as_deref())
+                        .map_err(|error| error.to_string())?;
+                    let accepted = commit::accepted_files(&git, &worktree)
+                        .map_err(|error| error.to_string())?;
+                    let prefill = commit::prefilled_message(&worktree);
+                    Ok::<_, String>((changes, accepted, prefill))
                 })
                 .await;
                 if latest.get() == mine
                     && let Some(mut slot) = loaded.try_write()
                 {
-                    *slot = Some(read.map(Rc::new));
+                    *slot = Some(read.map(|(changes, accepted, prefill)| {
+                        if let Some(mut model) = model.try_write() {
+                            model.offer_commit_message(&id, prefill);
+                        }
+                        (Rc::new(changes), accepted)
+                    }));
                 }
             });
         }
+        let mut accepted = None;
         let body = match &*loaded.read() {
             None => text(
                 strings::CHANGES_LOADING.to_owned(),
@@ -90,22 +108,139 @@ impl Component for ChangesTab {
             Some(Err(error)) => {
                 text(strings::changes_failed(error), LETRA_85, OSCURO.tinta).into_element()
             }
-            Some(Ok(changes)) => ChangesView {
-                worktree: self.worktree.clone(),
-                changes: changes.clone(),
-                controls: Some(Controls {
-                    model,
-                    id: self.id.clone(),
-                    status: status.clone(),
-                }),
+            Some(Ok((changes, count))) => {
+                accepted = Some(*count);
+                ChangesView {
+                    worktree: self.worktree.clone(),
+                    changes: changes.clone(),
+                    controls: Some(Controls {
+                        model,
+                        id: self.id.clone(),
+                        status: status.clone(),
+                    }),
+                }
+                .into_element()
             }
-            .into_element(),
         };
+        let bar = accepted.map(|accepted| CommitBar {
+            controls: Controls {
+                model,
+                id: self.id.clone(),
+                status: status.clone(),
+            },
+            accepted,
+        });
         rect()
             .expanded()
             .padding(ESPACIO_8)
             .a11y_alt(strings::CHANGES_TAB)
-            .child(body)
+            .content(Content::Flex)
+            .spacing(ESPACIO_4)
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .height(Size::flex(1.))
+                    .child(body),
+            )
+            .maybe_child(bar)
+    }
+}
+
+/// The commit box: the message, how many files are accepted, the Commit button and, after a failed commit, its
+/// output.
+#[derive(PartialEq)]
+struct CommitBar {
+    controls: Controls,
+    accepted: usize,
+}
+
+impl Component for CommitBar {
+    fn render(&self) -> impl IntoElement {
+        let controls = &self.controls;
+        let draft = controls.model.read().commit_box(&controls.id);
+        let blank = draft.message.trim().is_empty();
+        let ready = controls.idle() && self.accepted > 0 && !blank;
+        // Why it waits; a running turn is said above the changes.
+        let why = if draft.committing {
+            Some(strings::COMMITTING)
+        } else if self.accepted == 0 {
+            Some(strings::COMMIT_NOTHING)
+        } else {
+            blank.then_some(strings::COMMIT_BLANK)
+        };
+        let now = controls.clone();
+        let button = action(strings::COMMIT, move || now.commit())
+            .named(strings::COMMIT_NAME.to_owned())
+            .disabled(!ready);
+        let mut line = rect().horizontal().spacing(ESPACIO_8).child(button).child(
+            text(
+                strings::accepted_files(self.accepted),
+                LETRA_85,
+                OSCURO.tinta,
+            )
+            .width(Size::auto()),
+        );
+        if let Some(why) = why {
+            line = line.child(text(why.to_owned(), LETRA_75, OSCURO.texto_3).width(Size::auto()));
+        }
+        let failure = draft.failure.map(|output| {
+            rect()
+                .width(Size::fill())
+                .height(Size::px(OUTPUT_HEIGHT))
+                .a11y_alt(strings::COMMIT_OUTPUT)
+                .child(scroll(rect().width(Size::fill()).child(text(
+                    output,
+                    LETRA_75,
+                    OSCURO.tinta,
+                ))))
+        });
+        rect()
+            .width(Size::fill())
+            .spacing(ESPACIO_4)
+            .a11y_alt(strings::COMMIT_BOX)
+            .child(
+                rect()
+                    .width(Size::fill())
+                    // The field keeps its own text: a message the model sets needs a new one.
+                    .key(format!("{} {}", controls.id, draft.revision))
+                    .child(CommitMessage {
+                        controls: controls.clone(),
+                        ready,
+                        committing: draft.committing,
+                    }),
+            )
+            .child(line)
+            .maybe_child(failure)
+    }
+}
+
+/// The field of the commit box: Enter commits, Shift+Enter breaks the line, and its keys stay in it.
+#[derive(PartialEq)]
+struct CommitMessage {
+    controls: Controls,
+    ready: bool,
+    committing: bool,
+}
+
+impl Component for CommitMessage {
+    fn render(&self) -> impl IntoElement {
+        let mut model = self.controls.model;
+        let id = self.controls.id.clone();
+        let value = use_state(|| model.peek().commit_box(&id).message);
+        use_side_effect(move || {
+            let typed = value.read().clone();
+            if model.peek().commit_box(&id).message != typed {
+                model.write().set_commit_message(&id, typed);
+            }
+        });
+        let controls = self.controls.clone();
+        field(strings::COMMIT_MESSAGE, value, move |typed: String| {
+            let (mut model, id) = (controls.model, controls.id.clone());
+            model.write().set_commit_message(&id, typed);
+            controls.commit();
+        })
+        .multiline(!self.ready, || {})
+        .disabled(self.committing)
     }
 }
 
@@ -155,6 +290,29 @@ impl Controls {
                 blocking::unblock(move || act.run(&GitCli::default(), &worktree, &session)).await;
             if let Some(mut model) = model.try_write() {
                 model.finish_change(&id, kind, result);
+            }
+        });
+    }
+
+    /// Commits what is accepted with the message of the box, off the UI thread; the model refuses it as it does any
+    /// other action.
+    fn commit(&self) {
+        let (mut model, id) = (self.model, self.id.clone());
+        let Some((worktree, message)) = model.write().begin_commit(&id) else {
+            return;
+        };
+        spawn_in_window(async move {
+            let result = blocking::unblock(move || {
+                match commit::commit(&GitCli::default(), &worktree, &message) {
+                    Ok(_) => Ok(()),
+                    // The hook's own words, with nothing before them.
+                    Err(CommitError::Refused { output }) => Err(output),
+                    Err(error) => Err(error.to_string()),
+                }
+            })
+            .await;
+            if let Some(mut model) = model.try_write() {
+                model.finish_commit(&id, result);
             }
         });
     }
