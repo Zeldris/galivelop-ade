@@ -43,6 +43,23 @@ fn python_is_python3_then_python_then_the_launcher() {
 }
 
 #[test]
+fn on_windows_the_store_aliases_of_python_are_not_python() {
+    let dir = tempfile::tempdir().unwrap();
+    let apps = dir.path().join("Microsoft/WindowsApps");
+    program(apps.join("python3.exe"));
+    program(apps.join("python.exe"));
+    let real = dir.path().join("Python");
+    let mut found = lookup(true, &[&apps, &real]);
+    assert_eq!(found.python(), Err(MissingInterpreter(Interpreter::Python)));
+    let python = program(real.join("python.exe"));
+    assert_eq!(found.python().unwrap().program, python);
+    // The launcher installed there is a real one.
+    let py = program(apps.join("py.exe"));
+    found.path = vec![apps];
+    assert_eq!(found.python().unwrap().program, py);
+}
+
+#[test]
 fn a_missing_interpreter_is_named() {
     let dir = tempfile::tempdir().unwrap();
     for windows in [false, true] {

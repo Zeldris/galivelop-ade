@@ -22,18 +22,21 @@ const AUTH_FAILURES: [&str; 4] = [
     "Permission denied (publickey",
 ];
 
-/// The variables a fetch or push runs with; `ssh_variable` is the inherited `GIT_SSH_COMMAND`, `ssh_configured`
-/// whether `core.sshCommand` is set.
+/// The variables a fetch or push runs with; `ssh_command` and `ssh` are the inherited `GIT_SSH_COMMAND` and
+/// `GIT_SSH`, `ssh_configured` whether `core.sshCommand` is set.
 pub fn network_env(
-    ssh_variable: Option<&OsStr>,
+    ssh_command: Option<&OsStr>,
+    ssh: Option<&OsStr>,
     ssh_configured: bool,
 ) -> Vec<(&'static str, &'static str)> {
     let mut env = vec![
         ("GIT_TERMINAL_PROMPT", "0"),
-        // English messages, which `auth_failure` reads, without changing the locale of the repository's hooks.
+        // English messages, which `auth_failure` reads. The repository's hooks and the workflow's scripts inherit it,
+        // so their translated messages come out in English too; the locale and encoding stay the person's.
         ("LANGUAGE", "en"),
     ];
-    if ssh_variable.is_none() && !ssh_configured {
+    // Git prefers `GIT_SSH_COMMAND`, then `core.sshCommand`, then `GIT_SSH`: ours would replace any of the last two.
+    if ssh_command.is_none() && ssh.is_none_or(OsStr::is_empty) && !ssh_configured {
         env.push(("GIT_SSH_COMMAND", BATCH_SSH));
     }
     env
@@ -41,12 +44,18 @@ pub fn network_env(
 
 impl GitCli {
     /// `git <args>` in `dir`, for an operation that talks to a remote, to run as a job: it never prompts on a
-    /// terminal, uses the configured credential helpers and runs the repository's hooks in the person's environment.
+    /// terminal and uses the configured credential helpers. The repository's hooks run with the person's environment
+    /// plus the variables of [`network_env`], `LANGUAGE=en` among them.
     pub fn network_command(&self, dir: &Path, args: &[&str]) -> Result<Command, GitError> {
         let mut command = self.bare_command();
         command.arg("-C").arg(dir).args(args);
-        let variable = std::env::var_os("GIT_SSH_COMMAND");
-        command.envs(network_env(variable.as_deref(), self.has_ssh_command(dir)?));
+        let ssh_command = std::env::var_os("GIT_SSH_COMMAND");
+        let ssh = std::env::var_os("GIT_SSH");
+        command.envs(network_env(
+            ssh_command.as_deref(),
+            ssh.as_deref(),
+            self.has_ssh_command(dir)?,
+        ));
         Ok(command)
     }
 

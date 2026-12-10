@@ -88,7 +88,7 @@ impl Lookup {
             // Never a bare `bash`: Windows would find WSL's `System32\bash.exe` first.
             Guards::find_git_bash(self.git_bash_variable.clone(), &self.folders())
         } else {
-            self.on_path("bash")
+            self.on_path("bash", false)
         };
         found
             .map(|program| InterpreterCommand {
@@ -105,7 +105,8 @@ impl Lookup {
             .iter()
             .find_map(|(name, args)| {
                 Some(InterpreterCommand {
-                    program: self.on_path(name)?,
+                    // The launcher is a real program wherever it is.
+                    program: self.on_path(name, *name != "py")?,
                     args: args.iter().map(OsString::from).collect(),
                 })
             })
@@ -120,8 +121,9 @@ impl Lookup {
             .collect()
     }
 
-    /// The first program called `name` on the path.
-    fn on_path(&self, name: &str) -> Option<PathBuf> {
+    /// The first program called `name` on the path. With `no_aliases`, on Windows, a `WindowsApps` folder is passed
+    /// over: without Python installed, its `python.exe` and `python3.exe` only offer the Store and exit with 9009.
+    fn on_path(&self, name: &str, no_aliases: bool) -> Option<PathBuf> {
         let file = if self.windows {
             format!("{name}.exe")
         } else {
@@ -129,9 +131,16 @@ impl Lookup {
         };
         self.folders()
             .into_iter()
+            .filter(|folder| !(self.windows && no_aliases && is_windows_apps(folder)))
             .map(|folder| folder.join(&file))
             .find(|program| is_program(program))
     }
+}
+
+fn is_windows_apps(folder: &Path) -> bool {
+    folder
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("WindowsApps"))
 }
 
 #[cfg(unix)]

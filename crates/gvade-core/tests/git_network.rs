@@ -30,14 +30,21 @@ fn variable<'a>(command: &'a Command, name: &str) -> Option<&'a OsStr> {
 #[test]
 fn batch_ssh_only_when_the_person_chose_no_ssh() {
     let ssh = ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
-    assert!(network_env(None, false).contains(&ssh));
+    assert!(network_env(None, None, false).contains(&ssh));
     for env in [
-        network_env(Some(OsStr::new("mine")), false),
-        network_env(None, true),
+        network_env(Some(OsStr::new("mine")), None, false),
+        network_env(None, Some(OsStr::new("plink")), false),
+        network_env(None, None, true),
     ] {
         assert!(env.iter().all(|(name, _)| *name != "GIT_SSH_COMMAND"));
         assert!(env.contains(&("GIT_TERMINAL_PROMPT", "0")));
     }
+}
+
+#[test]
+fn an_empty_git_ssh_is_no_choice() {
+    let env = network_env(None, Some(OsStr::new("")), false);
+    assert!(env.iter().any(|(name, _)| *name == "GIT_SSH_COMMAND"));
 }
 
 #[test]
