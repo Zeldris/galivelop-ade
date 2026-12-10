@@ -149,7 +149,10 @@ fn a_rejected_hunk_is_saved_in_the_common_git_dir_and_undone() {
     let first = hunks(&notes)[0].clone();
 
     let saved = changes::reject_hunk(&cli(), &linked, SESSION, &notes, &first).expect("rejected");
-    assert_eq!(rejects(&main.join(".git")), std::slice::from_ref(&saved));
+    // Git names the common directory its own way on Windows (long names, `/`): compare the files, not the text.
+    let canonical = |path: &PathBuf| fs::canonicalize(path).expect("an existing patch");
+    let found: Vec<_> = rejects(&main.join(".git")).iter().map(canonical).collect();
+    assert_eq!(found, [canonical(&saved)]);
     assert_eq!(fs::read(&saved).expect("the patch"), first.patch);
     let name = saved
         .file_name()
