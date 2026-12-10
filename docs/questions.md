@@ -2341,3 +2341,94 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: apply
 - Answer: a
 - Answered: 2026-12-10
+
+## Q-261
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Scope: does T11 act on both the workspace's own checkout and on agent sessions?
+- Recommendation: Yes: both. The workspace checkout gets status, branches, commit, fetch, push and bringing in upstream; agent sessions get merging an ended session into its base branch
+
+## Q-262
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Workflow scripts: in a workflow repo, do push, merge and bringing in the protected branch go through the workflow's scripts instead of plain git?
+- Recommendation: Yes: in a workflow repo (.claude/gw.json and .claude/gw/scripts present) push = push.sh, merging a session = merge-branch.sh, bringing in the protected branch = merge-main.py, the check = check.sh; elsewhere plain git with the same rules
+
+## Q-263
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Trust: do the git operations that can run repo code need the workspace trusted (T8 gate), leaving untrusted workspaces read-only?
+- Recommendation: Yes: every operation that can run repo code (commit, switch, merge, fetch, push, the workflow scripts) needs the workspace trusted through T8's gate; an untrusted workspace gets read-only status, branches and diff, with the trust prompt offered
+
+## Q-264
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Hard rules: are force push, --no-verify, rebase, reset --hard, branch -D and stash never offered, and is pushing a workflow repo's protected branch refused by the ADE?
+- Recommendation: Yes: never --no-verify, force push, rebase, reset --hard, branch -D or stash; the ADE never pushes the protected branch of a workflow repo (button disabled: 'by pull request, T12'); repos without the workflow have no protected branch
+
+## Q-265
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Branches: which branch operations does T11 offer (list, switch, create, delete merged only)?
+- Recommendation: Yes: list local branches (upstream, ahead/behind) and remote-only ones; switch (git refuses what would lose changes and its reason is shown; a remote-only branch is switched to as a tracking branch); create from HEAD; delete only merged ones (git branch -d); no rename
+
+## Q-266
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Fetch and pull: fetch only on demand, and pulling as a merge (fast-forward first), never a rebase?
+- Recommendation: Yes: fetch only on demand, never in the background; 'Bring in upstream' = git merge --ff-only @{u}, and when diverged a merge commit after confirming; in a workflow repo also 'Bring in <protected>' through merge-main.py
+
+## Q-267
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Network and credentials: no interactive prompts, existing credential helpers, and a failure that says how to log in?
+- Recommendation: Yes: network commands never prompt (GIT_TERMINAL_PROMPT=0; ssh BatchMode=yes unless the person set their own ssh command); they use the credential helpers already configured; an authentication failure says how to fix it (gh auth login now, the ADE login with T12)
+
+## Q-268
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Merge conflicts: no in-ADE conflict editor, only listing conflicted files and 'Abort merge'?
+- Recommendation: Yes: no conflict editor; a conflicted merge shows the conflicted files, 'merge in progress' in the status, and 'Abort merge' (git merge --abort); resolving is done in an agent session or an editor and committed from the Changes view
+
+## Q-269
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Merging an agent session into its base branch: when, from where and how?
+- Recommendation: Yes: only for ended sessions, from the cleanup view and the session pane; the workspace checkout must be on the session's base branch and clean; workflow repo: merge-branch.sh with a message prefilled 'Merge <branch>' plus the Next: trailer when commitNext asks for it (the script runs the check and removes worktree and branch); elsewhere git merge --no-ff and the worktree stays for the cleanup view
+
+## Q-270
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Long jobs (push hooks and merge-branch.sh run the check): how are their output and cancellation shown?
+- Recommendation: Yes: one git job per workspace at a time; a job strip with its live output (plain text, ANSI stripped) and Cancel (kills the process group); the result line stays until the next job; no terminal pane needed (T10)
+
+## Q-271
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Workspace changes: does T9's Changes view also serve the workspace checkout, outside sessions?
+- Recommendation: Yes: T9's Changes view on the workspace checkout: accept, take back, reject with the patch saved under <git dir>/gvade/rejected/workspace/, undo and commit, with the same stale-view and disabled rules
+
+## Q-272
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Git status marks in the file tree (left out of T4): letter and glyph per file and folder?
+- Recommendation: Yes: a letter and glyph per file in the tree (M, A, D, R, ? untracked, U conflicted), never colour alone; a folder shows a mark when it holds changes; refreshed on focus, F5 and after each job, no watcher
+
+## Q-273
+- Refs: T11
+- Status: open
+- Asked: 2026-12-10
+- Question: Running the check from the ADE (left out of T5): a 'Run check' button on the workflow card?
+- Recommendation: Yes: a 'Run check' button on the workflow card runs check.sh as a job; the card shows the CHECK ok/FAILED line of the last run with its commit

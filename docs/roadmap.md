@@ -43,7 +43,7 @@ the basics of GitHub.
 | T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)); the trust gate for repos, since headless agents load a repo's hooks, MCP servers and instructions without asking (Q-146). Settles the T6 wave-close note in `docs/records/pending.md`: a `TodoWrite` asks permission for a tool call never announced (Q-162) ([record](tasks/T8.md)) | done (2026-12-08) |
 | T9 | Diff view of a session's changes, with accept, reject and commit ([record](tasks/T9.md)) | done (2026-12-10) |
 | T10 | Terminal pane with the GVTerm palette | pending |
-| T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts | pending |
+| T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts | in progress |
 | T12 | GitHub login (reuse `gh`, else device flow; token in the system keyring), pull requests (list, create, view) and CI status | pending |
 | T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | pending |
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
