@@ -55,7 +55,15 @@ fn fetch_error(root: &Path) -> SyncError {
 }
 
 fn bring(root: &Path, confirmed: Confirmation) -> Result<BringIn, SyncError> {
-    bring_in_upstream(&GitCli::default(), &Jobs::new(), root, confirmed, |_| {})
+    let lookup = Lookup::from_env();
+    bring_in_upstream(
+        &GitCli::default(),
+        &Jobs::new(),
+        root,
+        &lookup,
+        confirmed,
+        |_| {},
+    )
 }
 
 fn brought(root: &Path, confirmed: Confirmation) -> JobResult {
@@ -74,13 +82,16 @@ fn protected(root: &Path, lookup: &Lookup) -> Result<JobResult, SyncError> {
     bring_in_protected(&git, &Jobs::new(), root, lookup, |_| {}).map(|job| job.wait())
 }
 
-/// Makes `root` a workflow repo whose `merge-main.py` says its arguments and refuses.
+/// What the `merge-main.py` of [`workflow_repo`] says.
+const SCRIPT_SAID: [&str; 3] = ["args --root .", "utf8 1", "merge-main: not today"];
+
+/// Makes `root` a workflow repo whose `merge-main.py` says its arguments and UTF-8 variable, and refuses.
 fn workflow_repo(root: &Path) {
     write(root, ".claude/gw.json", "{}\n");
     write(
         root,
         ".claude/gw/scripts/merge-main.py",
-        "import sys\nprint('args', *sys.argv[1:])\nprint('merge-main: not today', file=sys.stderr)\nsys.exit(1)\n",
+        "import os, sys\nprint('args', *sys.argv[1:])\nprint('utf8', os.environ.get('PYTHONUTF8'))\nprint('merge-main: not today', file=sys.stderr)\nsys.exit(1)\n",
     );
     commit(root, "workflow");
 }
@@ -274,7 +285,15 @@ fn a_second_job_is_refused_naming_the_first() {
         .unwrap();
     let busy = [
         fetch(&client, &jobs, &root, |_| {}).err(),
-        bring_in_upstream(&client, &jobs, &root, Confirmation::None, |_| {}).err(),
+        bring_in_upstream(
+            &client,
+            &jobs,
+            &root,
+            &Lookup::from_env(),
+            Confirmation::None,
+            |_| {},
+        )
+        .err(),
         bring_in_protected(&client, &jobs, &root, &Lookup::from_env(), |_| {}).err(),
     ];
     drop(release);
@@ -295,10 +314,7 @@ fn the_protected_branch_comes_in_through_merge_main_and_its_refusal_is_returned(
     workflow_repo(&root);
     let result = protected(&root, &Lookup::from_env()).expect("a job");
     assert_eq!(result.status.and_then(|status| status.code()), Some(1));
-    assert_eq!(
-        result.last_lines,
-        ["args --root .", "merge-main: not today"]
-    );
+    assert_eq!(result.last_lines, SCRIPT_SAID);
 }
 
 #[test]
@@ -336,4 +352,156 @@ fn the_protected_branch_is_not_merged_into_a_detached_head() {
     git(&root, &["switch", "--quiet", "--detach"]);
     let error = protected(&root, &Lookup::from_env()).expect_err("refused");
     assert!(matches!(error, SyncError::Detached), "{error}");
+}
+
+#[test]
+fn an_autostash_setting_does_not_hide_conflicts_behind_a_success() {
+    for confirmed in [Confirmation::None, Confirmation::Merge] {
+        let dir = scratch();
+        let (root, other) = pair(dir.path());
+        publish(&other, "readme.txt", "theirs\n");
+        if confirmed == Confirmation::Merge {
+            write(&root, "ours.txt", "ours\n");
+            commit(&root, "ours");
+        }
+        assert!(fetched(&root).success());
+        git(&root, &["config", "merge.autostash", "true"]);
+        write(&root, "readme.txt", "uncommitted\n");
+        let before = head(&root);
+        let result = brought(&root, confirmed);
+        assert!(!result.success(), "{confirmed:?}: {:?}", result.last_lines);
+        assert_eq!(head(&root), before);
+        assert_eq!(
+            fs::read_to_string(root.join("readme.txt")).unwrap(),
+            "uncommitted\n"
+        );
+    }
+}
+
+#[test]
+fn merge_options_of_the_branch_do_not_stop_the_fast_forward() {
+    let dir = scratch();
+    let (root, other) = pair(dir.path());
+    publish(&other, "new.txt", "new\n");
+    assert!(fetched(&root).success());
+    git(&root, &["config", "branch.main.mergeoptions", "--squash"]);
+    assert!(brought(&root, Confirmation::None).success());
+    assert_eq!(head(&root), head(&other));
+}
+
+#[test]
+fn merge_options_of_the_branch_do_not_stop_the_confirmed_merge_commit() {
+    for options in ["--squash", "--no-commit"] {
+        let dir = scratch();
+        let (root, other) = pair(dir.path());
+        publish(&other, "theirs.txt", "theirs\n");
+        write(&root, "ours.txt", "ours\n");
+        commit(&root, "ours");
+        assert!(fetched(&root).success());
+        git(&root, &["config", "branch.main.mergeoptions", options]);
+        let result = brought(&root, Confirmation::Merge);
+        assert!(result.success(), "{options}: {:?}", result.last_lines);
+        assert_eq!(git(&root, &["rev-parse", "HEAD^2"]), head(&other));
+        assert!(!root.join(".git/MERGE_HEAD").exists(), "{options}");
+    }
+}
+
+/// A repository on `topic`, which tracks `origin/main` and has diverged from it.
+fn diverged_topic(parent: &Path) -> PathBuf {
+    let (root, other) = pair(parent);
+    git(
+        &root,
+        &["switch", "--quiet", "-c", "topic", "--track", "origin/main"],
+    );
+    write(&root, "ours.txt", "ours\n");
+    commit(&root, "ours");
+    publish(&other, "new.txt", "new\n");
+    assert!(fetched(&root).success());
+    assert!(matches!(
+        bring(&root, Confirmation::None),
+        Ok(BringIn::Diverged { .. })
+    ));
+    root
+}
+
+#[test]
+fn a_branch_tracking_the_protected_one_brings_it_in_through_merge_main() {
+    for (protected, settings) in [
+        ("main", "{}\n"),
+        ("trunk", "{\"protectedBranch\": \"trunk\"}\n"),
+    ] {
+        let dir = scratch();
+        let (root, other) = pair(dir.path());
+        git(&other, &["push", "--quiet", "origin", "main:trunk"]);
+        assert!(fetched(&root).success());
+        let upstream = format!("origin/{protected}");
+        git(
+            &root,
+            &["switch", "--quiet", "-c", "topic", "--track", &upstream],
+        );
+        workflow_repo(&root);
+        write(&root, ".claude/gw.json", settings);
+        let before = head(&root);
+        let result = brought(&root, Confirmation::None);
+        assert_eq!(result.last_lines, SCRIPT_SAID, "{protected}");
+        assert_eq!(head(&root), before);
+        let error = bring_in_upstream(
+            &GitCli::default(),
+            &Jobs::new(),
+            &root,
+            &Lookup::default(),
+            Confirmation::Merge,
+            |_| {},
+        )
+        .err()
+        .expect("refused");
+        assert!(
+            matches!(
+                error,
+                SyncError::Interpreter(MissingInterpreter(Interpreter::Python))
+            ),
+            "{error}"
+        );
+        assert_eq!(head(&root), before);
+    }
+}
+
+#[test]
+fn a_diverged_branch_tracking_the_protected_one_is_not_asked_to_confirm() {
+    let dir = scratch();
+    let root = diverged_topic(dir.path());
+    workflow_repo(&root);
+    let before = head(&root);
+    let result = brought(&root, Confirmation::None);
+    assert_eq!(result.last_lines, SCRIPT_SAID);
+    assert_eq!(head(&root), before);
+}
+
+#[test]
+fn settings_that_cannot_name_the_protected_branch_refuse_the_bring_in() {
+    for (settings, why) in [
+        ("{", "EOF"),
+        ("[]", "not a JSON object"),
+        ("{\"protectedBranch\": 3}", "not a branch name"),
+    ] {
+        let dir = scratch();
+        let root = diverged_topic(dir.path());
+        write(&root, ".claude/gw.json", settings);
+        let before = head(&root);
+        let error = bring(&root, Confirmation::Merge).err().expect("refused");
+        assert!(matches!(error, SyncError::Settings(_)), "{error}");
+        assert!(error.to_string().contains(why), "{error}");
+        assert_eq!(head(&root), before);
+    }
+}
+
+#[test]
+fn outside_a_workflow_repo_the_upstream_comes_in_with_git() {
+    let dir = scratch();
+    let root = diverged_topic(dir.path());
+    assert!(brought(&root, Confirmation::Merge).success());
+    assert_eq!(
+        git(&root, &["rev-parse", "HEAD^2"]),
+        git(&root, &["rev-parse", "origin/main"])
+    );
 }

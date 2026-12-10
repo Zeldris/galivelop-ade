@@ -318,6 +318,25 @@ pub(crate) fn is_workflow_repo(root: &Path) -> bool {
     root.join(CONFIG_PATH).is_file()
 }
 
+/// The `protectedBranch` of the settings of the workflow repo at `root`, `main` when they do not name one; the notice
+/// says why they cannot be asked.
+pub(crate) fn protected_branch(root: &Path) -> Result<String, Notice> {
+    let text = read_source(root, CONFIG_PATH, Source::Config)?;
+    let unusable = |why: String| notice(Source::Config, CONFIG_PATH, Problem::Unparseable(why));
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| unusable(error.to_string()))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| unusable("it is not a JSON object".to_owned()))?;
+    match object.get("protectedBranch") {
+        None => Ok("main".to_owned()),
+        Some(serde_json::Value::String(branch)) if !branch.is_empty() => Ok(branch.clone()),
+        Some(_) => Err(unusable(
+            "`protectedBranch` is not a branch name".to_owned(),
+        )),
+    }
+}
+
 /// The task row of the log of the workflow repo at `root`; `None` outside a workflow repo or without a task row.
 pub(crate) fn log_task(root: &Path) -> Option<LogTask> {
     if !is_workflow_repo(root) {
