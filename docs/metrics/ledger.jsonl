@@ -1553,3 +1553,8 @@
 {"agent":"main","branch":"t9-diff","cacheRead":172354,"cacheWrite":653,"date":"2026-12-10","input":6,"model":"claude-sonnet-5-5","output":162,"recorded":"2026-12-10T09:44:36Z","refs":[],"session":"4c093b51"}
 {"agent":"gw-worker","branch":"t9-diff","cacheRead":735130,"cacheWrite":127149,"date":"2026-12-10","input":32,"model":"claude-sonnet-5-5","output":16761,"recorded":"2026-12-10T10:02:09Z","refs":[],"session":"4c093b51"}
 {"agent":"main","branch":"t9-diff","cacheRead":86593,"cacheWrite":689,"date":"2026-12-10","input":4,"model":"claude-sonnet-5-5","output":43,"recorded":"2026-12-10T10:02:09Z","refs":[],"session":"4c093b51"}
+{"agent":"gw-worker","branch":"t9-diff","cacheRead":431483,"cacheWrite":2827,"date":"2026-12-10","input":16,"model":"claude-sonnet-5-5","output":1810,"recorded":"2026-12-10T10:03:05Z","refs":[],"session":"4c093b51"}
+{"agent":"main","branch":"t9-diff","cacheRead":87282,"cacheWrite":1084,"date":"2026-12-10","input":4,"model":"claude-sonnet-5-5","output":409,"recorded":"2026-12-10T10:03:05Z","refs":[],"session":"4c093b51"}
+{"agent":"main","branch":"t9-diff","cacheRead":88366,"cacheWrite":1095,"date":"2026-12-10","input":2,"model":"claude-sonnet-5-5","output":38,"recorded":"2026-12-10T10:03:07Z","refs":[],"session":"4c093b51"}
+{"agent":"gw-worker","branch":"t9-diff","cacheRead":378433,"cacheWrite":4214,"date":"2026-12-10","input":12,"model":"claude-sonnet-5-5","output":2510,"recorded":"2026-12-10T10:03:39Z","refs":[],"session":"4c093b51"}
+{"agent":"main","branch":"t9-diff","cacheRead":89461,"cacheWrite":518,"date":"2026-12-10","input":2,"model":"claude-sonnet-5-5","output":196,"recorded":"2026-12-10T10:03:39Z","refs":[],"session":"4c093b51"}

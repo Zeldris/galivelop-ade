@@ -700,3 +700,23 @@ fn a_gone_session_is_not_forgotten_while_an_action_runs() {
     model.forget_session(&one.id);
     assert!(model.removing(), "the job was what held it");
 }
+
+#[test]
+fn nothing_acts_on_a_session_while_its_removal_is_in_flight() {
+    let dir = scratch();
+    let (mut model, one, _file) = viewing(dir.path(), false);
+    write(&one.worktree, "only-here.txt", "x\n");
+    model.set_commit_message(&one.id, "work".to_owned());
+    model.remove_session(&one.id);
+    assert!(model.removing());
+    model.escape_cleanup();
+    assert!(model.begin_change(&one.id).is_none(), "action refused");
+    assert!(model.begin_commit(&one.id).is_none(), "commit refused");
+    assert!(!model.commit_box(&one.id).committing);
+    // The dirty worktree stays: once the removal answers, it was all that held them.
+    settle(&mut model);
+    assert!(!model.removing());
+    model.begin_commit(&one.id).expect("claimed");
+    model.finish_commit(&one.id, Ok(()));
+    model.begin_change(&one.id).expect("claimed");
+}

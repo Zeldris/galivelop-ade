@@ -1472,9 +1472,11 @@ impl Model {
     }
 
     /// Claims an action on the changes of session `id` and gives its worktree and name; `None` while a turn runs,
-    /// while another action of the session is on its way, or when there is no such session.
+    /// while another action of the session or the removal of its worktree is on its way, or when there is no such
+    /// session.
     pub fn begin_change(&mut self, id: &str) -> Option<(PathBuf, String)> {
-        if self.turn_runs(id) || self.acting.contains(id) {
+        let removing = self.removing.as_deref() == Some(id);
+        if self.turn_runs(id) || self.acting.contains(id) || removing {
             return None;
         }
         let record = self.state.session(id)?;
