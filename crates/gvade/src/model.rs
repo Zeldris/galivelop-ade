@@ -162,6 +162,8 @@ pub struct ChangesStatus {
     pub blocked: bool,
     /// An action is on its way.
     pub busy: bool,
+    /// Its worktree is being removed or forgotten.
+    pub removing: bool,
     /// The last reject can be undone.
     pub undo: bool,
     /// Why the last action failed.
@@ -1465,6 +1467,7 @@ impl Model {
             epoch: self.changes_epoch,
             blocked: self.turn_runs(id),
             busy: self.acting.contains(id),
+            removing: self.removing.as_deref() == Some(id),
             // A reject made while the session ran is forgotten when it ends.
             undo: self.undoable.get(id) == Some(&ended),
             error: self.change_errors.get(id).cloned(),
@@ -1472,9 +1475,11 @@ impl Model {
     }
 
     /// Claims an action on the changes of session `id` and gives its worktree and name; `None` while a turn runs,
-    /// while another action of the session is on its way, or when there is no such session.
+    /// while another action of the session or the removal of its worktree is on its way, or when there is no such
+    /// session.
     pub fn begin_change(&mut self, id: &str) -> Option<(PathBuf, String)> {
-        if self.turn_runs(id) || self.acting.contains(id) {
+        let removing = self.removing.as_deref() == Some(id);
+        if self.turn_runs(id) || self.acting.contains(id) || removing {
             return None;
         }
         let record = self.state.session(id)?;
@@ -2002,8 +2007,11 @@ impl Model {
     }
 
     /// Forgets the listed session with this id when its worktree is gone: git's entry off the UI thread, then the
-    /// record; one at a time, with removals. A worktree that came back is told.
+    /// record; one at a time, with removals. A worktree that came back is told. Not while its changes are acted on.
     pub fn forget_session(&mut self, id: &str) {
+        if self.acting.contains(id) {
+            return;
+        }
         let (None, Some(view)) = (
             &self.removing,
             self.cleanup.as_mut().filter(|view| view.confirm.is_none()),
@@ -2142,7 +2150,11 @@ impl Model {
         }
     }
 
+    /// Not while an action or a commit runs in the session's worktree: the question on screen, if any, stays.
     fn queue_removal(&mut self, id: &str, forced: bool) {
+        if self.acting.contains(id) {
+            return;
+        }
         let (None, Some(view)) = (&self.removing, self.cleanup.as_mut()) else {
             return;
         };
