@@ -24,6 +24,12 @@ pub mod git;
 /// Answering a question of a repo's workflow questions file.
 pub mod questions;
 
+/// Finding the bash and python the workflow's scripts run under.
+pub mod interpreters;
+
+/// Running one Git job per workspace as a child process whose group can be cancelled.
+pub mod job;
+
 /// Listing the repositories of a repos folder.
 pub mod repos;
 

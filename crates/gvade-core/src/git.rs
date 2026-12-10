@@ -1,5 +1,12 @@
 //! Git through the `git` binary, behind the [`Git`] trait (Q-80): no libgit2, no gix.
 
+/// Branches of a workspace: list, switch, create, delete merged.
+pub mod branches;
+/// Environment of fetch and push, and reading their authentication failures.
+pub mod network;
+/// Status of a checkout: branch, upstream, changed paths, merge in progress.
+pub mod status;
+
 use std::error::Error;
 use std::fmt;
 use std::io;
