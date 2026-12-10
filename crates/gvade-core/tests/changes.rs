@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use gvade_core::changes::{
-    self, BaseFallback, Body, ChangesError, FileChange, HunkState, LineKind, ModeChange, Source,
-    Status,
+    self, BaseFallback, Body, ChangesError, FileChange, HunkState, LineKind, Source, Status,
 };
 use gvade_core::git::GitCli;
 
@@ -170,7 +169,7 @@ fn a_mode_change_is_one_line() {
     let script = file(&files, "run.sh");
     assert_eq!(
         script.mode,
-        Some(ModeChange {
+        Some(changes::ModeChange {
             old: 0o100644,
             new: 0o100755
         })
