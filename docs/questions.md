@@ -2314,3 +2314,24 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: accept P-pqw2yy: rows T18 and T27 of docs/roadmap.md name grun status --json (grun.status/0) as their source; deliver with that commit (gvsd deliver --commit)
 - Answer: a
 - Answered: 2026-12-08
+
+## Q-258
+- Refs: T9
+- Status: open
+- Asked: 2026-12-10
+- Question: Retro T9 P1: one gw-reviewer asks both 'what is missing' and 'what breaks across chunks' when the last wave closes the task (saves about 1M tokens per task)?
+- Recommendation: apply
+
+## Q-259
+- Refs: T9
+- Status: open
+- Asked: 2026-12-10
+- Question: Retro T9 P2: at session start use recover.py --state instead of reading docs/handoff.md whole (AGENTS.md steps 1 and 2 merged)?
+- Recommendation: apply
+
+## Q-260
+- Refs: T9
+- Status: open
+- Asked: 2026-12-10
+- Question: Retro T9 P3: add a REVIEW.md rule on jobs that outlive their tab, session or worktree?
+- Recommendation: apply
