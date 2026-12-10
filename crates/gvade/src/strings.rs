@@ -924,6 +924,34 @@ pub const NO_LONGER_CHANGED: &str = "This file is no longer changed; refresh the
 pub const HUNK_ACCEPTED: &str = "✓ accepted";
 pub const NO_NEWLINE: &str = "\\ No newline at end of file";
 
+pub const ACCEPT: &str = "Accept";
+pub const TAKE_BACK: &str = "Take back";
+pub const REJECT: &str = "Reject";
+pub const UNDO_REJECT: &str = "Undo reject";
+pub const CHANGES_BLOCKED: &str =
+    "Accept, reject and undo wait: a turn is running (the agent works or needs your answer)";
+
+/// The name of a hunk for assistive technology.
+pub fn hunk_name(accepted: bool, header: &str) -> String {
+    let state = if accepted { "accepted" } else { "pending" };
+    format!("{state} hunk {header}")
+}
+
+/// The name of a button of the file `path`.
+pub fn file_action_name(verb: &str, path: &str) -> String {
+    format!("{verb} {path}")
+}
+
+/// The name of a button of the hunk named `hunk` in `path`.
+pub fn hunk_action_name(verb: &str, hunk: &str, path: &str) -> String {
+    format!("{verb} {hunk} of {path}")
+}
+
+/// Why an action on the changes did nothing.
+pub fn change_failed(error: &str) -> String {
+    format!("Not done: {error}")
+}
+
 /// Why the changes could not be read.
 pub fn changes_failed(error: &str) -> String {
     format!("Could not read the changes: {error}")

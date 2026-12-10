@@ -54,6 +54,7 @@ impl Component for SessionPane {
                 // Its own key: the input box below is keyed by the bare id, and siblings may not share one.
                 .key(format!("changes {}", view.record.id))
                 .child(ChangesTab {
+                    id: view.record.id.clone(),
                     worktree: view.record.worktree.clone(),
                     base_commit: view.record.base_commit.clone(),
                     base_branch: view.record.base_branch.clone(),
