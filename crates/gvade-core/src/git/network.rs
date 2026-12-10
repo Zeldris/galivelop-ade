@@ -49,6 +49,16 @@ impl GitCli {
     pub fn network_command(&self, dir: &Path, args: &[&str]) -> Result<Command, GitError> {
         let mut command = self.bare_command();
         command.arg("-C").arg(dir).args(args);
+        self.set_network_env(dir, &mut command)?;
+        Ok(command)
+    }
+
+    /// Adds the variables of [`network_env`] for the workspace at `dir` to `command`.
+    pub(crate) fn set_network_env(
+        &self,
+        dir: &Path,
+        command: &mut Command,
+    ) -> Result<(), GitError> {
         let ssh_command = std::env::var_os("GIT_SSH_COMMAND");
         let ssh = std::env::var_os("GIT_SSH");
         command.envs(network_env(
@@ -56,7 +66,7 @@ impl GitCli {
             ssh.as_deref(),
             self.has_ssh_command(dir)?,
         ));
-        Ok(command)
+        Ok(())
     }
 
     fn has_ssh_command(&self, dir: &Path) -> Result<bool, GitError> {

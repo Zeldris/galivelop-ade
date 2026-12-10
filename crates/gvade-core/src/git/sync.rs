@@ -1,0 +1,242 @@
+//! Fetch and bringing in, as jobs (T11, Q-266): the upstream with plain git, a workflow repo's protected branch
+//! through `merge-main.py` (ADR 0007).
+//!
+//! Nothing here asks whether the workspace is trusted: the caller does, before the call. Each public function is the
+//! whole operation, so that check goes ahead of every process it starts. With a merge in progress all are refused.
+
+use std::error::Error;
+use std::fmt;
+use std::path::Path;
+use std::process::Command;
+
+use crate::git::branches::list_branches;
+use crate::git::status::Upstream;
+use crate::git::{Git, GitCli, GitError, Head, REDIRECTING_VARIABLES, line};
+use crate::interpreters::{Lookup, MissingInterpreter};
+use crate::job::{Job, JobError, JobEvent, Jobs};
+use crate::workflow::is_workflow_repo;
+
+/// Relative to the workspace root.
+const MERGE_MAIN: &str = ".claude/gw/scripts/merge-main.py";
+
+/// Why a fetch or a bring in did not start.
+#[derive(Debug)]
+pub enum SyncError {
+    /// A merge waits to be committed or aborted.
+    MergeInProgress,
+    /// `HEAD` is on no branch.
+    Detached,
+    /// The branch tracks nothing, or has no commit yet.
+    NoUpstream { branch: String },
+    /// The upstream's ref does not exist.
+    UpstreamGone { upstream: String },
+    /// The branch names no remote and there is no `origin`.
+    NoRemote,
+    /// The workspace does not use the workflow: it has no protected branch to bring in.
+    NotAWorkflowRepo,
+    /// The workflow's script cannot run.
+    Interpreter(MissingInterpreter),
+    /// The job did not start.
+    Job(JobError),
+    /// Git could not be asked.
+    Git(GitError),
+}
+
+impl fmt::Display for SyncError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MergeInProgress => {
+                f.write_str("a merge is in progress: commit it or abort it first")
+            }
+            Self::Detached => f.write_str("HEAD is detached: switch to a branch first"),
+            Self::NoUpstream { branch } => write!(f, "`{branch}` has no upstream to bring in"),
+            Self::UpstreamGone { upstream } => {
+                write!(f, "the upstream `{upstream}` is gone")
+            }
+            Self::NoRemote => {
+                f.write_str("there is nothing to fetch: no upstream remote and no `origin`")
+            }
+            Self::NotAWorkflowRepo => f.write_str("this repository does not use the workflow"),
+            Self::Interpreter(error) => error.fmt(f),
+            Self::Job(error) => error.fmt(f),
+            Self::Git(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for SyncError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Interpreter(error) => Some(error),
+            Self::Job(error) => Some(error),
+            Self::Git(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<GitError> for SyncError {
+    fn from(error: GitError) -> Self {
+        Self::Git(error)
+    }
+}
+
+impl From<JobError> for SyncError {
+    fn from(error: JobError) -> Self {
+        Self::Job(error)
+    }
+}
+
+impl From<MissingInterpreter> for SyncError {
+    fn from(error: MissingInterpreter) -> Self {
+        Self::Interpreter(error)
+    }
+}
+
+/// What the person has agreed to when bringing in the upstream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirmation {
+    /// Nothing: only a fast-forward.
+    None,
+    /// A merge commit, after hearing that the branches diverged.
+    Merge,
+}
+
+/// What bringing in the upstream did.
+pub enum BringIn {
+    /// Both sides have commits of their own and no merge was confirmed: nothing ran.
+    Diverged { ahead: usize, behind: usize },
+    /// The merge runs as this job; git's refusal or conflict is in its result.
+    Started(Job),
+}
+
+/// `git fetch` of the remote of the current branch, else `origin`, without pruning, as the job of `root`.
+/// [`auth_failure`](crate::git::network::auth_failure) reads an authentication failure from its result.
+pub fn fetch(
+    git: &GitCli,
+    jobs: &Jobs,
+    root: &Path,
+    handler: impl FnMut(JobEvent) + Send + 'static,
+) -> Result<Job, SyncError> {
+    refuse_merging(git, root)?;
+    let remote = remote_to_fetch(git, root)?;
+    // The flag wins over `fetch.prune` and `remote.<name>.prune`.
+    let command = git.network_command(root, &["fetch", "--no-prune", "--", &remote])?;
+    Ok(jobs.start(root, "fetch", command, handler)?)
+}
+
+/// `git merge --ff-only @{u}` as the job of `root`; once `confirmed` says so, `git merge --no-edit @{u}`. It merges
+/// what was last fetched.
+pub fn bring_in_upstream(
+    git: &GitCli,
+    jobs: &Jobs,
+    root: &Path,
+    confirmed: Confirmation,
+    handler: impl FnMut(JobEvent) + Send + 'static,
+) -> Result<BringIn, SyncError> {
+    refuse_merging(git, root)?;
+    let upstream = upstream(git, root)?;
+    let args: &[&str] = match confirmed {
+        Confirmation::None if upstream.ahead > 0 && upstream.behind > 0 => {
+            return Ok(BringIn::Diverged {
+                ahead: upstream.ahead,
+                behind: upstream.behind,
+            });
+        }
+        Confirmation::None => &["merge", "--ff-only", "@{u}"],
+        // `--ff` wins over `merge.ff=only`, which would refuse what the person confirmed.
+        Confirmation::Merge => &["merge", "--ff", "--no-edit", "@{u}"],
+    };
+    // The network variables: a hook, or the lazy fetch of a partial clone, may reach a remote.
+    let command = git.network_command(root, args)?;
+    let job = jobs.start(root, "bring in", command, handler)?;
+    Ok(BringIn::Started(job))
+}
+
+/// Brings the protected branch into the current one through the workflow's `merge-main.py`, as the job of `root`; its
+/// refusals are in the job's result. Without python it is refused, never done with plain git.
+pub fn bring_in_protected(
+    git: &GitCli,
+    jobs: &Jobs,
+    root: &Path,
+    lookup: &Lookup,
+    handler: impl FnMut(JobEvent) + Send + 'static,
+) -> Result<Job, SyncError> {
+    if !is_workflow_repo(root) {
+        return Err(SyncError::NotAWorkflowRepo);
+    }
+    refuse_merging(git, root)?;
+    current_branch(git, root)?;
+    let mut command: Command = lookup.python()?.command();
+    command
+        .args([MERGE_MAIN, "--root", "."])
+        .current_dir(root)
+        // So that its lines and git's arrive in the order they happen.
+        .env("PYTHONUNBUFFERED", "1");
+    for name in REDIRECTING_VARIABLES {
+        command.env_remove(name);
+    }
+    git.set_network_env(root, &mut command)?;
+    Ok(jobs.start(root, "bring in", command, handler)?)
+}
+
+fn refuse_merging(git: &GitCli, root: &Path) -> Result<(), SyncError> {
+    if git.git_path(root, "MERGE_HEAD")?.exists() {
+        Err(SyncError::MergeInProgress)
+    } else {
+        Ok(())
+    }
+}
+
+fn current_branch(git: &GitCli, root: &Path) -> Result<String, SyncError> {
+    match git.head(root)? {
+        Head::Branch(name) => Ok(name),
+        Head::Detached(_) => Err(SyncError::Detached),
+    }
+}
+
+/// The upstream of the current branch, which exists.
+fn upstream(git: &GitCli, root: &Path) -> Result<Upstream, SyncError> {
+    let branch = current_branch(git, root)?;
+    let list = list_branches(git, root)?;
+    let upstream = list
+        .local
+        .into_iter()
+        .chain(list.sessions)
+        .find(|local| local.current)
+        .and_then(|local| local.upstream)
+        .ok_or(SyncError::NoUpstream { branch })?;
+    if upstream.gone {
+        return Err(SyncError::UpstreamGone {
+            upstream: upstream.name,
+        });
+    }
+    Ok(upstream)
+}
+
+/// The remote of the current branch, else `origin`.
+fn remote_to_fetch(git: &GitCli, root: &Path) -> Result<String, SyncError> {
+    if let Head::Branch(branch) = git.head(root)? {
+        let key = format!("branch.{branch}.remote");
+        let args = ["config", "--get", &key];
+        let output = git.run(root, &args)?;
+        match output.status.code() {
+            Some(0) => {
+                let remote = String::from_utf8_lossy(line(&output.stdout)).into_owned();
+                // `.` is this repository: the upstream is a local branch.
+                if remote != "." {
+                    return Ok(remote);
+                }
+            }
+            // 1: the variable is not set.
+            Some(1) => {}
+            _ => return Err(GitCli::rejected(root, &args, &output).into()),
+        }
+    }
+    let remotes = git.read(root, &["remote"])?;
+    String::from_utf8_lossy(&remotes)
+        .lines()
+        .find(|remote| *remote == "origin")
+        .map(str::to_owned)
+        .ok_or(SyncError::NoRemote)
+}
