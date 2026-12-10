@@ -2002,8 +2002,11 @@ impl Model {
     }
 
     /// Forgets the listed session with this id when its worktree is gone: git's entry off the UI thread, then the
-    /// record; one at a time, with removals. A worktree that came back is told.
+    /// record; one at a time, with removals. A worktree that came back is told. Not while its changes are acted on.
     pub fn forget_session(&mut self, id: &str) {
+        if self.acting.contains(id) {
+            return;
+        }
         let (None, Some(view)) = (
             &self.removing,
             self.cleanup.as_mut().filter(|view| view.confirm.is_none()),
@@ -2142,7 +2145,11 @@ impl Model {
         }
     }
 
+    /// Not while an action or a commit runs in the session's worktree: the question on screen, if any, stays.
     fn queue_removal(&mut self, id: &str, forced: bool) {
+        if self.acting.contains(id) {
+            return;
+        }
         let (None, Some(view)) = (&self.removing, self.cleanup.as_mut()) else {
             return;
         };

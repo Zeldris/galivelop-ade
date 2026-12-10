@@ -1546,3 +1546,10 @@
 {"agent":"main","branch":"t9-diff","cacheRead":227630,"cacheWrite":1789,"date":"2026-12-10","input":8,"model":"claude-sonnet-5-5","output":307,"recorded":"2026-12-10T09:34:32Z","refs":["T9"],"session":"4c093b51"}
 {"agent":"gw-reviewer","branch":"t9-diff","cacheRead":28774,"cacheWrite":10584,"date":"2026-12-10","input":2,"model":"claude-opus-5-5","output":378,"recorded":"2026-12-10T09:34:38Z","refs":["T9"],"session":"4c093b51"}
 {"agent":"main","branch":"t9-diff","cacheRead":76958,"cacheWrite":646,"date":"2026-12-10","input":2,"model":"claude-sonnet-5-5","output":189,"recorded":"2026-12-10T09:34:38Z","refs":["T9"],"session":"4c093b51"}
+{"agent":"gw-reviewer","branch":"t9-diff","cacheRead":820134,"cacheWrite":30000,"date":"2026-12-10","input":28,"model":"claude-opus-5-5","output":5771,"recorded":"2026-12-10T09:40:22Z","refs":[],"session":"4c093b51"}
+{"agent":"main","branch":"t9-diff","cacheRead":398585,"cacheWrite":5138,"date":"2026-12-10","input":12,"model":"claude-sonnet-5-5","output":2016,"recorded":"2026-12-10T09:40:22Z","refs":[],"session":"4c093b51"}
+{"agent":"main","branch":"t9-diff","cacheRead":251676,"cacheWrite":2412,"date":"2026-12-10","input":8,"model":"claude-sonnet-5-5","output":1670,"recorded":"2026-12-10T09:41:28Z","refs":[],"session":"4c093b51"}
+{"agent":"gw-worker","branch":"t9-diff","cacheRead":4476,"cacheWrite":8779,"date":"2026-12-10","input":2,"model":"claude-sonnet-5-5","output":572,"recorded":"2026-12-10T09:44:36Z","refs":[],"session":"4c093b51"}
+{"agent":"main","branch":"t9-diff","cacheRead":172354,"cacheWrite":653,"date":"2026-12-10","input":6,"model":"claude-sonnet-5-5","output":162,"recorded":"2026-12-10T09:44:36Z","refs":[],"session":"4c093b51"}
+{"agent":"gw-worker","branch":"t9-diff","cacheRead":735130,"cacheWrite":127149,"date":"2026-12-10","input":32,"model":"claude-sonnet-5-5","output":16761,"recorded":"2026-12-10T10:02:09Z","refs":[],"session":"4c093b51"}
+{"agent":"main","branch":"t9-diff","cacheRead":86593,"cacheWrite":689,"date":"2026-12-10","input":4,"model":"claude-sonnet-5-5","output":43,"recorded":"2026-12-10T10:02:09Z","refs":[],"session":"4c093b51"}

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use common::*;
 use freya::prelude::*;
 use freya_testing::prelude::*;
-use gvade::model::Model;
+use gvade::model::{ChangeKind, Model};
 use gvade::strings;
 use gvade::views::changes::ChangesView;
 use gvade::views::cleanup::CleanupView;
@@ -413,8 +413,21 @@ fn pane_under_cleanup(model: Model) -> TestingRunner {
             let taken = model.borrow_mut().take();
             let shared = use_state(|| taken.expect("the model is taken once"));
             use_provide_context(move || shared);
+            let mut ending = shared;
             rect()
                 .expanded()
+                // F8 ends the job on the changes of "work"; a key, as the cleanup view covers the window.
+                .on_global_key_down(move |event: Event<KeyboardEventData>| {
+                    if event.key != Key::Named(NamedKey::F8) {
+                        return;
+                    }
+                    let mut model = ending.write();
+                    if model.commit_box("id-work").committing {
+                        model.finish_commit("id-work", Ok(()));
+                    } else {
+                        model.finish_change("id-work", ChangeKind::Other, Ok(()));
+                    }
+                })
                 .child(SessionPane)
                 .maybe_child(shared.read().cleanup().is_some().then_some(CleanupView))
         },
@@ -457,4 +470,73 @@ fn a_session_without_its_worktree_gets_no_changes_control_in_the_cleanup_view() 
     assert!(bounds(&runner, &strings::cleanup_remove_named("lost")).is_some());
     assert!(bounds(&runner, &strings::cleanup_changes_named("kept")).is_some());
     assert!(bounds(&runner, &strings::cleanup_changes_named("lost")).is_none());
+}
+
+fn disabled(runner: &TestingRunner, name: &str) -> bool {
+    runner
+        .find(|_, element| {
+            let accessibility = element.accessibility();
+            let label = accessibility.builder.label()?;
+            (label == name).then(|| accessibility.builder.is_disabled())
+        })
+        .unwrap_or_else(|| panic!("{name:?} missing"))
+}
+
+fn end_the_job(runner: &mut TestingRunner) {
+    runner.press_key(Key::Named(NamedKey::F8));
+    runner.sync_and_update();
+    runner.sync_and_update();
+}
+
+#[test]
+fn remove_and_forget_are_off_while_the_session_is_worked_on_and_say_why() {
+    for (commit_job, gone) in [(false, false), (true, false), (false, true)] {
+        let lost: &[&str] = if gone { &["work"] } else { &[] };
+        let (mut model, _dir) = cleanup_open(&["work", "other"], lost);
+        if commit_job {
+            model.set_commit_message("id-work", "words".to_owned());
+            model.begin_commit("id-work").expect("claimed");
+        } else {
+            model.begin_change("id-work").expect("claimed");
+        }
+        let mut runner = pane_under_cleanup(model);
+        let why = strings::cleanup_busy("work");
+        assert!(shows(&runner, &why), "commit {commit_job}");
+        assert!(!shows(&runner, &strings::cleanup_busy("other")));
+        assert!(disabled(
+            &runner,
+            &strings::cleanup_remove_busy_named("work")
+        ));
+        assert!(!disabled(&runner, &strings::cleanup_remove_named("other")));
+        if gone {
+            assert!(disabled(
+                &runner,
+                &strings::cleanup_forget_busy_named("work")
+            ));
+        }
+        end_the_job(&mut runner);
+        assert!(!shows(&runner, &why), "commit {commit_job}");
+        assert!(!disabled(&runner, &strings::cleanup_remove_named("work")));
+        if gone {
+            assert!(!disabled(&runner, &strings::cleanup_forget_named("work")));
+        }
+    }
+}
+
+#[test]
+fn remove_anyway_is_off_while_the_session_is_worked_on_and_says_why() {
+    let (mut model, _dir) = cleanup_open(&["work"], &[]);
+    model.remove_session("id-work");
+    settle(&mut model);
+    assert!(model.cleanup().expect("open").confirm.is_some());
+    model.begin_change("id-work").expect("claimed");
+    let mut runner = pane_under_cleanup(model);
+    assert!(shows(&runner, &strings::cleanup_busy("work")));
+    assert!(disabled(
+        &runner,
+        &strings::cleanup_force_busy_named("work")
+    ));
+    end_the_job(&mut runner);
+    assert!(!shows(&runner, &strings::cleanup_busy("work")));
+    assert!(!disabled(&runner, strings::CLEANUP_FORCE));
 }

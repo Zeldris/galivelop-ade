@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::SystemTime;
 
 use common::*;
-use gvade::model::Model;
+use gvade::model::{ChangeKind, Model};
 use gvade::sessions::started_after;
 use gvade_core::agent::acp::{
     PermissionOption, PermissionOptionKind, RequestPermissionRequest, SessionId, ToolCallUpdate,
@@ -639,4 +639,64 @@ fn a_live_pid_that_started_after_the_session_is_offered_as_stale() {
         }
         assert_eq!(offered, usize::from(!before), "started before {before}");
     }
+}
+
+#[test]
+fn nothing_is_removed_while_an_action_or_a_commit_runs_in_the_session() {
+    for commit_job in [false, true] {
+        let dir = scratch();
+        let (mut model, one, _file) = viewing(dir.path(), false);
+        if commit_job {
+            model.set_commit_message(&one.id, "work".to_owned());
+            model.begin_commit(&one.id).expect("claimed");
+        } else {
+            model.begin_change(&one.id).expect("claimed");
+        }
+        model.remove_session(&one.id);
+        assert!(!model.has_jobs(), "commit {commit_job}: refused");
+        assert!(!model.removing(), "commit {commit_job}");
+        // The same call goes through once the job ends: the job was what held it.
+        if commit_job {
+            model.finish_commit(&one.id, Ok(()));
+        } else {
+            model.finish_change(&one.id, ChangeKind::Other, Ok(()));
+        }
+        model.remove_session(&one.id);
+        assert!(model.removing(), "commit {commit_job}: queued");
+        settle(&mut model);
+        assert!(!one.worktree.exists(), "commit {commit_job}");
+    }
+}
+
+#[test]
+fn a_forced_removal_waits_for_the_action_and_the_question_stays() {
+    let dir = scratch();
+    let (mut model, one, _file) = viewing(dir.path(), false);
+    write(&one.worktree, "only-here.txt", "x\n");
+    model.remove_session(&one.id);
+    settle(&mut model);
+    model.begin_change(&one.id).expect("claimed");
+    model.confirm_removal(&one.id);
+    assert!(!model.has_jobs(), "refused");
+    assert!(model.cleanup().expect("open").confirm.is_some());
+    model.finish_change(&one.id, ChangeKind::Other, Ok(()));
+    model.confirm_removal(&one.id);
+    assert!(model.removing(), "the job was what held it");
+    settle(&mut model);
+    assert!(!one.worktree.exists());
+}
+
+#[test]
+fn a_gone_session_is_not_forgotten_while_an_action_runs() {
+    let dir = scratch();
+    let (mut model, one, _file) = viewing(dir.path(), false);
+    std::fs::remove_dir_all(&one.worktree).expect("removed");
+    model.open_cleanup(&one.workspace_root);
+    settle(&mut model);
+    model.begin_change(&one.id).expect("claimed");
+    model.forget_session(&one.id);
+    assert!(!model.has_jobs(), "refused");
+    model.finish_change(&one.id, ChangeKind::Other, Ok(()));
+    model.forget_session(&one.id);
+    assert!(model.removing(), "the job was what held it");
 }

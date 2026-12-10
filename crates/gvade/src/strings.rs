@@ -513,6 +513,26 @@ pub fn cleanup_remove_named(name: &str) -> String {
     format!("Remove {name}")
 }
 
+/// Why a session cannot be removed or forgotten while an action on its changes or a commit runs.
+pub fn cleanup_busy(name: &str) -> String {
+    format!("{name} cannot be removed until the work on its changes ends.")
+}
+
+/// The disabled Remove button of a busy session, for assistive technology.
+pub fn cleanup_remove_busy_named(name: &str) -> String {
+    format!("Remove {name}: off until the work on its changes ends")
+}
+
+/// The disabled Remove anyway button of a busy session, for assistive technology.
+pub fn cleanup_force_busy_named(name: &str) -> String {
+    format!("Remove {name} anyway: off until the work on its changes ends")
+}
+
+/// The disabled Forget button of a busy session, for assistive technology.
+pub fn cleanup_forget_busy_named(name: &str) -> String {
+    format!("Forget {name}: off until the work on its changes ends")
+}
+
 fn refusals(reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
     use gvade_core::session::cleanup::Refusal;
     let told: Vec<String> = reasons
