@@ -302,3 +302,4 @@ What is still open; the log only points here. Add and remove items in this file.
 - `merge-main.py` warns a non-protected branch tracking `origin/<protected>` to `--unset-upstream`, which the ADE shows although it is its way in: handle in B1/B2.
 - For A3d: `bring_in_upstream` can start repo code (`merge-main.py`), not only hooks; it needs the trust gate.
 - A local upstream on the protected branch (`branch.<b>.remote = .`) still merges with plain git.
+- A person's `pull.twohead=ours` also sets `git merge`'s default strategy, so a confirmed bring in may drop what the upstream brings (read from git's behaviour, not tested).
