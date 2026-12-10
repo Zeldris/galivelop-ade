@@ -5,6 +5,10 @@ What is still open; the log only points here. Add and remove items in this file.
 ## Pending
 
 - T7: before opening a PR, run `clippy` for the Windows target too (`bash tools/cargo.sh clippy -p gvade-core --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`): an unused `mut` outside Unix reached PR #10's Windows run.
+- Public docs review, minor: `CHANGELOG.md` has a `0.0.0 (untagged)` heading with no link target; add one when `v0.0.0` or `v0.1.0` is tagged.
+- Public docs review, minor: `CHANGELOG.md` lists T8 as added while `docs/roadmap.md` on `version/0.1.0` still shows it `pending`; fix the roadmap row there.
+- Public docs review, minor: `CONTRIBUTING.md` branch flow does not mention the docs-only exception that goes straight to `main`; decide whether to name it.
+- Public docs review, minor: the log's `Phase / task` row on `main` still describes the 0.0 release; refresh it at the next `main` log edit.
 - T1 Windows figures: the person runs the `measure` script of `spike/t1-footprint` on another machine with Windows (Q-48); not blocking T2, the MVP is Linux.
 - T16: pin the release runner to `ubuntu-24.04` (not `ubuntu-latest`) so host binaries keep glibc at or below SteamOS's 2.43 (ADR 0006).
 - T8 · Q-209 (decided 2026-12-07, when the ADE versions close): a real test with Codex (codex-acp) in the ADE, looking for a way to make every Codex command ask (execpolicy rules, hooks, a newer approval policy) so it leaves read-only mode; until then Codex runs read-only. The first MVP is Claude; the other agents follow step by step.

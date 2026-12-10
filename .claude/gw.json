@@ -353,7 +353,8 @@
   "gitignoreCommon": true,
   "content": [
     "^docs/",
-    "^(README|GLOSSARY|REVIEW|CLAUDE|AGENTS|CHANGELOG|CREDITS)(\\.[a-z]{2})?\\.md$",
+    "^(README|GLOSSARY|REVIEW|CLAUDE|AGENTS|CHANGELOG|CREDITS|CONTRIBUTING|SECURITY)(\\.[a-z]{2})?\\.md$",
+    "^\\.github/(ISSUE_TEMPLATE/.*|PULL_REQUEST_TEMPLATE)\\.(md|yml)$",
     "^\\.claude/skills/.*\\.md$",
     "^\\.agents/skills/.*\\.md$"
   ],
