@@ -4,6 +4,8 @@
 pub mod branches;
 /// Environment of fetch and push, and reading their authentication failures.
 pub mod network;
+/// Push and push as WIP, as jobs.
+pub mod push;
 /// Status of a checkout: branch, upstream, changed paths, merge in progress.
 pub mod status;
 /// Fetch and bringing in the upstream or the protected branch, as jobs.
