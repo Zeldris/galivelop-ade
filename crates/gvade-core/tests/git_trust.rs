@@ -565,3 +565,135 @@ fn listing_an_untrusted_repository_runs_nothing_its_config_names() {
         "the gate ran a program of the repo's config"
     );
 }
+
+/// A session worktree of `root` named `name`, checked out from its `HEAD` on a branch of its own.
+fn session(dir: &Path, root: &Path, name: &str) -> PathBuf {
+    let worktree = dir.join(name);
+    let branch = format!("agent/{name}");
+    git(
+        root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            &branch,
+            &worktree.to_string_lossy(),
+        ],
+    );
+    worktree
+}
+
+/// A workflow repo whose agents load `AGENTS.md`, `CLAUDE.md` and `.claude/settings.json`, all committed.
+fn workflow_repo(dir: &Path) -> PathBuf {
+    let root = repo(dir, "work");
+    write(&root, "AGENTS.md", "agents\n");
+    write(&root, "CLAUDE.md", "claude\n");
+    write(&root, ".claude/settings.json", "{}\n");
+    write(&root, ".claude/gw.json", "{}\n");
+    commit(&root, "workflow");
+    root
+}
+
+#[test]
+fn trusting_a_session_keeps_the_workspace_trusted_for_git_and_back() {
+    let dir = scratch();
+    let root = workflow_repo(dir.path());
+    let first = session(dir.path(), &root, "one");
+    let store = store(dir.path());
+    let Gate::Ask(shown) = store.gate_with_worktree(&root, &first).expect("a gate") else {
+        panic!("an untrusted session asks");
+    };
+    store.record(&shown).expect("records");
+    // The session's worktree entries are not the workspace's: git there is let through.
+    let gate = store.git_gate(&root).expect("a gate");
+    assert!(
+        matches!(gate, GitGate::Trusted(_)),
+        "{:?}",
+        gate.proof().err()
+    );
+
+    // Trusting a change from the workspace's git gate keeps the worktree's entries: the next session does not ask.
+    write(&root, ".claude/gw.json", "{\"log\": \"x\"}\n");
+    let shown = asked(&store, &root);
+    assert_eq!(
+        shown.reason(),
+        "trusted files changed: .claude/gw.json (changed)"
+    );
+    store.record(&shown).expect("records");
+    let second = session(dir.path(), &root, "two");
+    assert!(matches!(
+        store.gate_with_worktree(&root, &second),
+        Ok(Gate::Trusted)
+    ));
+}
+
+#[test]
+fn an_agent_editing_its_own_files_in_the_worktree_does_not_hold_back_git_there() {
+    let dir = scratch();
+    let root = workflow_repo(dir.path());
+    let worktree = session(dir.path(), &root, "one");
+    let store = store(dir.path());
+    let Gate::Ask(shown) = store.gate_with_worktree(&root, &worktree).expect("a gate") else {
+        panic!("an untrusted session asks");
+    };
+    store.record(&shown).expect("records");
+    write(&worktree, "AGENTS.md", "edited by the agent\n");
+    write(&worktree, "CLAUDE.md", "edited by the agent\n");
+    fs::remove_file(worktree.join(".claude/settings.json")).expect("removed");
+    let gate = store
+        .git_gate_with_worktree(&root, &worktree)
+        .expect("a gate");
+    assert!(
+        matches!(gate, GitGate::Trusted(_)),
+        "{:?}",
+        gate.proof().err()
+    );
+    // The agents' gate still sees those edits.
+    assert!(matches!(
+        store.gate_with_worktree(&root, &worktree),
+        Ok(Gate::Ask(_))
+    ));
+
+    // What git runs in the worktree, and the workspace's own files, still hold it back.
+    let refusal = |store: &TrustStore| {
+        store
+            .git_gate_with_worktree(&root, &worktree)
+            .expect("a gate")
+            .proof()
+            .expect_err("held back")
+            .to_string()
+    };
+    write(&worktree, ".claude/gw.json", "{\"log\": \"x\"}\n");
+    let error = refusal(&store);
+    assert!(
+        error.contains("trusted files changed: //worktree/.claude/gw.json (changed)"),
+        "{error}"
+    );
+    fs::remove_file(worktree.join(".claude/gw.json")).expect("removed");
+    let error = refusal(&store);
+    assert!(
+        error.contains("trusted files changed: //worktree/.claude/gw.json (gone)"),
+        "{error}"
+    );
+    write(&worktree, ".claude/gw.json", "{}\n");
+    write(&root, "AGENTS.md", "changed in the workspace\n");
+    let error = refusal(&store);
+    assert!(
+        error.contains("trusted files changed: AGENTS.md (changed)"),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hooks_path_through_a_link_and_up_is_listed_where_git_reaches_it() {
+    let dir = scratch();
+    let root = repo(dir.path(), "work");
+    write(&root, "deep/sub/keep", "x\n");
+    write(&root, "deep/hooks/pre-commit", "true\n");
+    write(&root, "hooks/pre-commit", "true\n");
+    std::os::unix::fs::symlink(root.join("deep/sub"), root.join("link")).expect("a link");
+    // `link/..` is `deep`, the link target's parent, not the folder that holds the link.
+    git(&root, &["config", "core.hooksPath", "link/../hooks"]);
+    assert_eq!(listed(dir.path(), &root), vec!["deep/hooks"]);
+}

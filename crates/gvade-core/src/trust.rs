@@ -262,7 +262,7 @@ fn hooks_folder(git: &GitCli, root: &Path) -> Hooks {
         return Hooks::Unset;
     }
     let joined = root.join(&value);
-    let relative = match lexical(&joined).strip_prefix(root) {
+    let relative = match resolved(&joined).strip_prefix(root) {
         Ok(relative) => Some(relative.to_owned()),
         // Through a link from outside, or a form the canonical root does not share (Windows' `\\?\`).
         Err(_) => fs::canonicalize(&joined)
@@ -277,6 +277,31 @@ fn hooks_folder(git: &GitCli, root: &Path) -> Hooks {
         ),
         Some(relative) => Hooks::Inside(slashes(&relative)),
     }
+}
+
+/// Where `path` leads as git reaches it: the deepest folder on the way that exists, made canonical (a link on the
+/// way is followed, so `link/../x` is `x` beside the link's target, not beside the link), then the rest by name.
+/// A last part that exists is not followed itself: a hooks folder that is a link stays named where it is, so a
+/// link leaving the workspace is listed with its outside marker rather than dropped.
+fn resolved(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let parts: Vec<Component> = path.components().collect();
+    let last_named = matches!(parts.last(), Some(Component::Normal(_)));
+    let ancestors = if last_named {
+        parts.len() - 1
+    } else {
+        parts.len()
+    };
+    for depth in (0..=ancestors).rev() {
+        let head: PathBuf = parts[..depth].iter().collect();
+        let Ok(mut out) = fs::canonicalize(&head) else {
+            continue;
+        };
+        // Nothing past `head` exists, so no link is left to follow: the rest is resolved by name.
+        out.extend(&parts[depth..]);
+        return lexical(&out);
+    }
+    lexical(path)
 }
 
 /// `path` with its `.` and `..` resolved by name, without following links.
@@ -756,6 +781,43 @@ pub struct Shown {
     list: Vec<AgentFiles>,
     status: Status,
     error: Option<TrustError>,
+    scope: Scope,
+}
+
+/// Which entries of a workspace's trusted list a gate compares, and so which ones trusting what it shows replaces:
+/// the others are kept as they were.
+#[derive(Debug, Clone)]
+enum Scope {
+    /// Every entry: the agents' gates.
+    All,
+    /// The workspace's own entries: a git operation in the workspace does not run what a session worktree holds.
+    Workspace,
+    /// The workspace's entries and the [`GIT`] group of the session worktree (its current paths, given with
+    /// [`WORKTREE`]): what the agent edits in its worktree for itself does not hold back git there.
+    GitWorktree(BTreeSet<String>),
+}
+
+impl Scope {
+    fn covers(&self, path: &str) -> bool {
+        match (self, path.strip_prefix(WORKTREE)) {
+            (_, None) | (Self::All, _) => true,
+            (Self::Workspace, Some(_)) => false,
+            // A workflow path or the hooks note that is gone is still compared, as gone.
+            (Self::GitWorktree(git), Some(relative)) => {
+                git.contains(path)
+                    || relative == "core.hooksPath"
+                    || WORKFLOW_PATHS.contains(&relative)
+            }
+        }
+    }
+
+    /// The entries of `trusted` this scope compares.
+    fn of(&self, trusted: BTreeMap<String, String>) -> BTreeMap<String, String> {
+        trusted
+            .into_iter()
+            .filter(|(path, _)| self.covers(path))
+            .collect()
+    }
 }
 
 impl Shown {
@@ -975,9 +1037,16 @@ impl TrustStore {
     /// The status of `current` in `workspace`. A trust file that cannot be used counts as no trust and its error is
     /// returned beside the status.
     pub fn check(&self, workspace: &Path, current: &[AgentFiles]) -> Checked {
+        self.check_in(workspace, current, &Scope::All)
+    }
+
+    fn check_in(&self, workspace: &Path, current: &[AgentFiles], scope: &Scope) -> Checked {
         match self.trusted(workspace) {
             Ok(trusted) => Checked {
-                status: compare(trusted.as_ref(), &flatten(current)),
+                status: compare(
+                    trusted.map(|trusted| scope.of(trusted)).as_ref(),
+                    &flatten(current),
+                ),
                 error: None,
             },
             Err(error) => Checked {
@@ -1026,7 +1095,7 @@ impl TrustStore {
         workspace: &Path,
         worktree: Option<&Path>,
     ) -> Result<GitGate, TrustError> {
-        let (gate, root, tree) = self.listed(workspace, worktree)?;
+        let (gate, root, tree) = self.listed(workspace, worktree, true)?;
         Ok(match gate {
             Gate::Trusted => GitGate::Trusted(TrustProof {
                 workspace: root,
@@ -1037,14 +1106,17 @@ impl TrustStore {
     }
 
     fn gate_in(&self, workspace: &Path, worktree: Option<&Path>) -> Result<Gate, TrustError> {
-        self.listed(workspace, worktree).map(|(gate, ..)| gate)
+        self.listed(workspace, worktree, false)
+            .map(|(gate, ..)| gate)
     }
 
-    /// The gate, with the canonical paths of the workspace and of the worktree.
+    /// The gate, with the canonical paths of the workspace and of the worktree. For a `git` operation the worktree
+    /// adds only its [`GIT`] group, and with no worktree the worktree's trusted entries are not compared.
     fn listed(
         &self,
         workspace: &Path,
         worktree: Option<&Path>,
+        git: bool,
     ) -> Result<(Gate, PathBuf, Option<PathBuf>), TrustError> {
         let as_workspace = |path: &Path| {
             let path = path.to_owned();
@@ -1053,20 +1125,33 @@ impl TrustStore {
         let root = fs::canonicalize(workspace).map_err(as_workspace(workspace))?;
         let mut current = self.current_list(&root).map_err(as_workspace(workspace))?;
         let mut tree = None;
+        let mut scope = if git { Scope::Workspace } else { Scope::All };
         if let Some(worktree) = worktree {
             let canonical = fs::canonicalize(worktree).map_err(as_workspace(worktree))?;
-            let listed = self
+            let mut listed = self
                 .current_list(&canonical)
                 .map_err(as_workspace(worktree))?;
+            if git {
+                listed.retain(|group| group.agent == GIT);
+            }
             tree = Some(canonical);
-            current.extend(listed.into_iter().map(|mut agent| {
-                for file in &mut agent.files {
+            current.extend(listed.into_iter().map(|mut group| {
+                for file in &mut group.files {
                     file.path = format!("{WORKTREE}{}", file.path);
                 }
-                agent
+                group
             }));
+            if git {
+                let paths = current.iter().flat_map(|group| &group.files);
+                scope = Scope::GitWorktree(
+                    paths
+                        .filter(|file| file.path.starts_with(WORKTREE))
+                        .map(|file| file.path.clone())
+                        .collect(),
+                );
+            }
         }
-        let checked = self.check(&root, &current);
+        let checked = self.check_in(&root, &current, &scope);
         let gate = match checked.status {
             Status::Trusted => Gate::Trusted,
             status => Gate::Ask(Shown {
@@ -1074,6 +1159,7 @@ impl TrustStore {
                 list: current,
                 status,
                 error: checked.error,
+                scope,
             }),
         };
         Ok((gate, root, tree))
@@ -1092,7 +1178,8 @@ impl TrustStore {
         Ok(current)
     }
 
-    /// Records the list the dialog showed as the trusted list of its workspace, under the canonical path the gate
+    /// Records the list the dialog showed as the trusted list of its workspace (the entries its gate did not
+    /// compare, such as a session worktree's for a git operation in the workspace, are kept), under the canonical path the gate
     /// found (not made canonical again: a path swapped for a link since then does not move the list to another
     /// workspace), through a temporary file renamed over the old one. A trust file that cannot be used is renamed
     /// `*.bad` and replaced by one with this workspace alone.
@@ -1112,7 +1199,14 @@ impl TrustStore {
                 }
             }
         };
-        stored.workspaces.insert(key, flatten(&shown.list));
+        // The entries the gate did not compare stay as they were trusted.
+        let kept = stored.workspaces.remove(&key).unwrap_or_default();
+        let mut list: BTreeMap<String, String> = kept
+            .into_iter()
+            .filter(|(path, _)| !shown.scope.covers(path))
+            .collect();
+        list.extend(flatten(&shown.list));
+        stored.workspaces.insert(key, list);
         let content =
             serde_json::to_vec_pretty(&stored).map_err(|error| write(io::Error::other(error)))?;
         self.replace(&content).map_err(write)

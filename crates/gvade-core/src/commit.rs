@@ -1,7 +1,7 @@
 //! Committing what is accepted in a session's worktree (T9, Q-254), and the message the commit box starts with.
 //!
-//! The commit is a plain `git commit` through [`GitCli`], never with `--no-verify`: the repo's own hooks run, which
-//! is safe because a session only exists past T8's trust gate. Only the index is committed, so pending hunks stay in
+//! The commit is a plain `git commit` through [`GitCli`], never with `--no-verify`: the repo's own hooks run, so it
+//! takes a [`TrustProof`] only the trust gate makes and checks it covers the worktree before git starts (Q-263). Only the index is committed, so pending hunks stay in
 //! the worktree.
 
 use crate::trust::TrustProof;

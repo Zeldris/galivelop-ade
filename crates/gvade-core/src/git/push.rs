@@ -2,8 +2,8 @@
 //! branch's own name; in a workflow repo, a push to `origin` under that name goes through `push.sh` (ADR 0007).
 //!
 //! Nothing here forces or skips a hook, and a workflow repo's protected branch is never a destination. The remote and
-//! the refspec are always explicit, and the person's settings that could widen them are overridden. Nothing here asks
-//! whether the workspace is trusted: the caller does, before the call.
+//! the refspec are always explicit, and the person's settings that could widen them are overridden. Each push takes
+//! a [`TrustProof`] only the trust gate makes and checks it covers its checkout before any process starts (Q-263).
 
 use crate::trust::TrustProof;
 use std::error::Error;

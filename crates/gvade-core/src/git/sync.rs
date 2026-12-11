@@ -1,8 +1,8 @@
 //! Fetch and bringing in, as jobs (T11, Q-266): the upstream with plain git, a workflow repo's protected branch
 //! through `merge-main.py` (ADR 0007).
 //!
-//! Nothing here asks whether the workspace is trusted: the caller does, before the call. Each public function is the
-//! whole operation, so that check goes ahead of every process it starts. With a merge in progress all are refused.
+//! Each public function is the whole operation: it takes a [`TrustProof`] only the trust gate makes and checks it
+//! covers its checkout ahead of every process it starts (Q-263). With a merge in progress all are refused.
 
 use crate::trust::TrustProof;
 use std::error::Error;

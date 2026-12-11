@@ -2,8 +2,8 @@
 //! ADE's last merge job made, both as jobs.
 //!
 //! A merge job is one started through `start_merge`. Which commit it made is remembered by [`Jobs`], so for as long
-//! as the ADE runs; without that memory nothing is undone. Nothing here asks whether the workspace is trusted: the
-//! caller does, before the call.
+//! as the ADE runs; without that memory nothing is undone. Abort and undo
+//! take a [`TrustProof`] only the trust gate makes and check it covers their checkout before any process (Q-263).
 
 use crate::trust::TrustProof;
 use std::error::Error;

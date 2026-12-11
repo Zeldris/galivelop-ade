@@ -1,7 +1,7 @@
 //! The check of a workflow repo as a job (T11, Q-273): `check.sh`, whose closing `CHECK ok|FAILED:` line is kept with
 //! the commit it ran on.
 //!
-//! Nothing here asks whether the workspace is trusted: the caller does, before the call. With a merge in progress it
+//! It takes a [`TrustProof`] only the trust gate makes and checks it covers its checkout before any process (Q-263). With a merge in progress it
 //! is refused (Q-279).
 
 use crate::trust::TrustProof;

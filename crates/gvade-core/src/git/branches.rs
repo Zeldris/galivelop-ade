@@ -1,8 +1,8 @@
 //! Branches of a workspace: list, switch, create from `HEAD`, delete merged (T11, Q-265, Q-277).
 //!
 //! A branch of a session or of another worktree is listed apart and is never switched to or deleted here: the cleanup
-//! view owns it. Nothing here asks whether the workspace is trusted: the caller does, before the calls that change it,
-//! as these run the repository's hooks.
+//! view owns it. The calls that change it run the repository's hooks: each takes a [`TrustProof`] only the trust gate
+//! makes and checks it covers its checkout before any process starts (Q-263).
 
 use crate::trust::TrustProof;
 use std::error::Error;
