@@ -279,6 +279,42 @@ fn an_ended_session_is_merged_from_its_pane() {
 }
 
 #[test]
+fn switching_between_ended_sessions_gives_the_box_the_message_of_the_one_shown() {
+    let place = place();
+    let made = create_session(&GitCli::default(), &place.root, "s2").expect("a session");
+    write(&made.worktree, "second.txt", "second\n");
+    commit(&made.worktree, "second work");
+    let second = SessionRecord {
+        id: "id-2".to_owned(),
+        name: made.name,
+        worktree: made.worktree,
+        branch: made.branch,
+        base_commit: made.base_commit,
+        base_branch: made.base_branch,
+        ..place.record.clone()
+    };
+    let mut state = place.state_file.load().expect("loads").state;
+    state.add_session(second.clone());
+    place.state_file.save(&state).expect("saved");
+    place.trust();
+    let mut window = start(&place);
+    open_pane(&mut window, &place);
+    assert!(present(&window, &strings::merge_box_named("s1")));
+    let line = format!(
+        "{}, {}",
+        second.name,
+        strings::session_state(Shown::of(&second))
+    );
+    window.press(&line);
+    window.press(&strings::merge_now_named(&second.name));
+    window.wait("Merge done");
+    let last = merge_commit_of(&place);
+    assert!(last.contains(&format!("Merge {}", second.branch)), "{last}");
+    assert!(!last.contains(&place.record.branch), "{last}");
+    assert!(place.root.join("second.txt").exists());
+}
+
+#[test]
 fn a_refused_merge_shows_the_reason_in_the_box_and_changes_nothing() {
     let place = place();
     place.trust();

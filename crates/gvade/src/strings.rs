@@ -1148,6 +1148,11 @@ pub const UNDO_REJECT: &str = "Undo reject";
 pub const CHANGES_REMOVING: &str =
     "Accept, reject, undo and commit wait: the session's worktree is being removed";
 pub const CHANGES_BLOCKED: &str = "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)";
+pub const CHANGES_BLOCKED_BY_JOB: &str =
+    "Accept, reject, undo and commit wait: a git job is running in this workspace";
+/// Why a git job is refused while an action on the workspace's changes runs in the same checkout.
+pub const GIT_WAITS_CHANGES: &str =
+    "An accept, reject, undo or commit is running in this workspace; try again when it ends";
 
 /// The commit box of the Changes tab (T9 done-when 13).
 pub const COMMIT_BOX: &str = "Commit box";

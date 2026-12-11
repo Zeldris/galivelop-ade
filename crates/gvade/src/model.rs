@@ -406,7 +406,7 @@ pub enum FolderReport<'a> {
 pub struct ChangesStatus {
     /// Goes up each time the changes are to be read again (F5, window focus, an action).
     pub epoch: u64,
-    /// A turn runs: working or needs input.
+    /// A turn runs (working or needs input) or, for the workspace's own view, a git job runs in its checkout.
     pub blocked: bool,
     /// An action is on its way.
     pub busy: bool,
@@ -2051,6 +2051,11 @@ impl Model {
             self.git_refused(&root, Some(action), why);
             return;
         }
+        // An accept, reject, undo or commit in the same checkout is on its way: a job would race it (finding B2d).
+        if self.acting.contains(&Self::workspace_key(&root)) {
+            self.git_refused(&root, Some(action), strings::GIT_WAITS_CHANGES.to_owned());
+            return;
+        }
         let merging = match &action {
             GitAction::MergeSession { id, .. } => {
                 match self
@@ -2280,6 +2285,14 @@ impl Model {
         id.strip_prefix(WORKSPACE_KEY).map(PathBuf::from)
     }
 
+    /// Whether a git job (pull, merge, check, switch…) runs in the workspace at `root`: its checkout's changes are
+    /// not acted on then.
+    fn job_runs(&self, root: &Path) -> bool {
+        self.sessions
+            .get(root)
+            .is_some_and(|open| open.actions.running.is_some())
+    }
+
     /// Whether a turn runs in session `id` (working or needs input): its changes are not acted on then.
     fn turn_runs(&self, id: &str) -> bool {
         self.live.get(id).is_some_and(|live| {
@@ -2297,7 +2310,7 @@ impl Model {
                 .is_some_and(|git| git.trusted);
             return ChangesStatus {
                 epoch: self.changes_epoch,
-                blocked: false,
+                blocked: self.job_runs(&root),
                 busy: self.acting.contains(id),
                 removing: false,
                 undo: self.undoable.get(id) == Some(&false),
@@ -2326,8 +2339,8 @@ impl Model {
     /// session.
     pub fn begin_change(&mut self, id: &str) -> Option<(PathBuf, String)> {
         if let Some(root) = Self::workspace_of(id) {
-            // The workspace's own checkout: no turn runs in it and nothing removes it.
-            if self.acting.contains(id) {
+            // The workspace's own checkout: no turn runs in it and nothing removes it, but a git job may.
+            if self.acting.contains(id) || self.job_runs(&root) {
                 return None;
             }
             self.acting.insert(id.to_owned());

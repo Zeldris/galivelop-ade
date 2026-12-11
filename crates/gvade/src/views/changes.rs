@@ -626,8 +626,14 @@ impl Component for ChangesView {
             Some((pick, file)) => {
                 // Session commits are read-only.
                 let controls = self.controls.as_ref().filter(|_| pick.commit.is_none());
+                // An untrusted checkout is read whole as it was listed: without its own filters (finding B2d).
+                let trust = match &self.controls {
+                    Some(controls) if controls.status.untrusted => Trust::Untrusted,
+                    _ => Trust::Trusted,
+                };
                 let show = ShowAnyway {
                     worktree: self.worktree.clone(),
+                    trust,
                     path: file.path.clone(),
                     pick: pick.clone(),
                     of: changes.clone(),
@@ -691,12 +697,13 @@ impl Component for ChangesView {
         let body = root.expanded().spacing(ESPACIO_8).child(list).child(diff);
         // Above the changes: why nothing can be done, the Undo of the last reject and why an action failed.
         let controls = self.controls.as_ref();
-        let blocked = controls.filter(|c| c.status.blocked).map(|_| {
-            text(
-                strings::CHANGES_BLOCKED.to_owned(),
-                LETRA_85,
-                OSCURO.tinta_2,
-            )
+        let blocked = controls.filter(|c| c.status.blocked).map(|c| {
+            let why = if c.workspace {
+                strings::CHANGES_BLOCKED_BY_JOB
+            } else {
+                strings::CHANGES_BLOCKED
+            };
+            text(why.to_owned(), LETRA_85, OSCURO.tinta_2)
         });
         let removing = controls.filter(|c| c.status.removing).map(|_| {
             rect()
@@ -859,6 +866,8 @@ fn commit_row(
 /// What "Show anyway" needs to read a file past the limits whole.
 struct ShowAnyway {
     worktree: PathBuf,
+    /// The trust the changes were listed with: an untrusted checkout runs none of its filters or textconv.
+    trust: Trust,
     path: PathBuf,
     pick: Pick,
     /// The changes shown when it is asked for.
@@ -872,6 +881,7 @@ impl ShowAnyway {
     fn button(self) -> Element {
         let ShowAnyway {
             worktree,
+            trust,
             path,
             pick,
             of,
@@ -891,14 +901,8 @@ impl ShowAnyway {
                         Some(sha) => Source::Commit(sha),
                         None => Source::Uncommitted,
                     };
-                    changes::load_whole(
-                        &GitCli::default(),
-                        &worktree,
-                        source,
-                        &path,
-                        Trust::Trusted,
-                    )
-                    .map_err(|error| error.to_string())
+                    changes::load_whole(&GitCli::default(), &worktree, source, &path, trust)
+                        .map_err(|error| error.to_string())
                 })
                 .await;
                 // The tab may be gone by now (another tab, another session): then the result is dropped.

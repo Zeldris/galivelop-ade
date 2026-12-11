@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::*;
+use freya::prelude::*;
 use freya_testing::prelude::*;
 use gvade::model::{Model, SharedGit};
 use gvade::sessions::TrustGate;
@@ -118,7 +119,10 @@ impl Window {
             }
             assert!(
                 started.elapsed() < Duration::from_secs(10),
-                "timed out waiting for {part:?}"
+                "timed out waiting for {part:?}: {:?}",
+                self.runner
+                    .find_many(|_, element| Label::try_downcast(element)
+                        .map(|label| label.text.to_string()))
             );
             self.runner.poll_n(Duration::from_millis(5), 1);
         }
@@ -307,5 +311,219 @@ fn the_view_fits_960_by_600_at_both_scales() {
                 (l, t, r, b)
             );
         }
+    }
+}
+
+/// Presses the one element whose name starts with `prefix` (a file row, whose name ends with its counts).
+fn press_starting(window: &mut Window, prefix: &str) {
+    let found = window.runner.find_many(|node, element| {
+        element
+            .accessibility()
+            .builder
+            .label()
+            .filter(|label| label.starts_with(prefix))
+            .map(|_| {
+                let area = node.layout().area;
+                (
+                    f64::from((area.min_x() + area.max_x()) / 2.),
+                    f64::from((area.min_y() + area.max_y()) / 2.),
+                )
+            })
+    });
+    assert_eq!(found.len(), 1, "{prefix:?}: {found:?}");
+    window.runner.move_cursor(found[0]);
+    window.runner.click_cursor(found[0]);
+    window.settle();
+}
+
+#[test]
+fn show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters() {
+    let place = place();
+    let marker = place._dir.path().join("filter-ran");
+    write(&place.root, "readme.txt", "hello\n");
+    write(&place.root, ".gitattributes", "big.txt filter=x\n");
+    write(&place.root, "big.txt", "small\n");
+    commit(&place.root, "attributes");
+    let big: String = (0..6000).map(|n| format!("line {n}\n")).collect();
+    write(&place.root, "big.txt", &big);
+    // The repository's own clean filter, set last: no git call of the setup runs it.
+    git(
+        &place.root,
+        &[
+            "config",
+            "filter.x.clean",
+            &format!("touch '{}'; cat", marker.display()),
+        ],
+    );
+    let mut window = start(&place);
+    window.press("1 change");
+    window.wait(strings::TRUST_FIRST);
+    press_starting(&mut window, "modified big.txt");
+    assert!(!marker.exists(), "listed without the filter");
+
+    window.press(&format!("{} big.txt", strings::SHOW_ANYWAY));
+    window.wait("+line 5999");
+    assert!(!marker.exists(), "the filter ran past the trust gate");
+}
+
+#[test]
+fn switching_workspaces_shows_the_changes_of_the_one_switched_to() {
+    let place = place();
+    let beta = repo(place._dir.path(), "beta");
+    let beta = Workspace::open(&GitCli::default(), &beta)
+        .expect("opens")
+        .root;
+    write(&beta, "readme.txt", "hello\nother\n");
+    let mut model = Model::load(git_cli(), Some(place.state_file.clone()));
+    model.open(&beta).expect("opens");
+    let mut window = start(&place);
+    // beta, opened last, is the active one.
+    window.press("1 change");
+    window.wait("+other");
+    let ctrl_tab = |window: &mut Window| {
+        window.runner.send_event(PlatformEvent::Keyboard {
+            name: KeyboardEventName::KeyDown,
+            key: Key::Named(NamedKey::Tab),
+            code: Code::Unidentified,
+            modifiers: Modifiers::CONTROL,
+        });
+        window.runner.sync_and_update();
+        window.settle();
+    };
+    ctrl_tab(&mut window);
+    window.wait_gone("+other");
+    window.press("1 change");
+    window.wait("+more");
+
+    // Both views are open: each workspace shows its own.
+    ctrl_tab(&mut window);
+    window.wait("+other");
+    window.wait_gone("+more");
+    ctrl_tab(&mut window);
+    window.wait("+more");
+    window.wait_gone("+other");
+}
+
+#[cfg(unix)]
+mod jobs {
+    use super::*;
+
+    /// A hook named `name` that notes it ran in `ran` and waits for `go` to exist (for at most 30 s); `git` is a test
+    /// that holds only when git runs it, not when `exec_ready` does.
+    fn hook(place: &Place, name: &str, git: &str, ran: &Path, go: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = place._dir.path().join("hooks").join(name);
+        std::fs::create_dir_all(hook.parent().expect("hooks")).expect("hooks folder");
+        let body = format!(
+            "#!/bin/sh\n[ {git} ] || exit 0\necho x >> '{}'\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done\n",
+            ran.display(),
+            go.display()
+        );
+        std::fs::write(&hook, body).expect("hook");
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        exec_ready(&hook);
+    }
+
+    struct Slow {
+        place: Place,
+        pushed: PathBuf,
+        committed: PathBuf,
+        go: PathBuf,
+    }
+
+    /// The place with an `origin` one commit behind, and a pre-push and a pre-commit hook that wait for `go`; made
+    /// before the workspace is trusted, which would see them change.
+    fn slow() -> Slow {
+        let place = place();
+        let dir = place._dir.path().to_owned();
+        let origin = bare(&dir, "origin.git");
+        git(
+            &place.root,
+            &["remote", "add", "origin", origin.to_str().expect("UTF-8")],
+        );
+        git(&place.root, &["push", "--quiet", "-u", "origin", "main"]);
+        git(
+            &place.root,
+            &["commit", "--quiet", "--allow-empty", "-m", "mine"],
+        );
+        let (pushed, committed, go) = (dir.join("pushed"), dir.join("committed"), dir.join("go"));
+        hook(&place, "pre-push", "-n \"$1\"", &pushed, &go);
+        hook(
+            &place,
+            "pre-commit",
+            "-n \"$GIT_INDEX_FILE\"",
+            &committed,
+            &go,
+        );
+        let hooks = dir.join("hooks");
+        git(
+            &place.root,
+            &["config", "core.hooksPath", hooks.to_str().expect("UTF-8")],
+        );
+        place.trust();
+        Slow {
+            place,
+            pushed,
+            committed,
+            go,
+        }
+    }
+
+    fn accept_and_write(window: &mut Window, message: &str) {
+        window.press("1 change");
+        window.wait("+more");
+        window.press(&strings::file_action_name(strings::ACCEPT, "readme.txt"));
+        window.wait(&strings::accepted_files(1));
+        let (x, y) = window.centre(strings::COMMIT_MESSAGE);
+        window.runner.move_cursor((x, y));
+        window.runner.click_cursor((x, y));
+        window.settle();
+        window.runner.write_text(message);
+        window.settle();
+        window.settle();
+    }
+
+    #[test]
+    fn a_running_git_job_holds_back_commit_and_reject_in_the_changes_view() {
+        let slow = slow();
+        let place = &slow.place;
+        let mut window = start(place);
+        accept_and_write(&mut window, "Say more");
+
+        window.press(strings::PUSH);
+        window.wait("Push running");
+        window.press(strings::COMMIT_NAME);
+        window.press(&strings::file_action_name(strings::REJECT, "readme.txt"));
+        window.settle();
+        assert!(!slow.committed.exists(), "a commit started during the job");
+        assert_eq!(git(&place.root, &["log", "-1", "--format=%s"]), "mine");
+        assert!(rejected_patches(&place.root).is_empty());
+        assert_eq!(
+            std::fs::read_to_string(place.root.join("readme.txt")).expect("the file"),
+            "hello\nmore\n"
+        );
+        window.wait(strings::CHANGES_BLOCKED_BY_JOB);
+
+        std::fs::write(&slow.go, "").expect("let it go");
+        window.wait("Push done");
+        window.wait_gone(strings::CHANGES_BLOCKED_BY_JOB);
+    }
+
+    #[test]
+    fn a_running_commit_holds_back_the_workspace_git_jobs() {
+        let slow = slow();
+        let place = &slow.place;
+        let mut window = start(place);
+        accept_and_write(&mut window, "Say more");
+
+        window.press(strings::COMMIT_NAME);
+        window.wait(strings::COMMITTING);
+        window.press(strings::PUSH);
+        window.wait(&format!("Push failed: {}", strings::GIT_WAITS_CHANGES));
+        assert!(!slow.pushed.exists(), "a push started during the commit");
+
+        std::fs::write(&slow.go, "").expect("let it go");
+        window.wait("0 changes");
+        assert_eq!(git(&place.root, &["log", "-1", "--format=%s"]), "Say more");
     }
 }

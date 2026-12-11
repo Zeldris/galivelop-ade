@@ -73,6 +73,8 @@ impl Component for SessionPane {
             rect()
                 .width(Size::fill())
                 .padding(ESPACIO_8)
+                // Keyed by the session: another ended session gets its own box and its own prefilled message.
+                .key(format!("merge {}", view.record.id))
                 .child(MergeBox {
                     id: view.record.id.clone(),
                     name: view.record.name.clone(),

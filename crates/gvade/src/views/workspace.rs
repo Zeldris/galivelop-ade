@@ -78,7 +78,12 @@ impl Component for Workspace {
                 .expanded()
                 .child(match (opened, changes_of) {
                     (Some(_), _) => SessionPane.into_element(),
-                    (None, Some(root)) => WorkspaceChanges { root }.into_element(),
+                    // Keyed by the workspace: another one's view reads its own changes, not the last one's.
+                    (None, Some(root)) => rect()
+                        .expanded()
+                        .key(format!("workspace changes {}", root.display()))
+                        .child(WorkspaceChanges { root })
+                        .into_element(),
                     (None, None) => FileView.into_element(),
                 });
         // The handle lies over the view, so that the tree and its scrollbar keep their whole width. The keys keep the
