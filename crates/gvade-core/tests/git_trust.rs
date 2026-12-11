@@ -166,7 +166,10 @@ fn every_operation_refuses_another_checkout_before_any_process_starts() {
                 &jobs,
                 &other,
                 &lookup,
-                Confirmation::Merge,
+                Confirmation::Merge {
+                    branch: String::new(),
+                    upstream: String::new(),
+                },
                 |_| {},
             )
             .err()

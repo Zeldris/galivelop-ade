@@ -67,7 +67,7 @@ fn bring(root: &Path, jobs: &Jobs, confirmed: Confirmation) -> JobResult {
 fn merged(root: &Path, other: &Path, jobs: &Jobs) -> String {
     diverge(root, other);
     let before = head(root);
-    let result = bring(root, jobs, Confirmation::Merge);
+    let result = bring(root, jobs, common::merge_of(root));
     assert!(result.success(), "{:?}", result.last_lines);
     before
 }

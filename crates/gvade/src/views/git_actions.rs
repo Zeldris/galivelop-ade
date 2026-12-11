@@ -48,7 +48,10 @@ pub struct MergeConfirm;
 impl Component for MergeConfirm {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
-        let Some((ahead, behind)) = model.read().active().and_then(|open| open.actions.diverged)
+        let Some((ahead, behind)) = model
+            .read()
+            .active()
+            .and_then(|open| open.actions.diverged.as_ref().map(|d| (d.ahead, d.behind)))
         else {
             return rect().into_element();
         };

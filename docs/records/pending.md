@@ -349,3 +349,10 @@ What is still open; the log only points here. Add and remove items in this file.
 - `crates/gvade/tests/git_views.rs`: no test reads a trusted workspace (`TrustGate::Store`), so a scan that stopped filling the gate would silently read as untrusted. B1b adds it.
 - `model.rs` `git_state`: `list_branches` runs on every scan and nothing reads it until B1b's branch menu, which also shows its error.
 - `views/header.rs`: a status error is the whole `git_error` text at 30 % width, so the useful part may be cut off; a gone upstream hides ↑↓ without saying so.
+
+## T11 B1b1 (header git actions): minor findings of the review
+
+- `views/keyboard.rs`: the merge confirmation is not in the modal guard, so Esc also runs `CloseSessionPane` and Ctrl+Tab or close workspace act behind it; add `diverged.is_some()` to the guard.
+- `tests/git_actions.rs`: no header test shows an auth failure (`gh auth login` text through an ssh `origin` with a failing `core.sshCommand`) nor the protected-branch refusal ("pull request") in a workflow repo.
+- `tests/git_actions.rs`: the untrusted refusal is asserted with `why.contains("trust")`, which `TRUST_GATE_OFF` also passes; assert the gate's own refusal text.
+- `tests/git_actions.rs`: the merge-in-progress test only presses disabled buttons; no model test asserts the "merge in progress" reason if `run_git(Fetch|BringIn|Push)` gets through.

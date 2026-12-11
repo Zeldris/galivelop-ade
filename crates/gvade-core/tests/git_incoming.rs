@@ -362,7 +362,7 @@ fn bring_refused(root: &Path, confirmed: Confirmation, marker: &Path) -> Vec<Str
 }
 
 fn brought(root: &Path, jobs: &Jobs) {
-    match bring(root, jobs, Confirmation::Merge).expect("a bring in") {
+    match bring(root, jobs, common::merge_of(root)).expect("a bring in") {
         BringIn::Started(job) => {
             let result = job.wait();
             assert!(
@@ -393,7 +393,7 @@ fn bringing_in_an_upstream_that_adds_a_hook_is_refused_fast_forward_or_merge() {
     quiet(&root, &["add", "--all"]);
     quiet(&root, &["commit", "--quiet", "-m", "mine"]);
     assert_eq!(
-        bring_refused(&root, Confirmation::Merge, &marker),
+        bring_refused(&root, common::merge_of(&root), &marker),
         [".githooks/post-merge"]
     );
 }
@@ -665,7 +665,7 @@ fn an_upstream_moved_after_its_check_is_not_what_is_merged() {
         &Jobs::new(),
         &root,
         &Lookup::from_env(),
-        Confirmation::Merge,
+        common::merge_of(&root),
         |_| {},
     );
     let Ok(BringIn::Started(job)) = started else {

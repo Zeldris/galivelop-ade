@@ -89,6 +89,14 @@ impl Place {
         git(&clone, &["push", "--quiet", "origin", "main"]);
     }
 
+    /// Another commit someone pushed, after `theirs`.
+    fn theirs_again(&self) {
+        let clone = self.dir.path().join("theirs");
+        write(&clone, "more.txt", "more\n");
+        commit(&clone, "more");
+        git(&clone, &["push", "--quiet", "origin", "main"]);
+    }
+
     fn sha(&self, at: &Path, name: &str) -> String {
         git(at, &["rev-parse", name])
     }
@@ -249,6 +257,32 @@ fn a_diverged_bring_in_merges_only_after_a_yes() {
         place.sha(&place.root, "HEAD^2"),
         place.sha(&place.origin, "main")
     );
+}
+
+#[test]
+fn a_yes_to_the_merge_is_refused_when_the_upstream_moved_meanwhile() {
+    let place = place();
+    place.theirs();
+    git(&place.root, &["fetch", "--quiet"]);
+    commit(&place.root, "mine");
+    place.trust();
+    let mut window = start(&place);
+    let head = place.sha(&place.root, "HEAD");
+
+    window.press(strings::BRING_IN);
+    window.wait(&strings::merge_diverged(1, 1));
+    // A fetch in a terminal while the dialog is open.
+    place.theirs_again();
+    git(&place.root, &["fetch", "--quiet"]);
+    window.press(strings::MERGE_YES);
+    let line = window.wait("Bring in failed: ");
+    assert!(
+        line.contains("the branch or its upstream moved since the merge was asked"),
+        "{line}"
+    );
+    assert_eq!(window.holding(strings::MERGE_DIALOG), None);
+    assert_eq!(place.sha(&place.root, "HEAD"), head);
+    assert!(!place.root.join(".git").join("MERGE_HEAD").exists());
 }
 
 #[test]

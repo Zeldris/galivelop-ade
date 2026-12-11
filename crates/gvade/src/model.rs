@@ -115,14 +115,25 @@ pub struct GitResult {
     pub failure: Option<String>,
 }
 
+/// What bring in found when the branch and its upstream both have commits of their own; the yes to merge is bound to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diverged {
+    pub ahead: usize,
+    pub behind: usize,
+    /// The branch that was current.
+    pub branch: String,
+    /// The commit its upstream pointed at.
+    pub upstream: String,
+}
+
 /// The git operation of a workspace: the one running, and what the last one said.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GitActions {
     pub running: Option<GitAction>,
     /// Stays until the next operation; a refusal given while one runs is here too.
     pub result: Option<GitResult>,
-    /// Bring in found this many commits ahead and behind: it waits for the person's yes to merge.
-    pub diverged: Option<(usize, usize)>,
+    /// Bring in found the branches diverged: it waits for the person's yes to merge.
+    pub diverged: Option<Diverged>,
     /// The number of the running operation; an answer to another is dropped.
     ticket: u64,
 }
@@ -322,6 +333,8 @@ enum Work {
         root: PathBuf,
         ticket: u64,
         action: GitAction,
+        /// For `MergeDiverged`: the branch and upstream commit the person was asked about.
+        agreed: Option<(String, String)>,
         gate: TrustGate,
         jobs: Jobs,
     },
@@ -527,10 +540,7 @@ enum Answer {
 enum GitDone {
     /// Ran or was refused; why it failed.
     Ended(Option<String>),
-    Diverged {
-        ahead: usize,
-        behind: usize,
-    },
+    Diverged(Diverged),
 }
 
 struct Scanned {
@@ -550,10 +560,11 @@ impl Job {
                 root,
                 ticket,
                 action,
+                agreed,
                 gate,
                 jobs,
             } => Answer::GitDone {
-                done: git_operation(action, &root, &gate, &jobs)
+                done: git_operation(action, agreed, &root, &gate, &jobs)
                     .unwrap_or_else(|why| GitDone::Ended(Some(why))),
                 root,
                 ticket,
@@ -761,6 +772,7 @@ fn workspace_trust(gate: &TrustGate, root: &Path) -> Result<TrustProof, String> 
 /// Runs `action` on the checkout at `root` and waits for its job; an error is why it did not start.
 fn git_operation(
     action: GitAction,
+    agreed: Option<(String, String)>,
     root: &Path,
     gate: &TrustGate,
     jobs: &Jobs,
@@ -773,17 +785,28 @@ fn git_operation(
             fetch(&git, trust, jobs, root, |_| {}).map_err(|error| error.to_string())?
         }
         GitAction::BringIn | GitAction::MergeDiverged => {
-            let confirmed = if action == GitAction::MergeDiverged {
-                Confirmation::Merge
-            } else {
-                Confirmation::None
+            let confirmed = match agreed {
+                Some((branch, upstream)) if action == GitAction::MergeDiverged => {
+                    Confirmation::Merge { branch, upstream }
+                }
+                _ => Confirmation::None,
             };
             let brought = bring_in_upstream(&git, trust, jobs, root, &lookup, confirmed, |_| {})
                 .map_err(|error| error.to_string())?;
             match brought {
                 BringIn::Started(job) => job,
-                BringIn::Diverged { ahead, behind } => {
-                    return Ok(GitDone::Diverged { ahead, behind });
+                BringIn::Diverged {
+                    ahead,
+                    behind,
+                    branch,
+                    upstream,
+                } => {
+                    return Ok(GitDone::Diverged(Diverged {
+                        ahead,
+                        behind,
+                        branch,
+                        upstream,
+                    }));
                 }
             }
         }
@@ -1727,6 +1750,10 @@ impl Model {
 
     /// Starts `action` on the active workspace; a second one while one runs is refused, saying which.
     pub fn run_git(&mut self, action: GitAction) {
+        self.start_git(action, None);
+    }
+
+    fn start_git(&mut self, action: GitAction, agreed: Option<(String, String)>) {
         let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
             return;
         };
@@ -1750,6 +1777,7 @@ impl Model {
             root,
             ticket: self.tickets,
             action,
+            agreed,
             gate: self.trust.clone(),
             jobs: self.git_jobs.clone(),
         };
@@ -1758,11 +1786,12 @@ impl Model {
 
     /// The person said yes to merging what diverged.
     pub fn confirm_merge(&mut self) {
-        if self
+        let agreed = self
             .active()
-            .is_some_and(|open| open.actions.diverged.is_some())
-        {
-            self.run_git(GitAction::MergeDiverged);
+            .and_then(|open| open.actions.diverged.as_ref())
+            .map(|found| (found.branch.clone(), found.upstream.clone()));
+        if agreed.is_some() {
+            self.start_git(GitAction::MergeDiverged, agreed);
         }
     }
 
@@ -1808,9 +1837,9 @@ impl Model {
                         failure,
                     });
                 }
-                GitDone::Diverged { ahead, behind } => {
+                GitDone::Diverged(found) => {
                     session.actions.result = None;
-                    session.actions.diverged = Some((ahead, behind));
+                    session.actions.diverged = Some(found);
                 }
             }
         }
@@ -2632,6 +2661,12 @@ impl Model {
     /// Drops the dialog when the workspace it is for is not the one shown.
     fn drop_stale_dialog(&mut self) {
         let shown = self.state.active_workspace();
+        // The merge confirmation of a workspace that is not shown is forgotten, never shown again stale.
+        for (root, session) in &mut self.sessions {
+            if shown != Some(root.as_path()) {
+                session.actions.diverged = None;
+            }
+        }
         if self
             .cleanup
             .as_ref()

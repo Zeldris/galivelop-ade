@@ -46,6 +46,8 @@ pub enum SyncError {
     Interpreter(MissingInterpreter),
     /// The job did not start.
     Job(JobError),
+    /// A confirmed merge was agreed for another branch or another upstream commit than the current ones.
+    Moved,
     /// Git could not be asked.
     Git(GitError),
 }
@@ -68,6 +70,9 @@ impl fmt::Display for SyncError {
             Self::Settings(notice) => notice.fmt(f),
             Self::Interpreter(error) => error.fmt(f),
             Self::Job(error) => error.fmt(f),
+            Self::Moved => f.write_str(
+                "the branch or its upstream moved since the merge was asked: bring in again",
+            ),
             Self::Git(error) => error.fmt(f),
         }
     }
@@ -103,18 +108,31 @@ impl From<MissingInterpreter> for SyncError {
 }
 
 /// What the person has agreed to when bringing in the upstream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirmation {
     /// Nothing: only a fast-forward.
     None,
-    /// A merge commit, after hearing that the branches diverged.
-    Merge,
+    /// A merge commit, after hearing that the branches diverged. It is bound to what was heard: the merge is refused
+    /// ([`SyncError::Moved`]) unless the current branch and the commit `@{u}` points at are still these.
+    Merge {
+        /// The current branch.
+        branch: String,
+        /// The commit of the upstream, as [`BringIn::Diverged`] gave it.
+        upstream: String,
+    },
 }
 
 /// What bringing in the upstream did.
 pub enum BringIn {
     /// Both sides have commits of their own and no merge was confirmed: nothing ran.
-    Diverged { ahead: usize, behind: usize },
+    Diverged {
+        ahead: usize,
+        behind: usize,
+        /// The current branch.
+        branch: String,
+        /// The commit `@{u}` points at, for [`Confirmation::Merge`].
+        upstream: String,
+    },
     /// The merge runs as this job; git's refusal or conflict is in its result.
     Started(Job),
 }
@@ -168,26 +186,36 @@ pub fn bring_in_upstream(
     // The message git would write for `@{u}`.
     let message = format!("Merge {kind} '{}'", upstream.name);
     // The flags win over the person's `merge.autostash`, which can leave conflicts behind a successful exit.
-    let args: &[&str] = match confirmed {
+    let args: &[&str] = match &confirmed {
         Confirmation::None if upstream.ahead > 0 && upstream.behind > 0 => {
             return Ok(BringIn::Diverged {
                 ahead: upstream.ahead,
                 behind: upstream.behind,
+                branch,
+                upstream: sha,
             });
         }
         Confirmation::None => &["merge", "--ff-only", "--no-autostash", "--no-squash", &sha],
         // `--ff` wins over `merge.ff=only`, which would refuse what the person confirmed.
-        Confirmation::Merge => &[
-            "merge",
-            "--ff",
-            "--no-edit",
-            "--no-autostash",
-            "--no-squash",
-            "--commit",
-            "-m",
-            &message,
-            &sha,
-        ],
+        Confirmation::Merge {
+            branch: agreed,
+            upstream: agreed_sha,
+        } => {
+            if *agreed != branch || *agreed_sha != sha {
+                return Err(SyncError::Moved);
+            }
+            &[
+                "merge",
+                "--ff",
+                "--no-edit",
+                "--no-autostash",
+                "--no-squash",
+                "--commit",
+                "-m",
+                &message,
+                &sha,
+            ]
+        }
     };
     refuse_changed_runs(git, root, "merge", Target::Merge(&sha))?;
     // The network variables: a hook, or the lazy fetch of a partial clone, may reach a remote.

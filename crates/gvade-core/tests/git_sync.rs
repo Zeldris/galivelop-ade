@@ -218,13 +218,60 @@ fn diverged_branches_merge_only_once_confirmed() {
         answer,
         BringIn::Diverged {
             ahead: 1,
-            behind: 1
+            behind: 1,
+            ..
         }
     ));
     assert_eq!(head(&root), before);
-    assert!(brought(&root, Confirmation::Merge).success());
+    assert!(brought(&root, common::merge_of(&root)).success());
     assert_eq!(git(&root, &["rev-parse", "HEAD^1"]), before);
     assert_eq!(git(&root, &["rev-parse", "HEAD^2"]), head(&other));
+}
+
+#[test]
+fn a_confirmed_merge_is_refused_once_the_upstream_moved_or_the_branch_changed() {
+    let dir = scratch();
+    let (root, other) = pair(dir.path());
+    publish(&other, "theirs.txt", "theirs\n");
+    write(&root, "ours.txt", "ours\n");
+    commit(&root, "ours");
+    assert!(fetched(&root).success());
+    let Ok(BringIn::Diverged {
+        branch, upstream, ..
+    }) = bring(&root, Confirmation::None)
+    else {
+        panic!("diverged expected");
+    };
+    let agreed = Confirmation::Merge { branch, upstream };
+    // Another fetch, as in a terminal, while the dialog is open.
+    publish(&other, "more.txt", "more\n");
+    assert!(fetched(&root).success());
+    let before = head(&root);
+    let error = bring(&root, agreed.clone()).err().expect("refused");
+    assert!(matches!(error, SyncError::Moved), "{error}");
+    assert!(error.to_string().contains("moved"), "{error}");
+    assert_eq!(head(&root), before);
+    assert!(!root.join(".git/MERGE_HEAD").exists());
+    // Another branch, with the same upstream commit.
+    let Ok(BringIn::Diverged { upstream, .. }) = bring(&root, Confirmation::None) else {
+        panic!("diverged expected");
+    };
+    git(
+        &root,
+        &["switch", "--quiet", "-c", "topic", "--track", "origin/main"],
+    );
+    let before = head(&root);
+    let error = bring(
+        &root,
+        Confirmation::Merge {
+            branch: "main".to_owned(),
+            upstream,
+        },
+    )
+    .err()
+    .expect("refused");
+    assert!(error.to_string().contains("moved"), "{error}");
+    assert_eq!(head(&root), before);
 }
 
 #[test]
@@ -236,7 +283,7 @@ fn a_conflict_stays_in_progress_and_then_everything_is_refused() {
     write(&root, "readme.txt", "ours\n");
     commit(&root, "ours");
     assert!(fetched(&root).success());
-    let result = brought(&root, Confirmation::Merge);
+    let result = brought(&root, common::merge_of(&root));
     assert!(!result.success());
     let said = result.last_lines.join("\n");
     assert!(said.contains("CONFLICT"), "{said}");
@@ -416,11 +463,11 @@ fn the_protected_branch_is_not_merged_into_a_detached_head() {
 
 #[test]
 fn an_autostash_setting_does_not_hide_conflicts_behind_a_success() {
-    for confirmed in [Confirmation::None, Confirmation::Merge] {
+    for merge in [false, true] {
         let dir = scratch();
         let (root, other) = pair(dir.path());
         publish(&other, "readme.txt", "theirs\n");
-        if confirmed == Confirmation::Merge {
+        if merge {
             write(&root, "ours.txt", "ours\n");
             commit(&root, "ours");
         }
@@ -428,8 +475,13 @@ fn an_autostash_setting_does_not_hide_conflicts_behind_a_success() {
         git(&root, &["config", "merge.autostash", "true"]);
         write(&root, "readme.txt", "uncommitted\n");
         let before = head(&root);
+        let confirmed = if merge {
+            common::merge_of(&root)
+        } else {
+            Confirmation::None
+        };
         let result = brought(&root, confirmed);
-        assert!(!result.success(), "{confirmed:?}: {:?}", result.last_lines);
+        assert!(!result.success(), "merge {merge}: {:?}", result.last_lines);
         assert_eq!(head(&root), before);
         assert_eq!(
             fs::read_to_string(root.join("readme.txt")).unwrap(),
@@ -461,7 +513,7 @@ fn merge_options_of_the_branch_do_not_stop_the_confirmed_merge_commit() {
         // A branch name may hold `=`.
         git(&root, &["branch", "--quiet", "-m", "a=b"]);
         git(&root, &["config", "branch.a=b.mergeoptions", options]);
-        let result = brought(&root, Confirmation::Merge);
+        let result = brought(&root, common::merge_of(&root));
         assert!(result.success(), "{options}: {:?}", result.last_lines);
         assert_eq!(git(&root, &["rev-parse", "HEAD^2"]), head(&other));
         assert!(!root.join(".git/MERGE_HEAD").exists(), "{options}");
@@ -514,7 +566,10 @@ fn a_branch_tracking_the_protected_one_brings_it_in_through_merge_main() {
             &Jobs::new(),
             &root,
             &Lookup::default(),
-            Confirmation::Merge,
+            Confirmation::Merge {
+                branch: String::new(),
+                upstream: String::new(),
+            },
             |_| {},
         )
         .err()
@@ -553,7 +608,9 @@ fn settings_that_cannot_name_the_protected_branch_refuse_the_bring_in() {
         let root = diverged_topic(dir.path());
         write(&root, ".claude/gw.json", settings);
         let before = head(&root);
-        let error = bring(&root, Confirmation::Merge).err().expect("refused");
+        let error = bring(&root, common::merge_of(&root))
+            .err()
+            .expect("refused");
         assert!(matches!(error, SyncError::Settings(_)), "{error}");
         assert!(error.to_string().contains(why), "{error}");
         assert_eq!(head(&root), before);
@@ -564,7 +621,7 @@ fn settings_that_cannot_name_the_protected_branch_refuse_the_bring_in() {
 fn outside_a_workflow_repo_the_upstream_comes_in_with_git() {
     let dir = scratch();
     let root = diverged_topic(dir.path());
-    assert!(brought(&root, Confirmation::Merge).success());
+    assert!(brought(&root, common::merge_of(&root)).success());
     assert_eq!(
         git(&root, &["rev-parse", "HEAD^2"]),
         git(&root, &["rev-parse", "origin/main"])

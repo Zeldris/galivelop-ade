@@ -187,3 +187,11 @@ pub fn trusted(root: impl AsRef<Path>) -> gvade_core::trust::TrustProof {
         }
     }
 }
+
+/// The confirmation of a merge of what `root`'s current branch and its upstream hold now.
+pub fn merge_of(root: &Path) -> gvade_core::git::sync::Confirmation {
+    gvade_core::git::sync::Confirmation::Merge {
+        branch: git(root, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        upstream: git(root, &["rev-parse", "@{u}"]),
+    }
+}
