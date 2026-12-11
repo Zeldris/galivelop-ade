@@ -10,6 +10,7 @@ use gvade_core::tokens::{
 
 use super::changes::ChangesTab;
 use super::keyboard::permission_key;
+use super::merge_box::MergeBox;
 use super::widgets::{action, field, scrollbar};
 use crate::model::{Model, Sent, SessionView};
 use crate::sessions::PermissionAsk;
@@ -67,6 +68,16 @@ impl Component for SessionPane {
                     base_branch: view.record.base_branch.clone(),
                 })
         });
+        // An ended session can be merged from its pane (T11 done-when 17).
+        let merge = view.record.ended.is_some().then(|| {
+            rect()
+                .width(Size::fill())
+                .padding(ESPACIO_8)
+                .child(MergeBox {
+                    id: view.record.id.clone(),
+                    name: view.record.name.clone(),
+                })
+        });
         if let Some(note) = view.note() {
             let body = match changes {
                 Some(changes) => changes.into_element(),
@@ -78,9 +89,17 @@ impl Component for SessionPane {
             };
             return rect()
                 .expanded()
+                .content(Content::Flex)
                 .a11y_alt(strings::SESSION_PANE)
                 .maybe_child(tabs)
-                .child(body);
+                // Flexible, so that the merge box below it keeps its place.
+                .child(
+                    rect()
+                        .width(Size::fill())
+                        .height(Size::flex(1.))
+                        .child(body),
+                )
+                .maybe_child(merge);
         }
         // Only a transcript that changed moves the view: a render for another reason leaves where it is.
         let seen = use_hook(|| Rc::new(Cell::new(0_u64)));
@@ -149,6 +168,7 @@ impl Component for SessionPane {
                 None => log.into_element(),
             })
             .maybe_child(permission)
+            .maybe_child(merge)
             .child(
                 rect()
                     .width(Size::fill())

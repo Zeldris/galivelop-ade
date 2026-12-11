@@ -276,6 +276,26 @@ pub fn delete_named(name: &str) -> String {
 
 pub const MERGE_YES: &str = "Merge";
 
+/// Merging an ended session (T11 done-when 17): the button, the box and the notes.
+pub const MERGE_SESSION: &str = "Merge";
+pub const CANCEL_MERGE: &str = "Cancel merge";
+pub const MERGE_MESSAGE: &str = "Merge message";
+pub const MERGE_BOX: &str = "Merge the session";
+/// Why a merge could not find the session it was asked for.
+pub const MERGE_NO_SESSION: &str = "the session is not in this workspace";
+
+pub fn merge_row_named(name: &str) -> String {
+    format!("Merge {name}")
+}
+
+pub fn merge_now_named(name: &str) -> String {
+    format!("Confirm merge of {name}")
+}
+
+pub fn merge_box_named(name: &str) -> String {
+    format!("Merge session {name}")
+}
+
 /// What the confirmation of a diverged bring in says.
 pub fn merge_diverged(ahead: usize, behind: usize) -> String {
     format!(
@@ -295,6 +315,7 @@ fn git_action(action: Option<&GitAction>) -> &'static str {
         Some(GitAction::BringInProtected) => BRING_IN_PROTECTED,
         Some(GitAction::UndoMerge) => UNDO_MERGE,
         Some(GitAction::Check) => RUN_CHECK,
+        Some(GitAction::MergeSession { .. }) => MERGE_SESSION,
         None => "Trust",
     }
 }

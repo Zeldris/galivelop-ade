@@ -22,6 +22,7 @@ use gvade_core::git::check::{CheckReport, another_check, run_check};
 use gvade_core::git::merge::{abort_merge, undo_merge, undoable_merge};
 use gvade_core::git::network::auth_failure;
 use gvade_core::git::push::push;
+use gvade_core::git::session_merge::{merge_message, merge_session, settle_merged_session};
 use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
 use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::session::cleanup::{
@@ -137,6 +138,11 @@ pub enum GitAction {
     UndoMerge,
     /// The workflow band: the repo's `check.sh` as a job (Q-273).
     Check,
+    /// The cleanup view and an ended session's pane: merge session `id` into the checkout with `message` (Q-269).
+    MergeSession {
+        id: String,
+        message: String,
+    },
 }
 
 impl OpenWorkspace {
@@ -164,6 +170,7 @@ impl GitAction {
             Self::BringInProtected => "bring in protected",
             Self::UndoMerge => "undo merge",
             Self::Check => "check",
+            Self::MergeSession { .. } => "merge session",
         }
     }
 }
@@ -499,6 +506,8 @@ enum Work {
         action: GitAction,
         /// For `MergeDiverged`: the branch and upstream commit the person was asked about.
         agreed: Option<(String, String)>,
+        /// For `MergeSession`: the record and a copy of the state the core settles after the job.
+        merging: Option<Box<MergeTarget>>,
         gate: TrustGate,
         jobs: Jobs,
         output: GitOutput,
@@ -702,9 +711,17 @@ enum Answer {
     },
 }
 
+/// The session a merge job is about.
+pub struct MergeTarget {
+    record: SessionRecord,
+    state: AppState,
+}
+
 enum GitDone {
     /// Ran or was refused: why it failed, and whether a merge it made can be undone.
     Ended(Option<String>, bool),
+    /// A session merge that ran: as `Ended`, and the id of the session whose worktree and branch it left gone.
+    Merged(Option<String>, bool, Option<String>),
     Diverged(Diverged),
 }
 
@@ -726,12 +743,20 @@ impl Job {
                 ticket,
                 action,
                 agreed,
+                merging,
                 gate,
                 jobs,
                 output,
             } => Answer::GitDone {
-                done: git_operation(action.clone(), agreed, &root, &gate, &jobs, &output)
-                    .unwrap_or_else(|why| GitDone::Ended(Some(why), false)),
+                done: git_operation(
+                    action.clone(),
+                    (agreed, merging),
+                    &root,
+                    &gate,
+                    &jobs,
+                    &output,
+                )
+                .unwrap_or_else(|why| GitDone::Ended(Some(why), false)),
                 root,
                 ticket,
                 action,
@@ -938,7 +963,7 @@ fn workspace_trust(gate: &TrustGate, root: &Path) -> Result<TrustProof, String> 
 /// Runs `action` on the checkout at `root` and waits for its job; an error is why it did not start.
 fn git_operation(
     action: GitAction,
-    agreed: Option<(String, String)>,
+    (agreed, mut merging): (Option<(String, String)>, Option<Box<MergeTarget>>),
     root: &Path,
     gate: &TrustGate,
     jobs: &Jobs,
@@ -947,7 +972,10 @@ fn git_operation(
     let trust = workspace_trust(gate, root)?;
     let merges = matches!(
         action,
-        GitAction::BringIn | GitAction::MergeDiverged | GitAction::BringInProtected
+        GitAction::BringIn
+            | GitAction::MergeDiverged
+            | GitAction::BringInProtected
+            | GitAction::MergeSession { .. }
     );
     // An undo that failed (local edits in the way) leaves the merge in place: still undoable.
     let action_undoes = action == GitAction::UndoMerge;
@@ -1003,6 +1031,21 @@ fn git_operation(
             .map_err(|error| error.to_string())?,
         GitAction::Check => run_check(&git, trust, jobs, root, &lookup, output.handler())
             .map_err(|error| error.to_string())?,
+        GitAction::MergeSession { message, .. } => {
+            let Some(target) = merging.as_deref() else {
+                return Err(strings::MERGE_NO_SESSION.to_owned());
+            };
+            merge_session(
+                &git,
+                trust,
+                jobs,
+                &target.record,
+                &lookup,
+                &message,
+                output.handler(),
+            )
+            .map_err(|error| error.to_string())?
+        }
         // The branch operations end before they return: git's own words are the failure.
         GitAction::Switch(name) => {
             return Ok(ended(switch_branch(&git, trust, root, &name)));
@@ -1031,6 +1074,13 @@ fn git_operation(
     // A merge that was made and then failed (its check, say) can be taken back.
     let undoable =
         (merges || action_undoes) && failure.is_some() && undoable_merge(&git, jobs, root).is_ok();
+    if let Some(target) = merging.as_deref_mut() {
+        // However the job ended, a record whose worktree and branch are both gone is forgotten.
+        let id = target.record.id.clone();
+        let _ = settle_merged_session(&git, &mut target.state, &target.record);
+        let forgotten = target.state.session(&id).is_none().then_some(id);
+        return Ok(GitDone::Merged(failure, undoable, forgotten));
+    }
     Ok(GitDone::Ended(failure, undoable))
 }
 
@@ -1180,6 +1230,8 @@ pub struct Model {
     opened: Option<OpenedSession>,
     /// The cleanup view, while it is open.
     cleanup: Option<Cleanup>,
+    /// The session whose merge box the cleanup view shows.
+    merge_open: Option<String>,
     /// The session being removed: one removal at a time, whatever happens to the view.
     removing: Option<String>,
     /// Whether a stale lock is being undone: one at a time.
@@ -1436,6 +1488,7 @@ impl Model {
             agents: offered(),
             new_session: None,
             cleanup: None,
+            merge_open: None,
             removing: None,
             unlocking: false,
             opened: None,
@@ -1993,6 +2046,28 @@ impl Model {
             self.git_refused(&root, Some(action), why);
             return;
         }
+        let merging = match &action {
+            GitAction::MergeSession { id, .. } => {
+                match self
+                    .state
+                    .session(id)
+                    .filter(|one| one.workspace_root == root)
+                {
+                    Some(record) => Some(Box::new(MergeTarget {
+                        record: record.clone(),
+                        state: self.state.clone(),
+                    })),
+                    None => {
+                        self.git_refused(&root, Some(action), strings::MERGE_NO_SESSION.to_owned());
+                        return;
+                    }
+                }
+            }
+            _ => None,
+        };
+        let Some(session) = self.sessions.get_mut(&root) else {
+            return;
+        };
         self.tickets += 1;
         let output = GitOutput::default();
         session.actions = GitActions {
@@ -2007,6 +2082,7 @@ impl Model {
             ticket: self.tickets,
             action,
             agreed,
+            merging,
             gate: self.trust.clone(),
             jobs: self.git_jobs.clone(),
             output,
@@ -2126,9 +2202,51 @@ impl Model {
                     session.actions.result = None;
                     session.actions.diverged = Some(found);
                 }
+                GitDone::Merged(failure, undoable, forgotten) => {
+                    // The box closes once the merge is in; a refusal stays in it for the person to read.
+                    if failure.is_none() {
+                        self.merge_open = None;
+                    }
+                    session.actions.result = Some(GitResult {
+                        action: Some(action),
+                        failure,
+                        undoable,
+                    });
+                    if forgotten.is_some_and(|id| self.state.forget_missing_session(&id)) {
+                        self.save();
+                        self.drop_stale_pane();
+                    }
+                    if self.cleanup.as_ref().is_some_and(|view| view.root == root) {
+                        self.load_cleanup();
+                    }
+                }
             }
         }
         self.refresh_workspace(root);
+    }
+
+    /// Opens the merge box of session `id` in the cleanup view, or closes it when it is the one open.
+    pub fn toggle_merge_box(&mut self, id: &str) {
+        self.merge_open = (self.merge_open.as_deref() != Some(id)).then(|| id.to_owned());
+    }
+
+    /// The session whose merge box the cleanup view shows.
+    pub fn merge_open(&self) -> Option<&str> {
+        self.merge_open.as_deref()
+    }
+
+    /// The message a merge box of session `id` starts with.
+    pub fn merge_prefill(&self, id: &str) -> String {
+        self.state
+            .session(id)
+            .map(|record| merge_message(&record.workspace_root, &record.branch))
+            .unwrap_or_default()
+    }
+
+    /// Merges session `id` into its workspace's checkout with `message`, as a git job.
+    pub fn merge_session(&mut self, id: &str, message: String) {
+        let id = id.to_owned();
+        self.run_git(GitAction::MergeSession { id, message });
     }
 
     /// Records that the person asked for the active workspace's Changes view.
@@ -2692,6 +2810,7 @@ impl Model {
 
     /// Closes the cleanup view.
     pub fn close_cleanup(&mut self) {
+        self.merge_open = None;
         self.cleanup = None;
     }
 

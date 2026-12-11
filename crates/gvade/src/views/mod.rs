@@ -10,6 +10,7 @@ pub mod git_actions;
 pub mod header;
 pub mod job_strip;
 pub mod keyboard;
+pub mod merge_box;
 pub mod new_session;
 pub mod session_pane;
 pub mod sidebar;
