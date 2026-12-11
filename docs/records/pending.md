@@ -313,3 +313,13 @@ What is still open; the log only points here. Add and remove items in this file.
 - A workflow repo is told by `gw.json` alone: without `push.sh` the job fails with exit 127.
 - The redirect for an upstream that differs from the protected branch only in case has no test.
 - For the workflow repo: `push.sh` and `pre-push` read the WIP subject without `--no-show-signature`.
+
+## T11 A3d (trust gate): minor findings and limits
+
+- Bring in protected: a push between the ADE's check of `origin/<protected>` and `merge-main.py`'s own fetch is merged unchecked.
+- Switch: the ref can still move between `still_at` and `git switch` (a switch by sha would detach HEAD).
+- `Scope::Workspace` also compares the agent files, so a switch that changes `AGENTS.md` or `CLAUDE.md` asks for trust again.
+- The merge message passed with `-m` loses the `merge.log` summary.
+- A trust proof does not expire between the check and the operation.
+- macOS NFD/NFC path forms are not compared; with git < 2.38 bring in compares HEAD with the target (possible false refusals).
+- Rewritten module comments in `commit.rs`, `check.rs` and `merge.rs` pass 120 columns.
