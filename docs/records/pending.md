@@ -323,3 +323,9 @@ What is still open; the log only points here. Add and remove items in this file.
 - A trust proof does not expire between the check and the operation.
 - macOS NFD/NFC path forms are not compared; with git < 2.38 bring in compares HEAD with the target (possible false refusals).
 - Rewritten module comments in `commit.rs`, `check.rs` and `merge.rs` pass 120 columns.
+
+## T11 A4a (merge a session): minor findings of the review
+
+- `session_merge.rs`: the Q-289 check and "nothing to merge" look at the sha resolved first, but `merge-branch.sh` merges the branch by name; a ref moved in between merges an unchecked tip (needs local write access to refs).
+- B2: `mergeable` does not run `refuse_changed_runs`, so Merge may show as available and then be refused (Q-289).
+- `merge-branch.sh` usually leaves worktree and branch of a Claude session: the Stop hook leaves the worktree's `docs/metrics/ledger.jsonl` uncommitted and `git worktree remove` refuses; no test covers a dirty worktree.

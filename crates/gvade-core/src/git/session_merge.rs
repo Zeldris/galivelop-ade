@@ -203,7 +203,7 @@ pub fn merge_session(
     record: &SessionRecord,
     lookup: &Lookup,
     message: &str,
-    handler: impl FnMut(JobEvent) + Send + 'static,
+    mut handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, SessionMergeError> {
     let root = record.workspace_root.as_path();
     trust.allows(root)?;
@@ -237,7 +237,19 @@ pub fn merge_session(
         command.env(EMPTY_VARIABLE, "");
         command
     };
-    let job = start_merge(git, jobs, root, "merge session", command, None, handler)??;
+    // The script removes the branch it merged: undoing that merge would leave the session's commits on no ref, so
+    // it is only offered while the branch is there.
+    let merges = jobs.merges.clone();
+    let (repo, checkout, branch) = (git.clone(), root.to_path_buf(), record.branch.clone());
+    let done = move |event: JobEvent| {
+        if matches!(event, JobEvent::Done(_))
+            && !matches!(branch_tip(&repo, &checkout, &branch), Ok(Some(_)))
+        {
+            merges.set(&checkout, None);
+        }
+        handler(event);
+    };
+    let job = start_merge(git, jobs, root, "merge session", command, None, done)??;
     Ok(job)
 }
 

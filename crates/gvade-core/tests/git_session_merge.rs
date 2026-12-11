@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::SystemTime;
 
 use common::{commit, git, repo, scratch, try_git, write};
-use gvade_core::git::merge::{abort_merge, undoable_merge};
+use gvade_core::git::merge::{MergeError, abort_merge, undoable_merge};
 use gvade_core::git::session_merge::{
     Left, SessionMergeError, merge_message, merge_session, mergeable, settle_merged_session,
 };
@@ -434,8 +434,12 @@ mod script {
     fn the_script_merges_checks_and_removes_the_session() {
         let dir = scratch();
         let (root, record) = project(dir.path(), "echo checked");
-        let result = merge(&record, &Jobs::new(), &message(&root, &record));
+        let jobs = Jobs::new();
+        let result = merge(&record, &jobs, &message(&root, &record));
         assert!(result.success(), "{:?}", result.last_lines);
+        // The branch is gone: an undo would leave the session's commits on no ref.
+        let undo = undoable_merge(&GitCli::default(), &jobs, &root);
+        assert!(matches!(undo, Err(MergeError::NoMergeToUndo)), "{undo:?}");
         assert!(
             result
                 .last_lines
