@@ -18,6 +18,7 @@ use gvade_core::git::branches::{
     BranchError, BranchList, create_branch, delete_branch, list_branches, switch_branch,
     switch_remote_branch,
 };
+use gvade_core::git::check::{CheckReport, another_check, run_check};
 use gvade_core::git::merge::{abort_merge, undo_merge, undoable_merge};
 use gvade_core::git::network::auth_failure;
 use gvade_core::git::push::push;
@@ -134,6 +135,8 @@ pub enum GitAction {
     BringInProtected,
     /// The job strip: `git reset --keep HEAD^1` over the merge the last merge job made.
     UndoMerge,
+    /// The workflow band: the repo's `check.sh` as a job (Q-273).
+    Check,
 }
 
 impl OpenWorkspace {
@@ -160,6 +163,7 @@ impl GitAction {
             Self::DeleteBranch(_) => "delete branch",
             Self::BringInProtected => "bring in protected",
             Self::UndoMerge => "undo merge",
+            Self::Check => "check",
         }
     }
 }
@@ -994,6 +998,8 @@ fn git_operation(
         }
         GitAction::UndoMerge => undo_merge(&git, trust, jobs, root, output.handler())
             .map_err(|error| error.to_string())?,
+        GitAction::Check => run_check(&git, trust, jobs, root, &lookup, output.handler())
+            .map_err(|error| error.to_string())?,
         // The branch operations end before they return: git's own words are the failure.
         GitAction::Switch(name) => {
             return Ok(ended(switch_branch(&git, trust, root, &name)));
@@ -1037,6 +1043,10 @@ fn job_failure(job: &GitJob) -> Option<String> {
     }
     if result.cancelled {
         return Some(strings::JOB_CANCELLED.to_owned());
+    }
+    // A check that did not run because another holds the lock says whose.
+    if let Some(other) = another_check(&result) {
+        return Some(other.to_string());
     }
     Some(match auth_failure(&result) {
         Some(auth) => auth.to_string(),
@@ -1998,6 +2008,11 @@ impl Model {
             output,
         };
         self.queue(work);
+    }
+
+    /// The last check of the active workspace that said how it went, with the commit it ran on (Q-273).
+    pub fn last_check(&self) -> Option<CheckReport> {
+        self.git_jobs.last_check(&self.active()?.root)
     }
 
     /// Opens or folds the job strip of the active workspace.

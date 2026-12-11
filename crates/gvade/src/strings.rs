@@ -234,6 +234,14 @@ pub const TRUST_FIRST: &str = "trust this repo first";
 pub const TRUST_REPO: &str = "Trust\u{2026}";
 /// The trust dialog's yes when no session waits for it.
 pub const TRUST_ONLY: &str = "Trust";
+/// The workflow band's button that runs the repo's check as a job.
+pub const RUN_CHECK: &str = "Run check";
+/// Why the band's Run check takes nothing while a git job runs.
+pub const GIT_JOB_RUNNING: &str = "another git job is running";
+/// The band's line for the last check that ran: its commit and its closing line.
+pub fn last_check(commit: &str, line: &str) -> String {
+    format!("Last check on {commit}: {line}")
+}
 pub const UNDO_MERGE: &str = "Undo merge";
 pub const JOB_CANCELLED: &str = "cancelled";
 pub const JOB_STRIP: &str = "Git job";
@@ -286,6 +294,7 @@ fn git_action(action: Option<&GitAction>) -> &'static str {
         Some(GitAction::DeleteBranch(_)) => DELETE_BRANCH,
         Some(GitAction::BringInProtected) => BRING_IN_PROTECTED,
         Some(GitAction::UndoMerge) => UNDO_MERGE,
+        Some(GitAction::Check) => RUN_CHECK,
         None => "Trust",
     }
 }
