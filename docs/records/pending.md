@@ -303,3 +303,12 @@ What is still open; the log only points here. Add and remove items in this file.
 - For A3d: `bring_in_upstream` can start repo code (`merge-main.py`), not only hooks; it needs the trust gate.
 - A local upstream on the protected branch (`branch.<b>.remote = .`) still merges with plain git.
 - A person's `pull.twohead=ours` also sets `git merge`'s default strategy, so a confirmed bring in may drop what the upstream brings (read from git's behaviour, not tested).
+
+## T11 A3b (push): minor findings and observations of the review
+
+- `GIT_CONFIG_*` overrides of a push are inherited by `pre-push` and its check, so its tests may see other git settings than CI.
+- The comparison with the protected branch ignores case for ASCII only.
+- The protected branch is read from the `gw.json` of the working tree.
+- A workflow repo is told by `gw.json` alone: without `push.sh` the job fails with exit 127.
+- The redirect for an upstream that differs from the protected branch only in case has no test.
+- For the workflow repo: `push.sh` and `pre-push` read the WIP subject without `--no-show-signature`.

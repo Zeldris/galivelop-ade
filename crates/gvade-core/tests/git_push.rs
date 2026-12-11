@@ -120,14 +120,14 @@ fn a_branch_without_upstream_goes_to_origin_under_its_name_and_tracks_it() {
 }
 
 #[test]
-fn the_upstream_is_the_destination_whatever_its_name_and_remote() {
+fn an_upstream_of_the_same_name_is_the_destination_whatever_its_remote() {
     let dir = scratch();
     let (root, origin) = pair(dir.path());
     let second = bare(dir.path(), "second.git");
     add_remote(&root, "up", &second);
-    git(&root, &["push", "--quiet", "up", "main:other"]);
+    git(&root, &["push", "--quiet", "up", "main:topic"]);
     branch(&root, "topic", "work");
-    git(&root, &["branch", "--quiet", "-u", "up/other"]);
+    git(&root, &["branch", "--quiet", "-u", "up/topic"]);
     widen(&root);
     git(&root, &["config", "remote.up.mirror", "true"]);
     git(
@@ -138,10 +138,50 @@ fn the_upstream_is_the_destination_whatever_its_name_and_remote() {
     succeeded(&pushed(&root));
     assert_eq!(
         refs(&second),
-        with(&before, "refs/heads/other", &head(&root))
+        with(&before, "refs/heads/topic", &head(&root))
     );
     assert_eq!(refs(&origin), untouched);
-    assert_eq!(upstream(&root), "up/other");
+    assert_eq!(upstream(&root), "up/topic");
+}
+
+#[test]
+fn an_upstream_of_another_name_is_left_for_origin_under_the_branch_name() {
+    for tracked in ["origin/main", "up/other"] {
+        let dir = scratch();
+        let (root, origin) = pair(dir.path());
+        let second = bare(dir.path(), "second.git");
+        add_remote(&root, "up", &second);
+        git(&root, &["push", "--quiet", "up", "main:other"]);
+        branch(&root, "topic", "work");
+        git(&root, &["branch", "--quiet", "-u", tracked]);
+        widen(&root);
+        let (before, untouched) = (refs(&origin), refs(&second));
+        succeeded(&pushed(&root));
+        assert_eq!(
+            refs(&origin),
+            with(&before, "refs/heads/topic", &head(&root)),
+            "{tracked}"
+        );
+        assert_eq!(refs(&second), untouched, "{tracked}");
+        assert_eq!(upstream(&root), "origin/topic", "{tracked}");
+    }
+}
+
+#[test]
+fn an_upstream_of_another_name_without_origin_is_refused() {
+    let dir = scratch();
+    let root = repo(dir.path(), "work");
+    let second = bare(dir.path(), "second.git");
+    add_remote(&root, "up", &second);
+    git(&root, &["push", "--quiet", "up", "main:other"]);
+    git(&root, &["branch", "--quiet", "-u", "up/other"]);
+    let before = refs(&second);
+    let error = refused(&root, false);
+    assert!(
+        matches!(&error, PushError::NoRemote { branch } if branch == "main"),
+        "{error}"
+    );
+    assert_eq!(refs(&second), before);
 }
 
 #[test]

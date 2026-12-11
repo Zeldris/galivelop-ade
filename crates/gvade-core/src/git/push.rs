@@ -127,8 +127,9 @@ struct Tracked {
 }
 
 /// Pushes the current branch as the job of `root`: to its upstream, else to `origin` under its own name, setting the
-/// upstream. In a workflow repo, a push to `origin` under its own name runs `push.sh`, and a branch that tracks the
-/// protected one goes there too instead of to its upstream. A rejection is in the job's result;
+/// upstream. Outside a workflow repo, an upstream named differently counts as none. In a workflow repo, a push to
+/// `origin` under the branch's name runs `push.sh`, and a branch that tracks the protected one goes there too instead
+/// of to its upstream. A rejection is in the job's result;
 /// [`auth_failure`](crate::git::network::auth_failure) reads an authentication failure from it.
 pub fn push(
     git: &GitCli,
@@ -145,6 +146,15 @@ pub fn push(
         if target.is_some_and(|name| name.eq_ignore_ascii_case(protected)) {
             tracked = None;
         }
+    }
+    // Outside the workflow a branch cut from `origin/main` tracks it: pushing there is nobody's intent (Q-288).
+    if protected.is_none()
+        && tracked.as_ref().is_some_and(|upstream| {
+            let name = upstream.merge.strip_prefix("refs/heads/");
+            name.is_some_and(|name| name != branch)
+        })
+    {
+        tracked = None;
     }
     if let Some(upstream) = &tracked {
         if !upstream.merge.starts_with("refs/heads/") {
