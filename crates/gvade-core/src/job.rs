@@ -42,7 +42,8 @@ pub enum JobEvent {
 /// How a job ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobResult {
-    /// `None` when the system could not say.
+    /// `None` when the system could not say, or when the job stopped between two of its steps (its last line says
+    /// why).
     pub status: Option<ExitStatus>,
     /// Whether it was cancelled while it ran.
     pub cancelled: bool,
@@ -164,7 +165,21 @@ impl Jobs {
         &self,
         workspace: &Path,
         name: impl Into<String>,
-        mut command: Command,
+        command: Command,
+        handler: impl FnMut(JobEvent) + Send + 'static,
+    ) -> Result<Job, JobError> {
+        self.start_steps(workspace, name, command, None, handler)
+    }
+
+    /// As [`Self::start`], and once `command` succeeds, `next` runs on a thread of the job and gives the second step
+    /// of the same job, or the reason it stops there (a failed result whose last line it is). Cancelling between the
+    /// two steps starts no second step.
+    pub(crate) fn start_steps(
+        &self,
+        workspace: &Path,
+        name: impl Into<String>,
+        command: Command,
+        next: Option<Next>,
         handler: impl FnMut(JobEvent) + Send + 'static,
     ) -> Result<Job, JobError> {
         let name = name.into();
@@ -186,20 +201,14 @@ impl Jobs {
             name: name.clone(),
             source,
         };
-        let (reader, writer) = io::pipe().map_err(spawn)?;
-        command
-            .stdin(Stdio::null())
-            .stdout(writer.try_clone().map_err(spawn)?)
-            .stderr(writer);
-        let (child, group) = platform::spawn(&mut command).map_err(spawn)?;
-        // The command holds the writing ends of the pipe: the output would never end.
-        drop(command);
+        let (child, group, reader) = spawn_piped(command).map_err(spawn)?;
 
         let shared = Arc::new(Shared {
             control: Mutex::new(Control {
                 child,
                 group,
                 exited: false,
+                between: false,
                 cancelled: false,
                 finished: false,
             }),
@@ -212,16 +221,37 @@ impl Jobs {
             result: Mutex::new(None),
             finished: Condvar::new(),
         });
-        let (open, closed) = mpsc::channel::<()>();
-        let reading = shared.clone();
-        thread::spawn(move || {
-            read_output(reader, &reading);
-            drop(open);
-        });
+        let closed = read_on(reader, shared.clone());
         let supervised = shared.clone();
-        thread::spawn(move || supervise(&supervised, &closed, slot));
+        thread::spawn(move || supervise(&supervised, closed, slot, next));
         Ok(Job(shared))
     }
+}
+
+/// The second step of a job: its command, or why the job stops before it.
+pub(crate) type Next = Box<dyn FnOnce() -> Result<Command, String> + Send>;
+
+/// Starts `command` with its standard output and error into one pipe, whose reading end comes back.
+fn spawn_piped(mut command: Command) -> io::Result<(Child, platform::Group, io::PipeReader)> {
+    let (reader, writer) = io::pipe()?;
+    command
+        .stdin(Stdio::null())
+        .stdout(writer.try_clone()?)
+        .stderr(writer);
+    let (child, group) = platform::spawn(&mut command)?;
+    // The command holds the writing ends of the pipe: the output would never end.
+    drop(command);
+    Ok((child, group, reader))
+}
+
+/// Reads `reader` into the sink of `shared` on a thread; the channel disconnects at the end of the output.
+fn read_on(reader: io::PipeReader, shared: Arc<Shared>) -> Receiver<()> {
+    let (open, closed) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        read_output(reader, &shared);
+        drop(open);
+    });
+    closed
 }
 
 struct Control {
@@ -229,6 +259,8 @@ struct Control {
     group: platform::Group,
     /// The child was reaped.
     exited: bool,
+    /// Between two steps: no process runs, and a cancel stops the job.
+    between: bool,
     cancelled: bool,
     /// The result is settled: there is nothing left to cancel.
     finished: bool,
@@ -355,24 +387,56 @@ impl Drop for Publish<'_> {
 }
 
 /// Waits for the process and the end of its output, frees the workspace and reports.
-fn supervise(shared: &Shared, closed: &Receiver<()>, slot: Slot) {
+fn supervise(shared: &Arc<Shared>, mut closed: Receiver<()>, slot: Slot, mut next: Option<Next>) {
     let status = loop {
-        {
-            // Reaped under the lock, so that a cancel knows whether it still runs.
-            let mut control = lock(&shared.control);
-            match control.child.try_wait() {
-                Ok(None) => {}
-                result => {
-                    control.exited = true;
-                    break result.ok().flatten();
+        let status = loop {
+            {
+                // Reaped under the lock, so that a cancel knows whether it still runs.
+                let mut control = lock(&shared.control);
+                match control.child.try_wait() {
+                    Ok(None) => {}
+                    result => {
+                        control.exited = true;
+                        control.between = next.is_some();
+                        break result.ok().flatten();
+                    }
                 }
             }
+            thread::sleep(TICK);
+        };
+        // The channel disconnects at the end of the output. If something left behind holds the pipe past the grace,
+        // what came so far is the output.
+        let _ = closed.recv_timeout(DRAIN_GRACE);
+        let Some(step) = next.take() else {
+            break status;
+        };
+        if lock(&shared.control).cancelled || !status.is_some_and(|status| status.success()) {
+            break status;
         }
-        thread::sleep(TICK);
+        let command = step();
+        let mut control = lock(&shared.control);
+        control.between = false;
+        if control.cancelled {
+            break status;
+        }
+        let started = command.and_then(|command| {
+            spawn_piped(command).map_err(|error| format!("could not start the next step: {error}"))
+        });
+        match started {
+            Ok((child, group, reader)) => {
+                control.child = child;
+                control.group = group;
+                control.exited = false;
+                drop(control);
+                closed = read_on(reader, shared.clone());
+            }
+            Err(reason) => {
+                drop(control);
+                lock(&shared.sink).push(format!("{reason}\n").as_bytes());
+                break None;
+            }
+        }
     };
-    // The channel disconnects at the end of the output. If something left behind holds the pipe past the grace, what
-    // came so far is the output.
-    let _ = closed.recv_timeout(DRAIN_GRACE);
     let (handler, last_lines) = {
         let mut sink = lock(&shared.sink);
         if !sink.line.is_empty() {
@@ -409,7 +473,7 @@ impl Job {
             return;
         }
         // An exited process is not "cancelled", but what it left holding the output is still killed.
-        control.cancelled |= !control.exited;
+        control.cancelled |= !control.exited || control.between;
         control.group.kill();
         if !control.exited {
             let _ = control.child.kill();

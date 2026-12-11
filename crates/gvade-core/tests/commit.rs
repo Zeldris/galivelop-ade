@@ -214,7 +214,11 @@ fn hooks_run_without_the_query_only_settings() {
     let env = fs::read_to_string(root.join(".git/hook-env.txt")).expect("the hook ran");
     assert!(env.contains("protocol=[unset]"), "{env}");
     assert!(env.contains("lazy=[unset]"), "{env}");
-    assert!(!env.contains("fsmonitor"), "{env}");
+    // `core.fsmonitor` stays off for the hooks' own git calls: a config file in the tree can name a program there.
+    assert!(
+        env.contains("core.fsmonitor") && env.contains("false"),
+        "{env}"
+    );
 }
 
 #[cfg(unix)]

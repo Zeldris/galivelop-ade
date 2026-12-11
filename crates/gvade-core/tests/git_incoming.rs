@@ -17,7 +17,7 @@ use gvade_core::git::sync::{
 };
 use gvade_core::git::{GitCli, GitError};
 use gvade_core::interpreters::Lookup;
-use gvade_core::job::Jobs;
+use gvade_core::job::{JobEvent, JobResult, Jobs};
 
 /// Git without any hook, for the setup.
 const NO_HOOKS: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
@@ -517,17 +517,17 @@ fn workflow_pair(parent: &Path, ran: &Path) -> (PathBuf, PathBuf) {
     (root, other)
 }
 
-fn protected(root: &Path) -> Result<(), SyncError> {
-    let job = bring_in_protected(
+fn protected(root: &Path) -> JobResult {
+    bring_in_protected(
         &GitCli::default(),
         common::trusted(root),
         &Jobs::new(),
         root,
         &Lookup::from_env(),
         |_| {},
-    )?;
-    job.wait();
-    Ok(())
+    )
+    .expect("a job")
+    .wait()
 }
 
 #[test]
@@ -539,10 +539,13 @@ fn the_protected_branch_is_fetched_and_checked_before_merge_main_runs() {
         hook(other, ".githooks/post-merge", &marker)
     });
     let before = head(&root);
-    let Err(SyncError::Git(error)) = protected(&root) else {
-        panic!("not refused");
-    };
-    assert_eq!(refused_files(&error), [".githooks/post-merge"]);
+    let result = protected(&root);
+    assert!(!result.success(), "{:?}", result.last_lines);
+    let last = result.last_lines.last().expect("a reason");
+    assert!(
+        last.contains("from a terminal") && last.contains(".githooks/post-merge"),
+        "{last}"
+    );
     assert!(!ran.exists(), "merge-main.py ran");
     assert_eq!(head(&root), before);
     // Compared against what was fetched just now, not an older fetch.
@@ -554,6 +557,167 @@ fn the_protected_branch_is_fetched_and_checked_before_merge_main_runs() {
     publish(&other2, "main", |other| {
         write(other, "readme.txt", "theirs\n")
     });
-    protected(&root2).expect("started");
+    protected(&root2);
     assert!(ran2.exists(), "merge-main.py did not run");
+}
+
+#[test]
+fn the_protected_fetch_is_a_step_of_the_job_and_its_failure_ends_it() {
+    let dir = scratch();
+    let ran = dir.path().join("ran");
+    let (root, _other) = workflow_pair(dir.path(), &ran);
+    let gone = dir.path().join("gone.git");
+    git(
+        &root,
+        &["remote", "set-url", "origin", gone.to_str().unwrap()],
+    );
+    let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = lines.clone();
+    let result = bring_in_protected(
+        &GitCli::default(),
+        common::trusted(&root),
+        &Jobs::new(),
+        &root,
+        &Lookup::from_env(),
+        move |event| {
+            if let JobEvent::Line(line) = event {
+                seen.lock().unwrap().push(line);
+            }
+        },
+    )
+    .expect("the fetch runs as the job, not before it")
+    .wait();
+    assert!(!result.success());
+    assert!(!ran.exists(), "merge-main.py ran");
+    let lines = lines.lock().unwrap();
+    assert!(
+        lines.iter().any(|line| line.contains("gone.git")),
+        "{lines:?}"
+    );
+}
+
+/// A `git` that runs the real one, and moves `reference` to `to` in `root` the first time `when` is asked for: a
+/// concurrent update landing between the check and the operation.
+fn moving_git(dir: &Path, root: &Path, when: &str, reference: &str, to: &str) -> GitCli {
+    let program = dir.join("moving-git");
+    let flag = dir.join("moved");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = {when} ] && [ ! -e '{flag}' ]; then\n    \
+             : > '{flag}'\n    git -C '{root}' update-ref {reference} {to}\n  fi\ndone\nexec git \"$@\"\n",
+            flag = flag.display(),
+            root = root.display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec_ready(&program);
+    GitCli::with_program(program)
+}
+
+#[test]
+fn a_branch_moved_after_its_check_is_not_switched_to() {
+    let dir = scratch();
+    let marker = dir.path().join("marker");
+    let root = hooked(dir.path(), ".githooks");
+    branch_with(&root, "plain", |root| write(root, "readme.txt", "plain\n"));
+    branch_with(&root, "evil", |root| {
+        hook(root, ".githooks/post-checkout", &marker)
+    });
+    let evil = git(&root, &["rev-parse", "evil"]);
+    let client = moving_git(dir.path(), &root, "diff-tree", "refs/heads/plain", &evil);
+    let result = switch_branch(&client, common::trusted(&root), &root, "plain");
+    assert!(
+        matches!(&result, Err(BranchError::Refused { message }) if message.contains("moved")),
+        "{result:?}"
+    );
+    assert!(!marker.exists(), "a hook ran");
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
+}
+
+#[test]
+fn an_upstream_moved_after_its_check_is_not_what_is_merged() {
+    let dir = scratch();
+    let other = pair(dir.path(), hooked(dir.path(), ".githooks"));
+    let root = dir.path().join("work");
+    publish(&other, "main", |other| {
+        write(other, "readme.txt", "theirs\n")
+    });
+    quiet(&root, &["fetch", "--quiet", "origin"]);
+    let checked = git(&root, &["rev-parse", "origin/main"]);
+    let marker = dir.path().join("marker");
+    publish(&other, "evil", |other| {
+        hook(other, ".githooks/post-merge", &marker)
+    });
+    quiet(&root, &["fetch", "--quiet", "origin"]);
+    let evil = git(&root, &["rev-parse", "origin/evil"]);
+    let client = moving_git(
+        dir.path(),
+        &root,
+        "merge-tree",
+        "refs/remotes/origin/main",
+        &evil,
+    );
+    let started = bring_in_upstream(
+        &client,
+        common::trusted(&root),
+        &Jobs::new(),
+        &root,
+        &Lookup::from_env(),
+        Confirmation::Merge,
+        |_| {},
+    );
+    let Ok(BringIn::Started(job)) = started else {
+        panic!("not started");
+    };
+    let result = job.wait();
+    assert!(result.success(), "{:?}", result.last_lines);
+    assert!(!marker.exists(), "a hook ran");
+    assert_eq!(head(&root), checked);
+}
+
+#[test]
+fn a_config_file_the_repo_includes_from_its_tree_is_watched() {
+    let dir = scratch();
+    let marker = dir.path().join("marker");
+    let root = repo(dir.path(), "work");
+    let monitor = dir.path().join("monitor");
+    hook(dir.path(), "monitor", &marker);
+    let evil = format!("[core]\n\tfsmonitor = {}\n", monitor.display());
+    branch_with(&root, "evil", |root| write(root, ".gitconfig", &evil));
+    branch_with(&root, "evil2", |root| write(root, "later.cfg", &evil));
+    // Included only now: the setup's own git calls would run the program.
+    git(&root, &["config", "include.path", "../.gitconfig"]);
+    git(
+        &root,
+        &["config", "includeIf.onbranch:evil2.path", "../later.cfg"],
+    );
+    assert_eq!(switch_refused(&root, "evil", &marker), [".gitconfig"]);
+    assert_eq!(switch_refused(&root, "evil2", &marker), ["later.cfg"]);
+}
+
+#[test]
+fn a_switch_never_runs_the_fsmonitor_of_the_repo_config() {
+    let dir = scratch();
+    let marker = dir.path().join("marker");
+    let root = repo(dir.path(), "work");
+    branch_with(&root, "plain", |root| write(root, "readme.txt", "plain\n"));
+    hook(dir.path(), "monitor", &marker);
+    let monitor = dir.path().join("monitor");
+    git(
+        &root,
+        &["config", "core.fsmonitor", monitor.to_str().unwrap()],
+    );
+    switch(&root, "plain").expect("a switch");
+    assert!(!marker.exists(), "the fsmonitor program ran");
+    let command = GitCli::default()
+        .network_command(&root, &["fetch"])
+        .unwrap();
+    let args: Vec<_> = command.get_args().collect();
+    assert!(
+        args.windows(2)
+            .any(|pair| pair[0] == "-c" && pair[1] == "core.fsmonitor=false"),
+        "{args:?}"
+    );
 }

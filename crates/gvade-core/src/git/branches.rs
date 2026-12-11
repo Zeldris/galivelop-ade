@@ -247,8 +247,31 @@ pub fn switch_branch(
     trust.allows(root)?;
     own_branch(git, root, name)?;
     let target = format!("refs/heads/{name}");
-    refuse_changed_runs(git, root, "switch", Target::Commit(&target))?;
+    let sha = commit_of(git, root, &target)?;
+    refuse_changed_runs(git, root, "switch", Target::Commit(&sha))?;
+    still_at(git, root, &target, &sha)?;
     change(git, root, &["switch", "--no-guess", name])
+}
+
+/// The commit `reference` points at.
+fn commit_of(git: &GitCli, root: &Path, reference: &str) -> Result<String, BranchError> {
+    let peeled = format!("{reference}^{{commit}}");
+    let sha = git.read(
+        root,
+        &["rev-parse", "--verify", "--end-of-options", &peeled],
+    )?;
+    Ok(String::from_utf8_lossy(line(&sha)).into_owned())
+}
+
+/// Refuses when `reference` moved away from the `sha` that was checked: what is switched to is what was checked.
+fn still_at(git: &GitCli, root: &Path, reference: &str, sha: &str) -> Result<(), BranchError> {
+    if commit_of(git, root, reference)? == sha {
+        Ok(())
+    } else {
+        Err(BranchError::Refused {
+            message: format!("`{reference}` moved while it was checked; try again"),
+        })
+    }
 }
 
 /// Creates the local branch tracking `remote`'s `name` and switches to it.
@@ -276,7 +299,9 @@ pub fn switch_remote_branch(
         });
     }
     let start = format!("refs/remotes/{remote}/{name}");
-    refuse_changed_runs(git, root, "switch", Target::Commit(&start))?;
+    let sha = commit_of(git, root, &start)?;
+    refuse_changed_runs(git, root, "switch", Target::Commit(&sha))?;
+    still_at(git, root, &start, &sha)?;
     change(git, root, &["switch", "--create", name, "--track", &start])
 }
 

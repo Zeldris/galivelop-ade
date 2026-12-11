@@ -204,6 +204,15 @@ pub fn git_files(git: &GitCli, root: &Path) -> io::Result<Vec<Hashed>> {
             note: Some(note),
         }),
     }
+    match config_files(git, &root) {
+        Ok(found) => paths.extend(found),
+        Err(note) => files.push(Hashed {
+            path: "include.path".to_owned(),
+            sha256: "unreadable:git-config".to_owned(),
+            outside: Vec::new(),
+            note: Some(note),
+        }),
+    }
     let mut seen = BTreeSet::new();
     let mut pending: Vec<String> = paths;
     pending.reverse();
@@ -218,6 +227,72 @@ pub fn git_files(git: &GitCli, root: &Path) -> io::Result<Vec<Hashed>> {
         pending.extend(more);
     }
     Ok(files)
+}
+
+/// The config files of `root` (canonical) that lie in its tree, relative with `/` separators: those git reads and
+/// those any of them includes (`include.path`, `includeIf.<condition>.path`, whatever the condition), the ones that
+/// do not exist yet among them, so a switch cannot add one. Such a file can name programs git runs
+/// (`core.fsmonitor`, `core.sshCommand`, `gpg.program`). `git config --list` reads them and runs nothing.
+fn config_files(git: &GitCli, root: &Path) -> Result<Vec<String>, String> {
+    let args = ["config", "--show-origin", "--list", "--includes", "-z"];
+    let output = match git.run(root, &args) {
+        Ok(output) => output,
+        Err(GitError::Missing { .. }) => return Ok(Vec::new()),
+        Err(error) => return Err(format!("could not be read: git config ({error})")),
+    };
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("not a git repository") {
+            return Ok(Vec::new());
+        }
+        return Err(format!("could not be read: git config ({})", stderr.trim()));
+    }
+    let mut found = BTreeSet::new();
+    // Each entry is its origin and then `key`, a newline and the value, both ended by a NUL.
+    let mut fields = output.stdout.split(|byte| *byte == 0);
+    while let (Some(origin), Some(entry)) = (fields.next(), fields.next()) {
+        let Some(origin) = origin.strip_prefix(b"file:") else {
+            continue;
+        };
+        let origin = root.join(path_from(origin));
+        let mut parts = entry.splitn(2, |byte| *byte == b'\n');
+        let key = String::from_utf8_lossy(parts.next().unwrap_or_default()).into_owned();
+        let included =
+            key == "include.path" || (key.starts_with("includeif.") && key.ends_with(".path"));
+        if included && let Some(value) = parts.next().filter(|value| !value.is_empty()) {
+            let value = path_from(value);
+            let home = value
+                .strip_prefix("~")
+                .ok()
+                .and_then(|rest| Some(PathBuf::from(std::env::var_os("HOME")?).join(rest)));
+            let target = match home {
+                Some(home) => home,
+                // Relative to the file that includes it.
+                None => origin.parent().unwrap_or(root).join(value),
+            };
+            found.insert(target);
+        }
+        found.insert(origin);
+    }
+    Ok(found
+        .iter()
+        .filter_map(|path| in_tree(root, path))
+        .filter(|path| {
+            let first = path.split('/').next().unwrap_or_default();
+            !path.is_empty() && !first.eq_ignore_ascii_case(".git")
+        })
+        .collect())
+}
+
+/// `path` relative to `root` (canonical) as git reaches it, with `/` separators, when it lies inside.
+fn in_tree(root: &Path, path: &Path) -> Option<String> {
+    let relative = match resolved(path).strip_prefix(root) {
+        Ok(relative) => Some(relative.to_owned()),
+        Err(_) => fs::canonicalize(path)
+            .ok()
+            .and_then(|target| target.strip_prefix(root).ok().map(Path::to_owned)),
+    };
+    relative.map(|relative| slashes(&relative))
 }
 
 /// Where `core.hooksPath` leads, for the list.
@@ -280,8 +355,8 @@ fn hooks_folder(git: &GitCli, root: &Path) -> Hooks {
     }
 }
 
-/// The tree paths of `root` that git or the workflow run during an operation (Q-289): the hooks folder when
-/// `core.hooksPath` points inside `root`, both where git reaches it and as it is named (a link on the way that a
+/// The tree paths of `root` that git or the workflow run during an operation (Q-289): the config files in the tree
+/// that git reads or includes, the hooks folder when `core.hooksPath` points inside `root`, both where git reaches it and as it is named (a link on the way that a
 /// commit replaces moves it), the workflow's paths and the workspace files links in them lead to. Empty when the hooks
 /// are outside the tree and `root` is no workflow repo. An empty path stands for the whole tree (the hooks folder is
 /// the workspace itself); a `core.hooksPath` that cannot be read refuses. Relative, with `/` separators.
@@ -318,6 +393,7 @@ pub(crate) fn git_watched(git: &GitCli, root: &Path) -> Result<Vec<String>, GitE
             }
         }
     }
+    watched.extend(config_files(git, &canonical).map_err(unreadable)?);
     // No tree path is in the git folder (git refuses `.git` in a tree, in any case), so hooks kept there are no
     // reason to watch anything.
     watched.retain(|path| {

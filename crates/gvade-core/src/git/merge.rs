@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::git::{Git, GitCli, GitError, Head, line};
-use crate::job::{Job, JobError, JobEvent, Jobs};
+use crate::job::{Job, JobError, JobEvent, Jobs, Next};
 
 /// A merge commit and the branch it was made on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,11 +167,12 @@ pub(crate) fn start_merge(
     root: &Path,
     name: &str,
     command: Command,
+    next: Option<Next>,
     mut handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Result<Job, JobError>, GitError> {
     let before = Before::read(git, root)?;
     let (git, merges, workspace) = (git.clone(), jobs.merges.clone(), root.to_path_buf());
-    Ok(jobs.start(root, name, command, move |event| {
+    Ok(jobs.start_steps(root, name, command, next, move |event| {
         if matches!(event, JobEvent::Done(_)) {
             // When git cannot say, nothing is offered to undo.
             merges.set(
