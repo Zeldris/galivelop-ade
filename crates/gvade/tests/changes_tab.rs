@@ -23,7 +23,7 @@ use gvade_core::agent::acp::SessionId;
 use gvade_core::agent::permission::PermissionPolicy;
 use gvade_core::agent::{Agent, AgentError, AgentEvent};
 use gvade_core::changes::{self, Changes};
-use gvade_core::git::GitCli;
+use gvade_core::git::{GitCli, Trust};
 use gvade_core::session::{LiveSession, SessionRecord, SessionState, create_session};
 use gvade_core::state::{AppState, StateFile};
 use gvade_core::tokens::{OSCURO, Rgba};
@@ -51,7 +51,8 @@ fn fixture() -> (TempDir, PathBuf, Changes) {
     write(&root, "bin.dat", "\0\u{1}\u{2}binary");
     let big: String = (0..6000).map(|n| format!("line {n}\n")).collect();
     write(&root, "big.txt", &big);
-    let changes = changes::read(&GitCli::default(), &root, &base, None).expect("read");
+    let changes =
+        changes::read(&GitCli::default(), &root, &base, None, Trust::Trusted).expect("read");
     (dir, root, changes)
 }
 
@@ -208,7 +209,8 @@ fn a_staged_hunk_is_marked_accepted_and_the_lines_have_their_colours() {
     let base = git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
     write(&root, "a.txt", "new\nsame\n");
     git(&root, &["add", "a.txt"]);
-    let changes = changes::read(&GitCli::default(), &root, &base, None).expect("read");
+    let changes =
+        changes::read(&GitCli::default(), &root, &base, None, Trust::Trusted).expect("read");
     let runner = window(&root, changes, (1280., 800.));
     assert!(
         shows_in(&runner, "@@ -1,2 +1,2 @@", OSCURO.tinta_2),

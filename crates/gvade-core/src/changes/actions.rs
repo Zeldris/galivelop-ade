@@ -1,10 +1,10 @@
-//! Accept, take back, reject and undo of a session's uncommitted changes (T9, Q-251, Q-252).
+//! Accept, take back, reject and undo of a checkout's uncommitted changes (T9, Q-251, Q-252; the workspace's, T11).
 //!
 //! Every action carries the [`FileChange`] (and [`Hunk`]) it was built from: when the worktree changed since, it does
 //! nothing and returns [`ActionError::Stale`], and the caller refreshes. A file action checks that the file still
 //! reads the same; a hunk action checks with `git apply --check` that the hunk still applies. A reject first saves
-//! what it discards under `<common git dir>/gvade/rejected/<session name>/<UTC time>.patch`; the newest of those is
-//! what [`undo_last_reject`] applies again. Patch files are never deleted here.
+//! what it discards under the folder of its [`Checkout`], as `<UTC time>.patch`; the newest of those is what
+//! [`undo_last_reject`] applies again. Patch files are never deleted here.
 
 use crate::trust::TrustProof;
 use std::error::Error;
@@ -13,10 +13,20 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::git::{GitCli, GitError, line, path_from};
+use crate::git::{GitCli, GitError, Trust, line, path_from};
 
 use super::parse::quoted;
-use super::{Body, ChangesError, FileChange, Hunk, HunkState, Status, read_uncommitted};
+use super::{Body, ChangesError, FileChange, Hunk, HunkState, Reader, Status, read_uncommitted};
+
+/// Whose rejects are saved: each has its own folder under `<common git dir>/gvade`, so a session called `workspace`
+/// shares nothing with the workspace checkout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checkout<'a> {
+    /// The workspace checkout: `workspace-rejected/`.
+    Workspace,
+    /// An agent session's worktree, by the session's name: `rejected/<name>/`.
+    Session(&'a str),
+}
 
 /// Why an action did nothing.
 #[derive(Debug)]
@@ -35,8 +45,8 @@ pub enum ActionError {
     SessionName { name: String },
     /// The patch could not be saved: nothing was rejected.
     Save { path: PathBuf, source: io::Error },
-    /// The session has no saved reject.
-    NothingToUndo { session: String },
+    /// There is no saved reject; `session` is `None` for the workspace checkout.
+    NothingToUndo { session: Option<String> },
     /// The last reject no longer applies: the person applies `patch` by hand.
     UndoFailed { patch: PathBuf, reason: String },
 }
@@ -69,8 +79,11 @@ impl fmt::Display for ActionError {
                 "could not save the patch `{}`, nothing was rejected: {source}",
                 path.display()
             ),
-            Self::NothingToUndo { session } => {
-                write!(f, "session `{session}` has no reject to undo")
+            Self::NothingToUndo {
+                session: Some(session),
+            } => write!(f, "session `{session}` has no reject to undo"),
+            Self::NothingToUndo { session: None } => {
+                write!(f, "the workspace has no reject to undo")
             }
             Self::UndoFailed { patch, reason } => write!(
                 f,
@@ -112,6 +125,7 @@ pub fn accept_file(
 ) -> Result<(), ActionError> {
     trust.allows(worktree)?;
     actionable(file)?;
+    not_a_repository(worktree, file)?;
     unchanged(git, worktree, file)?;
     let path = utf8(&file.path)?;
     if file.status == Status::Deleted {
@@ -190,12 +204,13 @@ pub fn reject_file(
     git: &GitCli,
     trust: TrustProof,
     worktree: &Path,
-    session: &str,
+    checkout: Checkout<'_>,
     file: &FileChange,
 ) -> Result<PathBuf, ActionError> {
     trust.allows(worktree)?;
     actionable(file)?;
-    let folder = rejects_folder(git, worktree, session)?;
+    not_a_repository(worktree, file)?;
+    let folder = rejects_folder(git, worktree, checkout)?;
     unchanged(git, worktree, file)?;
     let path = utf8(&file.path)?;
     if file.status == Status::Untracked {
@@ -245,7 +260,7 @@ pub fn reject_hunk(
     git: &GitCli,
     trust: TrustProof,
     worktree: &Path,
-    session: &str,
+    checkout: Checkout<'_>,
     file: &FileChange,
     hunk: &Hunk,
 ) -> Result<PathBuf, ActionError> {
@@ -256,7 +271,7 @@ pub fn reject_hunk(
         });
     }
     hunk_actionable(file, hunk, HunkState::Pending)?;
-    let folder = rejects_folder(git, worktree, session)?;
+    let folder = rejects_folder(git, worktree, checkout)?;
     let patch = hunk_patch(file, hunk)?;
     // Still in the worktree, and not staged since it was shown: reverting the worktree alone would leave it in the
     // index, to be committed.
@@ -267,15 +282,15 @@ pub fn reject_hunk(
     Ok(saved)
 }
 
-/// Applies the session's newest saved reject again (`git apply`) and returns its patch file, which stays.
+/// Applies the checkout's newest saved reject again (`git apply`) and returns its patch file, which stays.
 pub fn undo_last_reject(
     git: &GitCli,
     trust: TrustProof,
     worktree: &Path,
-    session: &str,
+    checkout: Checkout<'_>,
 ) -> Result<PathBuf, ActionError> {
     trust.allows(worktree)?;
-    let folder = rejects_folder(git, worktree, session)?;
+    let folder = rejects_folder(git, worktree, checkout)?;
     let last = fs::read_dir(&folder)
         .ok()
         .into_iter()
@@ -284,7 +299,10 @@ pub fn undo_last_reject(
         .filter(|path| path.extension().is_some_and(|ext| ext == "patch"))
         .max()
         .ok_or_else(|| ActionError::NothingToUndo {
-            session: session.to_owned(),
+            session: match checkout {
+                Checkout::Workspace => None,
+                Checkout::Session(name) => Some(name.to_owned()),
+            },
         })?;
     let failed = |reason: String| ActionError::UndoFailed {
         patch: last.clone(),
@@ -305,6 +323,19 @@ fn actionable(file: &FileChange) -> Result<(), ActionError> {
         return Err(ActionError::Unsupported {
             path: file.path.clone(),
             why: "the conflict is resolved first",
+        });
+    }
+    Ok(())
+}
+
+/// A nested repository or a worktree inside the checkout is listed as one untracked folder: adding it would record a
+/// gitlink, and it has no patch to save before deleting it.
+fn not_a_repository(worktree: &Path, file: &FileChange) -> Result<(), ActionError> {
+    let folder = || fs::symlink_metadata(worktree.join(&file.path)).is_ok_and(|meta| meta.is_dir());
+    if file.status == Status::Untracked && folder() {
+        return Err(ActionError::Unsupported {
+            path: file.path.clone(),
+            why: "a repository or worktree inside the checkout is not accepted or rejected as a file",
         });
     }
     Ok(())
@@ -337,7 +368,9 @@ fn unchanged(git: &GitCli, worktree: &Path, file: &FileChange) -> Result<(), Act
     if let Some(old) = &file.old_path {
         paths.push(utf8(old)?);
     }
-    let limited = read_uncommitted(git, worktree, true, &paths)?;
+    // Every action holds the trust proof of this checkout.
+    let reader = Reader::new(git, worktree, Trust::Trusted)?;
+    let limited = read_uncommitted(&reader, worktree, true, &paths)?;
     if limited.contains(file) {
         return Ok(());
     }
@@ -347,7 +380,7 @@ fn unchanged(git: &GitCli, worktree: &Path, file: &FileChange) -> Result<(), Act
         .any(|now| now.path == file.path && matches!(now.body, Body::TooLarge { .. }));
     if shown_whole
         && now_too_large
-        && read_uncommitted(git, worktree, false, &paths)?.contains(file)
+        && read_uncommitted(&reader, worktree, false, &paths)?.contains(file)
     {
         return Ok(());
     }
@@ -503,23 +536,29 @@ fn new_file_patch(git: &GitCli, worktree: &Path, path: &str) -> Result<Vec<u8>, 
     }
 }
 
-/// `<common git dir>/gvade/rejected/<session>`, not created yet.
-fn rejects_folder(git: &GitCli, worktree: &Path, session: &str) -> Result<PathBuf, ActionError> {
-    let plain = !session.is_empty()
-        && session != "."
-        && session != ".."
-        && !session.contains(['/', '\\', ':', '\0']);
-    if !plain {
-        return Err(ActionError::SessionName {
-            name: session.to_owned(),
-        });
+/// The folder of `checkout`'s rejects under `<common git dir>/gvade`, not created yet.
+fn rejects_folder(
+    git: &GitCli,
+    worktree: &Path,
+    checkout: Checkout<'_>,
+) -> Result<PathBuf, ActionError> {
+    if let Checkout::Session(name) = checkout {
+        let plain = !name.is_empty()
+            && name != "."
+            && name != ".."
+            && !name.contains(['/', '\\', ':', '\0']);
+        if !plain {
+            return Err(ActionError::SessionName {
+                name: name.to_owned(),
+            });
+        }
     }
     let output = git.read(worktree, &["rev-parse", "--git-common-dir"])?;
-    Ok(worktree
-        .join(path_from(line(&output)))
-        .join("gvade")
-        .join("rejected")
-        .join(session))
+    let gvade = worktree.join(path_from(line(&output))).join("gvade");
+    Ok(match checkout {
+        Checkout::Workspace => gvade.join("workspace-rejected"),
+        Checkout::Session(name) => gvade.join("rejected").join(name),
+    })
 }
 
 /// Writes `patch` to a new `<UTC time>.patch` in `folder`; the time sorts by name, a clash gets a suffix.

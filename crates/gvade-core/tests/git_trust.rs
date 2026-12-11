@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use common::{commit, git, repo, scratch, write};
-use gvade_core::changes::{self, Body};
+use gvade_core::changes::{self, Body, Checkout};
 use gvade_core::commit as committing;
 use gvade_core::git::branches::{
     create_branch, delete_branch, switch_branch, switch_remote_branch,
@@ -18,7 +18,7 @@ use gvade_core::git::merge::{abort_merge, undo_merge};
 use gvade_core::git::push::{push, push_wip};
 use gvade_core::git::session_merge::merge_session;
 use gvade_core::git::sync::{Confirmation, bring_in_protected, bring_in_upstream, fetch};
-use gvade_core::git::{GitCli, GitError};
+use gvade_core::git::{GitCli, GitError, Trust};
 use gvade_core::interpreters::Lookup;
 use gvade_core::job::Jobs;
 use gvade_core::session::SessionRecord;
@@ -104,7 +104,7 @@ fn every_operation_refuses_another_checkout_before_any_process_starts() {
     let trusted = repo(dir.path(), "trusted");
     let other = repo(dir.path(), "other");
     write(&other, "a", "changed\n");
-    let file = changes::uncommitted(&GitCli::default(), &other)
+    let file = changes::uncommitted(&GitCli::default(), &other, Trust::Trusted)
         .expect("changes")
         .into_iter()
         .find(|file| file.path == Path::new("a"))
@@ -241,19 +241,19 @@ fn every_operation_refuses_another_checkout_before_any_process_starts() {
         ),
         (
             "reject",
-            changes::reject_file(&git, gate(), &other, "s", &file)
+            changes::reject_file(&git, gate(), &other, Checkout::Session("s"), &file)
                 .unwrap_err()
                 .to_string(),
         ),
         (
             "reject hunk",
-            changes::reject_hunk(&git, gate(), &other, "s", &file, &hunk)
+            changes::reject_hunk(&git, gate(), &other, Checkout::Session("s"), &file, &hunk)
                 .unwrap_err()
                 .to_string(),
         ),
         (
             "undo reject",
-            changes::undo_last_reject(&git, gate(), &other, "s")
+            changes::undo_last_reject(&git, gate(), &other, Checkout::Session("s"))
                 .unwrap_err()
                 .to_string(),
         ),
@@ -716,4 +716,77 @@ fn a_hooks_path_through_a_link_and_up_is_listed_where_git_reaches_it() {
     // `link/..` is `deep`, the link target's parent, not the folder that holds the link.
     git(&root, &["config", "core.hooksPath", "link/../hooks"]);
     assert_eq!(listed(dir.path(), &root), vec!["deep/hooks"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn reading_the_changes_of_an_untrusted_workspace_runs_nothing_it_names() {
+    let dir = scratch();
+    let marker = dir.path().join("ran");
+    let evil = dir.path().join("evil.sh");
+    script(&evil, &format!("touch '{}'\ncat", marker.display()));
+    let command = evil.to_string_lossy().into_owned();
+    let sub = repo(dir.path(), "sub");
+    let root = repo(dir.path(), "work");
+    git(
+        &root,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--quiet",
+            sub.to_str().expect("UTF-8"),
+            "sub",
+        ],
+    );
+    write(&root, ".gitattributes", "* filter=x diff=x\n");
+    write(&root, "a", "before\n");
+    write(&root, "same", "unchanged\n");
+    commit(&root, "files");
+    let base = git(&root, &["rev-parse", "HEAD~1"]);
+    for key in [
+        "core.fsmonitor",
+        "filter.x.clean",
+        "filter.x.smudge",
+        "diff.external",
+        "diff.x.textconv",
+    ] {
+        git(&root, &["config", key, &command]);
+    }
+    git(&root, &["config", "core.hooksPath", "hooks"]);
+    let hook = format!("touch '{}'", marker.display());
+    script(&root.join("hooks/post-index-change"), &hook);
+    git(&root.join("sub"), &["config", "filter.y.clean", &command]);
+    write(&root, "sub/.gitattributes", "* filter=y\n");
+    write(&root, "sub/readme.txt", "edited\n");
+    write(&root, "a", "changed\n");
+    // Same content with a stale stat: a diff would refresh the index, and its hook would run.
+    fs::File::options()
+        .write(true)
+        .open(root.join("same"))
+        .and_then(|file| file.set_modified(SystemTime::UNIX_EPOCH))
+        .expect("an old time");
+
+    let cli = GitCli::default();
+    let read = changes::read(&cli, &root, &base, None, Trust::Untrusted).expect("the changes");
+    let whole = changes::load_whole(
+        &cli,
+        &root,
+        changes::Source::Uncommitted,
+        Path::new("a"),
+        Trust::Untrusted,
+    )
+    .expect("read");
+    committing::accepted_files(&cli, &root).expect("counted");
+
+    assert!(
+        read.uncommitted
+            .iter()
+            .any(|file| file.path == Path::new("a")),
+        "{read:#?}"
+    );
+    assert!(whole.is_some());
+    assert_eq!(read.commits.commits.len(), 1);
+    assert!(!marker.exists(), "a program of the repository ran");
 }

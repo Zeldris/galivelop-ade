@@ -18,11 +18,11 @@ use std::rc::Rc;
 
 use freya::prelude::*;
 use gvade_core::changes::{
-    self, ActionError, BaseFallback, Body, Changes, FileChange, Hunk, HunkState, LineKind, Source,
-    Status,
+    self, ActionError, BaseFallback, Body, Changes, Checkout, FileChange, Hunk, HunkState,
+    LineKind, Source, Status,
 };
 use gvade_core::commit::{self, CommitError};
-use gvade_core::git::GitCli;
+use gvade_core::git::{GitCli, Trust};
 use gvade_core::tokens::{ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, OSCURO, Rgba};
 use gvade_core::trust::TrustProof;
 
@@ -78,8 +78,9 @@ impl Component for ChangesTab {
             spawn(async move {
                 let read = blocking::unblock(move || {
                     let git = GitCli::default();
-                    let changes = changes::read(&git, &worktree, &base, branch.as_deref())
-                        .map_err(|error| error.to_string())?;
+                    let changes =
+                        changes::read(&git, &worktree, &base, branch.as_deref(), Trust::Trusted)
+                            .map_err(|error| error.to_string())?;
                     let accepted = commit::accepted_files(&git, &worktree)
                         .map_err(|error| error.to_string())?;
                     let prefill = commit::prefilled_message(&worktree);
@@ -424,12 +425,17 @@ impl Act {
                 changes::take_back_hunk(git, trust, worktree, file, hunk)
             }
             Self::On(Verb::Reject, file, None) => {
-                changes::reject_file(git, trust, worktree, session, file).map(drop)
+                changes::reject_file(git, trust, worktree, Checkout::Session(session), file)
+                    .map(drop)
             }
             Self::On(Verb::Reject, file, Some(hunk)) => {
-                changes::reject_hunk(git, trust, worktree, session, file, hunk).map(drop)
+                changes::reject_hunk(git, trust, worktree, Checkout::Session(session), file, hunk)
+                    .map(drop)
             }
-            Self::Undo => changes::undo_last_reject(git, trust, worktree, session).map(drop),
+            Self::Undo => {
+                changes::undo_last_reject(git, trust, worktree, Checkout::Session(session))
+                    .map(drop)
+            }
         }
     }
 }
@@ -861,8 +867,14 @@ impl ShowAnyway {
                         Some(sha) => Source::Commit(sha),
                         None => Source::Uncommitted,
                     };
-                    changes::load_whole(&GitCli::default(), &worktree, source, &path)
-                        .map_err(|error| error.to_string())
+                    changes::load_whole(
+                        &GitCli::default(),
+                        &worktree,
+                        source,
+                        &path,
+                        Trust::Trusted,
+                    )
+                    .map_err(|error| error.to_string())
                 })
                 .await;
                 // The tab may be gone by now (another tab, another session): then the result is dropped.
