@@ -2602,3 +2602,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Refuse before touching the tree, naming the changed files, and tell the person to do that switch or merge from a terminal (the next ADE operation asks trust again). Later: let the T8 dialog trust the target's files in advance (own task)
 - Answer: a
 - Answered: 2026-12-11
+
+## Q-290
+- Refs: T11
+- Status: open
+- Asked: 2026-12-11
+- Question: Merging a session needs a clean checkout, and a Claude session run in the workspace itself leaves docs/metrics/ledger.jsonl modified, so the merge is refused. What should the ADE do when that ledger is the only change?
+- Recommendation: a) Keep the strict rule; when the ledger is the only dirty path in a workflow repo, refuse naming it and offer to commit just the ledger (as merge-main.py does) before merging. b) Leave the ledger out of the count (git merge would still refuse when the session branch touches it). c) Leave it as it is
