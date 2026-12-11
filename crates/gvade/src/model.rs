@@ -18,7 +18,7 @@ use gvade_core::git::branches::{
     BranchError, BranchList, create_branch, delete_branch, list_branches, switch_branch,
     switch_remote_branch,
 };
-use gvade_core::git::merge::abort_merge;
+use gvade_core::git::merge::{abort_merge, undo_merge, undoable_merge};
 use gvade_core::git::network::auth_failure;
 use gvade_core::git::push::push;
 use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
@@ -38,7 +38,7 @@ use gvade_core::session::{
 use gvade_core::content::{self, Content};
 use gvade_core::git::{Git, Head, Trust};
 use gvade_core::interpreters::Lookup;
-use gvade_core::job::{Job as GitJob, JobError, Jobs};
+use gvade_core::job::{Job as GitJob, JobError, JobEvent, Jobs};
 use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
@@ -132,6 +132,8 @@ pub enum GitAction {
     DeleteBranch(String),
     /// The branch menu: the protected branch into this one, in a workflow repo.
     BringInProtected,
+    /// The job strip: `git reset --keep HEAD^1` over the merge the last merge job made.
+    UndoMerge,
 }
 
 impl OpenWorkspace {
@@ -157,6 +159,7 @@ impl GitAction {
             Self::CreateBranch(_) => "create branch",
             Self::DeleteBranch(_) => "delete branch",
             Self::BringInProtected => "bring in protected",
+            Self::UndoMerge => "undo merge",
         }
     }
 }
@@ -168,6 +171,95 @@ pub struct GitResult {
     pub action: Option<GitAction>,
     /// Why it failed or was refused; `None` when it succeeded.
     pub failure: Option<String>,
+    /// A merge job failed after it merged and the merge can still be undone: the job strip offers Undo merge.
+    pub undoable: bool,
+}
+
+/// The most lines of a job's output the model keeps; the oldest go first.
+pub const MAX_OUTPUT_LINES: usize = 2000;
+
+/// The streamed output of a workspace's last git job and the way to cancel it. Clones share it: the thread of the
+/// job writes, the interface reads.
+#[derive(Clone, Default)]
+pub struct GitOutput(Arc<std::sync::Mutex<Stream>>);
+
+#[derive(Default)]
+struct Stream {
+    lines: std::collections::VecDeque<String>,
+    /// How many lines ever came, to tell whether the view shows them all.
+    total: u64,
+    job: Option<GitJob>,
+    /// Cancel was asked before the job was known.
+    cancel: bool,
+}
+
+impl PartialEq for GitOutput {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for GitOutput {}
+
+impl std::fmt::Debug for GitOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GitOutput({} lines)", self.total())
+    }
+}
+
+impl GitOutput {
+    fn stream(&self) -> std::sync::MutexGuard<'_, Stream> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The lines kept, oldest first.
+    pub fn lines(&self) -> Vec<String> {
+        self.stream().lines.iter().cloned().collect()
+    }
+
+    fn total(&self) -> u64 {
+        self.stream().total
+    }
+
+    fn push(&self, line: String) {
+        let mut stream = self.stream();
+        stream.total += 1;
+        if stream.lines.len() == MAX_OUTPUT_LINES {
+            stream.lines.pop_front();
+        }
+        stream.lines.push_back(line);
+    }
+
+    /// A handler for the job's events that keeps its lines here.
+    fn handler(&self) -> impl FnMut(JobEvent) + Send + 'static + use<> {
+        let output = self.clone();
+        move |event| {
+            if let JobEvent::Line(line) = event {
+                output.push(line);
+            }
+        }
+    }
+
+    /// The job is known: a Cancel asked before is carried out now.
+    fn attach(&self, job: &GitJob) {
+        let mut stream = self.stream();
+        if stream.cancel {
+            job.cancel();
+        }
+        stream.job = Some(job.clone());
+    }
+
+    fn detach(&self) {
+        self.stream().job = None;
+    }
+
+    fn cancel(&self) {
+        let mut stream = self.stream();
+        stream.cancel = true;
+        if let Some(job) = &stream.job {
+            job.cancel();
+        }
+    }
 }
 
 /// What bring in found when the branch and its upstream both have commits of their own; the yes to merge is bound to it.
@@ -193,6 +285,12 @@ pub struct GitActions {
     pub result: Option<GitResult>,
     /// Bring in found the branches diverged: it waits for the person's yes to merge.
     pub diverged: Option<Diverged>,
+    /// The output of the running operation, or of the last one until the next starts.
+    pub output: GitOutput,
+    /// The job strip shows the output.
+    pub strip_open: bool,
+    /// How many lines of `output` the interface has been told of.
+    shown: u64,
     /// The number of the running operation; an answer to another is dropped.
     ticket: u64,
 }
@@ -398,6 +496,7 @@ enum Work {
         agreed: Option<(String, String)>,
         gate: TrustGate,
         jobs: Jobs,
+        output: GitOutput,
     },
     /// Reads what the trust dialog shows for a workspace's git operations.
     GitAsk {
@@ -599,8 +698,8 @@ enum Answer {
 }
 
 enum GitDone {
-    /// Ran or was refused; why it failed.
-    Ended(Option<String>),
+    /// Ran or was refused: why it failed, and whether a merge it made can be undone.
+    Ended(Option<String>, bool),
     Diverged(Diverged),
 }
 
@@ -624,9 +723,10 @@ impl Job {
                 agreed,
                 gate,
                 jobs,
+                output,
             } => Answer::GitDone {
-                done: git_operation(action.clone(), agreed, &root, &gate, &jobs)
-                    .unwrap_or_else(|why| GitDone::Ended(Some(why))),
+                done: git_operation(action.clone(), agreed, &root, &gate, &jobs, &output)
+                    .unwrap_or_else(|why| GitDone::Ended(Some(why), false)),
                 root,
                 ticket,
                 action,
@@ -837,13 +937,18 @@ fn git_operation(
     root: &Path,
     gate: &TrustGate,
     jobs: &Jobs,
+    output: &GitOutput,
 ) -> Result<GitDone, String> {
     let trust = workspace_trust(gate, root)?;
+    let merges = matches!(
+        action,
+        GitAction::BringIn | GitAction::MergeDiverged | GitAction::BringInProtected
+    );
     let git = GitCli::default();
     let lookup = Lookup::from_env();
     let job = match action {
         GitAction::Fetch => {
-            fetch(&git, trust, jobs, root, |_| {}).map_err(|error| error.to_string())?
+            fetch(&git, trust, jobs, root, output.handler()).map_err(|error| error.to_string())?
         }
         GitAction::BringIn | GitAction::MergeDiverged => {
             let confirmed = match agreed {
@@ -852,8 +957,16 @@ fn git_operation(
                 }
                 _ => Confirmation::None,
             };
-            let brought = bring_in_upstream(&git, trust, jobs, root, &lookup, confirmed, |_| {})
-                .map_err(|error| error.to_string())?;
+            let brought = bring_in_upstream(
+                &git,
+                trust,
+                jobs,
+                root,
+                &lookup,
+                confirmed,
+                output.handler(),
+            )
+            .map_err(|error| error.to_string())?;
             match brought {
                 BringIn::Started(job) => job,
                 BringIn::Diverged {
@@ -871,13 +984,15 @@ fn git_operation(
                 }
             }
         }
-        GitAction::Push => {
-            push(&git, trust, jobs, root, &lookup, |_| {}).map_err(|error| error.to_string())?
+        GitAction::Push => push(&git, trust, jobs, root, &lookup, output.handler())
+            .map_err(|error| error.to_string())?,
+        GitAction::AbortMerge => abort_merge(&git, trust, jobs, root, output.handler())
+            .map_err(|error| error.to_string())?,
+        GitAction::BringInProtected => {
+            bring_in_protected(&git, trust, jobs, root, &lookup, output.handler())
+                .map_err(|error| error.to_string())?
         }
-        GitAction::AbortMerge => {
-            abort_merge(&git, trust, jobs, root, |_| {}).map_err(|error| error.to_string())?
-        }
-        GitAction::BringInProtected => bring_in_protected(&git, trust, jobs, root, &lookup, |_| {})
+        GitAction::UndoMerge => undo_merge(&git, trust, jobs, root, output.handler())
             .map_err(|error| error.to_string())?,
         // The branch operations end before they return: git's own words are the failure.
         GitAction::Switch(name) => {
@@ -901,12 +1016,17 @@ fn git_operation(
             return Ok(ended(delete_branch(&git, trust, root, &name)));
         }
     };
-    Ok(GitDone::Ended(job_failure(&job)))
+    output.attach(&job);
+    let failure = job_failure(&job);
+    output.detach();
+    // A merge that was made and then failed (its check, say) can be taken back.
+    let undoable = merges && failure.is_some() && undoable_merge(&git, jobs, root).is_ok();
+    Ok(GitDone::Ended(failure, undoable))
 }
 
 /// A branch operation's end: its refusal, in git's own words.
 fn ended(done: Result<(), BranchError>) -> GitDone {
-    GitDone::Ended(done.err().map(|error| error.to_string()))
+    GitDone::Ended(done.err().map(|error| error.to_string()), false)
 }
 
 /// Waits for `job`; why it failed.
@@ -914,6 +1034,9 @@ fn job_failure(job: &GitJob) -> Option<String> {
     let result = job.wait();
     if result.success() {
         return None;
+    }
+    if result.cancelled {
+        return Some(strings::JOB_CANCELLED.to_owned());
     }
     Some(match auth_failure(&result) {
         Some(auth) => auth.to_string(),
@@ -1857,8 +1980,11 @@ impl Model {
             return;
         }
         self.tickets += 1;
+        let output = GitOutput::default();
         session.actions = GitActions {
             running: Some(action.clone()),
+            strip_open: session.actions.strip_open,
+            output: output.clone(),
             ticket: self.tickets,
             ..GitActions::default()
         };
@@ -1869,8 +1995,43 @@ impl Model {
             agreed,
             gate: self.trust.clone(),
             jobs: self.git_jobs.clone(),
+            output,
         };
         self.queue(work);
+    }
+
+    /// Opens or folds the job strip of the active workspace.
+    pub fn toggle_job_strip(&mut self) {
+        if let Some(session) = self.ready() {
+            session.actions.strip_open = !session.actions.strip_open;
+        }
+    }
+
+    /// Cancels the git job the active workspace runs: its process group is killed and its result says so.
+    pub fn cancel_git(&mut self) {
+        if let Some(open) = self.active().filter(|open| open.actions.running.is_some()) {
+            open.actions.output.cancel();
+        }
+    }
+
+    /// Whether a running job wrote lines the interface has not been told of.
+    pub fn git_output_changed(&self) -> bool {
+        self.sessions
+            .values()
+            .any(|open| open.actions.output.total() != open.actions.shown)
+    }
+
+    /// Tells the interface of the lines written since; says whether there were any.
+    pub fn pump_git_output(&mut self) -> bool {
+        let mut changed = false;
+        for open in self.sessions.values_mut() {
+            let total = open.actions.output.total();
+            if total != open.actions.shown {
+                open.actions.shown = total;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Opens or closes the branch menu of the active workspace.
@@ -1924,6 +2085,7 @@ impl Model {
             session.actions.result = Some(GitResult {
                 action,
                 failure: Some(why),
+                undoable: false,
             });
         }
     }
@@ -1934,10 +2096,11 @@ impl Model {
         {
             session.actions.running = None;
             match done {
-                GitDone::Ended(failure) => {
+                GitDone::Ended(failure, undoable) => {
                     session.actions.result = Some(GitResult {
                         action: Some(action),
                         failure,
+                        undoable,
                     });
                 }
                 GitDone::Diverged(found) => {

@@ -85,6 +85,12 @@ fn use_session_ticks(mut model: State<Model>, exit: Option<ExitGate>) {
                         return;
                     }
                 }
+                // The lines a git job streamed since the last tick.
+                if model.peek().git_output_changed() {
+                    model
+                        .into_writable()
+                        .write_if(|mut model| model.pump_git_output());
+                }
                 // Peeking does not subscribe: only a tick that finds sessions writes.
                 if model.peek().has_live_sessions() {
                     // Notifies only when the pump changed something.

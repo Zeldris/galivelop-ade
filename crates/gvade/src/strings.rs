@@ -234,6 +234,14 @@ pub const TRUST_FIRST: &str = "trust this repo first";
 pub const TRUST_REPO: &str = "Trust\u{2026}";
 /// The trust dialog's yes when no session waits for it.
 pub const TRUST_ONLY: &str = "Trust";
+pub const UNDO_MERGE: &str = "Undo merge";
+pub const JOB_CANCELLED: &str = "cancelled";
+pub const JOB_STRIP: &str = "Git job";
+pub const JOB_OUTPUT: &str = "Git job output";
+pub const SHOW_OUTPUT: &str = "Show output";
+pub const HIDE_OUTPUT: &str = "Hide output";
+pub const CANCEL_JOB: &str = "Cancel job";
+pub const NO_OUTPUT: &str = "No output yet.";
 pub const MERGE_DIALOG: &str = "Merge the upstream?";
 /// The header's branch menu: the group titles, the items and the field.
 pub const BRANCH_MENU: &str = "Branches";
@@ -277,6 +285,7 @@ fn git_action(action: Option<&GitAction>) -> &'static str {
         Some(GitAction::CreateBranch(_)) => CREATE_BRANCH,
         Some(GitAction::DeleteBranch(_)) => DELETE_BRANCH,
         Some(GitAction::BringInProtected) => BRING_IN_PROTECTED,
+        Some(GitAction::UndoMerge) => UNDO_MERGE,
         None => "Trust",
     }
 }

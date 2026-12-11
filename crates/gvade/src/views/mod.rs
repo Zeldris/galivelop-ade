@@ -8,6 +8,7 @@ pub mod dialog;
 pub mod file_view;
 pub mod git_actions;
 pub mod header;
+pub mod job_strip;
 pub mod keyboard;
 pub mod new_session;
 pub mod session_pane;

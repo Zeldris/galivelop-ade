@@ -1,6 +1,5 @@
-//! What the header's git buttons say back (T11 done-when 13): one line with the operation that runs or how the last
-//! one ended, and the confirmation of a bring in whose branches diverged. The job strip of done-when 14 takes the
-//! line's place.
+//! What the header's git buttons ask (T11 done-when 13): the confirmation of a bring in whose branches diverged, the
+//! branch menu and the Git menu. The job strip of done-when 14 says what runs and how it ended.
 
 use freya::prelude::*;
 use gvade_core::tokens::{
@@ -10,36 +9,6 @@ use gvade_core::tokens::{
 use super::widgets::{action, field, scroll};
 use crate::model::{GitAction, Model, Status};
 use crate::{strings, theme};
-
-/// The active workspace's line; nothing before its first operation.
-#[derive(PartialEq)]
-pub struct GitLine;
-
-impl Component for GitLine {
-    fn render(&self) -> impl IntoElement {
-        let model = use_consume::<State<Model>>();
-        let words = model.read().active().and_then(|open| {
-            let actions = &open.actions;
-            actions
-                .result
-                .as_ref()
-                .map(strings::git_result)
-                .or_else(|| actions.running.as_ref().map(strings::git_running))
-        });
-        rect().width(Size::fill()).maybe_child(words.map(|words| {
-            rect()
-                .width(Size::fill())
-                .padding(ESPACIO_8)
-                .background(theme::color(OSCURO.superficie_2))
-                .child(
-                    text(words, LETRA_85, OSCURO.tinta)
-                        .width(Size::fill())
-                        .max_lines(2)
-                        .text_overflow(TextOverflow::Ellipsis),
-                )
-        }))
-    }
-}
 
 /// Asks before the merge commit; Esc or Cancel merges nothing.
 #[derive(PartialEq)]
