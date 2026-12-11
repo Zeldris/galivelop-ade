@@ -343,3 +343,9 @@ What is still open; the log only points here. Add and remove items in this file.
 - `session_merge.rs`: the ledger path is a pathspec after `--`, so magic and globs still apply (`--literal-pathspecs`); a deleted or type-changed ledger is committed, which `stage-ledger` never does.
 - `session_merge.rs` `head_refs`: `git log` without `--no-show-signature` (not shown failing; same in `merge-main.py`).
 - `tests/git_session_merge.rs`: the hook test runs `commit-msg` only, not the real `pre-commit`.
+
+## T11 B1a (header git state): minor findings of the review
+
+- `crates/gvade/tests/git_views.rs`: no test reads a trusted workspace (`TrustGate::Store`), so a scan that stopped filling the gate would silently read as untrusted. B1b adds it.
+- `model.rs` `git_state`: `list_branches` runs on every scan and nothing reads it until B1b's branch menu, which also shows its error.
+- `views/header.rs`: a status error is the whole `git_error` text at 30 % width, so the useful part may be cut off; a gone upstream hides ↑↓ without saying so.
