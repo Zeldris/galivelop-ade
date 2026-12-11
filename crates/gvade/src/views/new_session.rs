@@ -46,7 +46,7 @@ impl Component for NewSessionDialog {
 
         let mut choices = rect().horizontal().spacing(ESPACIO_8);
         for (index, (_, agent_name)) in dialog.agents.iter().enumerate() {
-            choices = choices.child(action(agent_name, move || chosen.set(index)));
+            choices = choices.child(action(*agent_name, move || chosen.set(index)));
         }
         let (mut on_name, mut on_prompt, on_create) =
             (submit.clone(), submit.clone(), submit.clone());

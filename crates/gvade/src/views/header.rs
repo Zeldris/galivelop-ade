@@ -1,5 +1,5 @@
-//! The workspace header (Q-95): the name, the branch or short sha, the workflow mark, the path dimmed and the refresh
-//! button.
+//! The workspace header (Q-95, Q-274): the name, the branch or short sha, the workflow mark, the path dimmed, what git
+//! says of the checkout and the refresh button.
 
 use freya::prelude::*;
 use gvade_core::tokens::{
@@ -58,6 +58,39 @@ impl Component for Header {
             .child(
                 line(open.root.display().to_string(), LETRA_75, OSCURO.texto_3).width(Size::fill()),
             );
+        let state = open.git.as_ref().map(|git| &git.status);
+        let repo = state.and_then(|status| status.as_ref().ok());
+        let unread = state
+            .and_then(|status| status.as_ref().err())
+            .map(|why| line(why.clone(), LETRA_75, OSCURO.tinta_2).max_width(Size::percent(30.)));
+        let merging = repo.filter(|repo| repo.merging).map(|_| {
+            line(
+                strings::MERGE_IN_PROGRESS.to_string(),
+                LETRA_85,
+                OSCURO.tinta,
+            )
+        });
+        let sync = repo
+            .and_then(|repo| repo.upstream.as_ref())
+            .filter(|upstream| !upstream.gone)
+            .map(|upstream| {
+                rect()
+                    .a11y_alt(strings::ahead_behind_spoken(
+                        &upstream.name,
+                        upstream.ahead,
+                        upstream.behind,
+                    ))
+                    .child(line(
+                        strings::ahead_behind(upstream.ahead, upstream.behind),
+                        LETRA_85,
+                        OSCURO.tinta_2,
+                    ))
+            });
+        let changes = repo.map(|repo| {
+            action(strings::change_count(repo.changes.len()), move || {
+                model.write().request_changes_view()
+            })
+        });
         rect()
             .expanded()
             .horizontal()
@@ -66,6 +99,10 @@ impl Component for Header {
             .padding((0., ESPACIO_12))
             .spacing(ESPACIO_12)
             .child(words)
+            .maybe_child(unread)
+            .maybe_child(merging)
+            .maybe_child(sync)
+            .maybe_child(changes)
             .child(action(strings::REFRESH, move || model.write().refresh()))
     }
 }
