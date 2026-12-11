@@ -416,7 +416,12 @@ pub struct ChangesStatus {
     pub undo: bool,
     /// Why the last action failed.
     pub error: Option<String>,
+    /// The workspace's own Changes view of a workspace the gate does not let through: it reads but acts on nothing.
+    pub untrusted: bool,
 }
+
+/// The start of the key of a workspace's Changes view (see [`Model::workspace_key`]); no session id has a NUL.
+const WORKSPACE_KEY: &str = "\u{0}workspace ";
 
 /// What an action on the changes does to the Undo button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2254,6 +2259,25 @@ impl Model {
         if let Some(session) = self.ready() {
             session.changes_requested = true;
         }
+        self.changes_epoch += 1;
+    }
+
+    /// Leaves the workspace's Changes view for the file view.
+    pub fn close_changes_view(&mut self) {
+        if let Some(session) = self.ready() {
+            session.changes_requested = false;
+        }
+    }
+
+    /// The key under which the Changes view of the workspace at `root` keeps its status, commit box and undo, apart
+    /// from every session's id.
+    pub fn workspace_key(root: &Path) -> String {
+        format!("{WORKSPACE_KEY}{}", root.display())
+    }
+
+    /// The workspace a [`Self::workspace_key`] names.
+    fn workspace_of(id: &str) -> Option<PathBuf> {
+        id.strip_prefix(WORKSPACE_KEY).map(PathBuf::from)
     }
 
     /// Whether a turn runs in session `id` (working or needs input): its changes are not acted on then.
@@ -2265,6 +2289,22 @@ impl Model {
 
     /// What the Changes tab of session `id` needs to know besides the changes (T9 done-when 12-13).
     pub fn changes_status(&self, id: &str) -> ChangesStatus {
+        if let Some(root) = Self::workspace_of(id) {
+            let trusted = self
+                .sessions
+                .get(&root)
+                .and_then(|open| open.git.as_ref())
+                .is_some_and(|git| git.trusted);
+            return ChangesStatus {
+                epoch: self.changes_epoch,
+                blocked: false,
+                busy: self.acting.contains(id),
+                removing: false,
+                undo: self.undoable.get(id) == Some(&false),
+                error: self.change_errors.get(id).cloned(),
+                untrusted: !trusted,
+            };
+        }
         let ended = self
             .state
             .session(id)
@@ -2277,6 +2317,7 @@ impl Model {
             // A reject made while the session ran is forgotten when it ends.
             undo: self.undoable.get(id) == Some(&ended),
             error: self.change_errors.get(id).cloned(),
+            untrusted: false,
         }
     }
 
@@ -2284,6 +2325,15 @@ impl Model {
     /// while another action of the session or the removal of its worktree is on its way, or when there is no such
     /// session.
     pub fn begin_change(&mut self, id: &str) -> Option<(PathBuf, String)> {
+        if let Some(root) = Self::workspace_of(id) {
+            // The workspace's own checkout: no turn runs in it and nothing removes it.
+            if self.acting.contains(id) {
+                return None;
+            }
+            self.acting.insert(id.to_owned());
+            self.change_errors.remove(id);
+            return Some((root, String::new()));
+        }
         let removing = self.removing.as_deref() == Some(id);
         if self.turn_runs(id) || self.acting.contains(id) || removing {
             return None;
@@ -2298,6 +2348,9 @@ impl Model {
     /// The trust gate and the workspace of session `id`, for the proof a git operation in its worktree needs
     /// ([`sessions::git_trust`]); the workspace is empty for an unknown session, which the gate then refuses.
     pub fn session_trust(&self, id: &str) -> (TrustGate, PathBuf) {
+        if let Some(root) = Self::workspace_of(id) {
+            return (self.trust.clone(), root);
+        }
         let workspace = self
             .state
             .session(id)
@@ -2311,6 +2364,10 @@ impl Model {
     pub fn finish_change(&mut self, id: &str, kind: ChangeKind, result: Result<(), ActionError>) {
         self.acting.remove(id);
         self.changes_epoch += 1;
+        if let Some(root) = Self::workspace_of(id) {
+            // The header's count and the tree's marks follow the checkout.
+            self.refresh_workspace(&root);
+        }
         match result {
             Ok(()) if kind == ChangeKind::Reject => {
                 let ended = self
@@ -2368,6 +2425,9 @@ impl Model {
     pub fn finish_commit(&mut self, id: &str, result: Result<(), String>) {
         self.acting.remove(id);
         self.changes_epoch += 1;
+        if let Some(root) = Self::workspace_of(id) {
+            self.refresh_workspace(&root);
+        }
         let draft = self.commit_boxes.entry(id.to_owned()).or_default();
         draft.committing = false;
         match result {
@@ -2423,7 +2483,11 @@ impl Model {
         let rows = session.tree.rows();
         match session.tree.selected_index().map(|row| rows[row].kind) {
             Some(Kind::Folder) => session.tree.toggle(path),
-            Some(Kind::File) => session.show(read(&session.root, path.to_path_buf())),
+            Some(Kind::File) => {
+                // A file asked for is shown where the Changes view was.
+                session.changes_requested = false;
+                session.show(read(&session.root, path.to_path_buf()));
+            }
             None => {}
         }
     }

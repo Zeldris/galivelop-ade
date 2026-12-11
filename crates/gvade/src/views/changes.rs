@@ -119,6 +119,7 @@ impl Component for ChangesTab {
                         model,
                         id: self.id.clone(),
                         status: status.clone(),
+                        workspace: false,
                     }),
                 }
                 .into_element()
@@ -129,6 +130,7 @@ impl Component for ChangesTab {
                 model,
                 id: self.id.clone(),
                 status: status.clone(),
+                workspace: false,
             },
             accepted,
         });
@@ -272,11 +274,13 @@ pub struct Controls {
     pub model: State<Model>,
     pub id: String,
     pub status: ChangesStatus,
+    /// The checkout is the workspace's own, not a session's worktree: its rejects go to `workspace-rejected`.
+    pub workspace: bool,
 }
 
 impl Controls {
     fn idle(&self) -> bool {
-        !self.status.blocked && !self.status.busy && !self.status.removing
+        !self.status.blocked && !self.status.busy && !self.status.removing && !self.status.untrusted
     }
 
     /// Runs `act` off the UI thread; the model refuses it while a turn runs or another action is on its way.
@@ -286,13 +290,19 @@ impl Controls {
             return;
         };
         let (gate, workspace) = model.read().session_trust(&id);
+        let is_workspace = self.workspace;
         // Of the window, not of the button: it ends and is taken in even if the tab is left meanwhile.
         spawn_in_window(async move {
             let kind = act.kind();
             // The gate is asked off the UI thread too: it hashes the trusted files.
             let result = blocking::unblock(move || {
                 let trust = sessions::git_trust(&gate, &workspace, &worktree)?;
-                act.run(&GitCli::default(), trust, &worktree, &session)
+                let checkout = if is_workspace {
+                    Checkout::Workspace
+                } else {
+                    Checkout::Session(&session)
+                };
+                act.run(&GitCli::default(), trust, &worktree, checkout)
             })
             .await;
             if let Some(mut model) = model.try_write() {
@@ -411,7 +421,7 @@ impl Act {
         git: &GitCli,
         trust: TrustProof,
         worktree: &Path,
-        session: &str,
+        checkout: Checkout<'_>,
     ) -> Result<(), ActionError> {
         match self {
             Self::On(Verb::Accept, file, None) => changes::accept_file(git, trust, worktree, file),
@@ -425,17 +435,12 @@ impl Act {
                 changes::take_back_hunk(git, trust, worktree, file, hunk)
             }
             Self::On(Verb::Reject, file, None) => {
-                changes::reject_file(git, trust, worktree, Checkout::Session(session), file)
-                    .map(drop)
+                changes::reject_file(git, trust, worktree, checkout, file).map(drop)
             }
             Self::On(Verb::Reject, file, Some(hunk)) => {
-                changes::reject_hunk(git, trust, worktree, Checkout::Session(session), file, hunk)
-                    .map(drop)
+                changes::reject_hunk(git, trust, worktree, checkout, file, hunk).map(drop)
             }
-            Self::Undo => {
-                changes::undo_last_reject(git, trust, worktree, Checkout::Session(session))
-                    .map(drop)
-            }
+            Self::Undo => changes::undo_last_reject(git, trust, worktree, checkout).map(drop),
         }
     }
 }
@@ -567,8 +572,11 @@ impl Component for ChangesView {
             });
             rows.push(file_row(file, uncommitted(file), &picked, selected, keys));
         }
-        rows.push(section(strings::SESSION_COMMITS));
-        if let Some(fallback) = changes.commits.fallback {
+        let of_workspace = self.controls.as_ref().is_some_and(|c| c.workspace);
+        if !of_workspace {
+            rows.push(section(strings::SESSION_COMMITS));
+        }
+        if let Some(fallback) = changes.commits.fallback.filter(|_| !of_workspace) {
             let gone = fallback == BaseFallback::Gone;
             rows.push(
                 text(
@@ -579,7 +587,7 @@ impl Component for ChangesView {
                 .into_element(),
             );
         }
-        if changes.commits.commits.is_empty() {
+        if changes.commits.commits.is_empty() && !of_workspace {
             rows.push(
                 text(
                     strings::NO_SESSION_COMMITS.to_owned(),
@@ -704,6 +712,21 @@ impl Component for ChangesView {
             let now = controls.clone();
             action(strings::UNDO_REJECT, move || now.run(Act::Undo)).disabled(!controls.idle())
         });
+        let untrusted = controls.filter(|c| c.status.untrusted).map(|c| {
+            let mut model = c.model;
+            rect()
+                .width(Size::fill())
+                .horizontal()
+                .cross_align(Alignment::Center)
+                .spacing(ESPACIO_8)
+                .child(
+                    text(strings::TRUST_FIRST.to_owned(), LETRA_85, OSCURO.tinta_2)
+                        .width(Size::auto()),
+                )
+                .child(action(strings::TRUST_REPO, move || {
+                    model.write().ask_git_trust()
+                }))
+        });
         let failed = controls
             .and_then(|c| c.status.error.as_deref())
             .map(|error| text(strings::change_failed(error), LETRA_85, OSCURO.tinta));
@@ -713,6 +736,7 @@ impl Component for ChangesView {
             .spacing(ESPACIO_4)
             .maybe_child(blocked)
             .maybe_child(removing)
+            .maybe_child(untrusted)
             .maybe_child(undo)
             .maybe_child(failed)
             .child(
@@ -1031,4 +1055,124 @@ fn file_diff(
         }
     }
     lines
+}
+
+/// The workspace's Changes view (T11 done-when 11, 13): what the checkout holds uncommitted, with the actions and
+/// the commit box of a session's tab. Where the file view is; read off the UI thread as the session's tab is. In an
+/// untrusted workspace it reads with `Trust::Untrusted` and acts on nothing.
+#[derive(PartialEq)]
+pub struct WorkspaceChanges {
+    pub root: PathBuf,
+}
+
+impl Component for WorkspaceChanges {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let id = Model::workspace_key(&self.root);
+        let status = model.read().changes_status(&id);
+        let mut loaded = use_state(|| None::<Result<(Rc<Changes>, usize), String>>);
+        let seen = use_hook(|| Rc::new(Cell::new(None::<(u64, bool)>)));
+        let latest = use_hook(|| Rc::new(Cell::new(0_u64)));
+        let stale = seen
+            .replace(Some((status.epoch, status.untrusted)))
+            .is_none_or(|(epoch, untrusted)| {
+                epoch != status.epoch || untrusted != status.untrusted
+            });
+        if stale {
+            let mine = latest.get() + 1;
+            latest.set(mine);
+            let latest = latest.clone();
+            let root = self.root.clone();
+            let untrusted = status.untrusted;
+            let id = id.clone();
+            spawn(async move {
+                let read = blocking::unblock(move || {
+                    let git = GitCli::default();
+                    let trust = if untrusted {
+                        Trust::Untrusted
+                    } else {
+                        Trust::Trusted
+                    };
+                    let uncommitted = changes::uncommitted(&git, &root, trust)
+                        .map_err(|error| error.to_string())?;
+                    let accepted = if untrusted {
+                        0
+                    } else {
+                        commit::accepted_files(&git, &root).map_err(|error| error.to_string())?
+                    };
+                    let prefill = commit::prefilled_message(&root);
+                    Ok::<_, String>((uncommitted, accepted, prefill))
+                })
+                .await;
+                if latest.get() == mine
+                    && let Some(mut slot) = loaded.try_write()
+                {
+                    *slot = Some(read.map(|(uncommitted, accepted, prefill)| {
+                        if let Some(mut model) = model.try_write() {
+                            model.offer_commit_message(&id, prefill);
+                        }
+                        let changes = Changes {
+                            uncommitted,
+                            commits: changes::SessionCommits {
+                                from: String::new(),
+                                fallback: None,
+                                commits: Vec::new(),
+                            },
+                        };
+                        (Rc::new(changes), accepted)
+                    }));
+                }
+            });
+        }
+        let controls = || Controls {
+            model,
+            id: id.clone(),
+            status: status.clone(),
+            workspace: true,
+        };
+        let mut accepted = None;
+        let body = match &*loaded.read() {
+            None => text(
+                strings::CHANGES_LOADING.to_owned(),
+                LETRA_85,
+                OSCURO.texto_3,
+            )
+            .into_element(),
+            Some(Err(error)) => {
+                text(strings::changes_failed(error), LETRA_85, OSCURO.tinta).into_element()
+            }
+            Some(Ok((changes, count))) => {
+                accepted = Some(*count);
+                ChangesView {
+                    worktree: self.root.clone(),
+                    changes: changes.clone(),
+                    controls: Some(controls()),
+                }
+                .into_element()
+            }
+        };
+        let bar = accepted
+            .filter(|_| !status.untrusted)
+            .map(|accepted| CommitBar {
+                controls: controls(),
+                accepted,
+            });
+        let back = action(strings::CLOSE_CHANGES, move || {
+            model.write().close_changes_view()
+        });
+        rect()
+            .expanded()
+            .padding(ESPACIO_8)
+            .a11y_alt(strings::WORKSPACE_CHANGES)
+            .content(Content::Flex)
+            .spacing(ESPACIO_4)
+            .child(rect().horizontal().child(back))
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .height(Size::flex(1.))
+                    .child(body),
+            )
+            .maybe_child(bar)
+    }
 }

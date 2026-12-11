@@ -356,6 +356,10 @@ pub fn change_count(count: usize) -> String {
     }
 }
 
+/// The workspace Changes view's button back to the file view, and the region's name (T11 done-when 13).
+pub const CLOSE_CHANGES: &str = "Back to the file";
+pub const WORKSPACE_CHANGES: &str = "Workspace changes";
+
 /// The commits to push and to bring in.
 pub fn ahead_behind(ahead: usize, behind: usize) -> String {
     format!("\u{2191}{ahead} \u{2193}{behind}")
