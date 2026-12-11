@@ -16,6 +16,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use crate::git::check::CheckReport;
+use crate::git::merge::MergeCommit;
+
 /// How many of the last lines a result keeps.
 pub const LAST_LINES: usize = 200;
 
@@ -85,9 +88,46 @@ impl Error for JobError {
 
 type Running = Arc<Mutex<HashMap<PathBuf, String>>>;
 
+/// What is remembered of each workspace between its jobs. Clones share it.
+#[derive(Debug)]
+pub(crate) struct Memory<T>(Arc<Mutex<HashMap<PathBuf, T>>>);
+
+impl<T> Clone for Memory<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> Default for Memory<T> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
+impl<T: Clone> Memory<T> {
+    pub(crate) fn get(&self, workspace: &Path) -> Option<T> {
+        lock(&self.0).get(&key(workspace)).cloned()
+    }
+
+    /// `None` forgets it.
+    pub(crate) fn set(&self, workspace: &Path, value: Option<T>) {
+        let mut values = lock(&self.0);
+        match value {
+            Some(value) => values.insert(key(workspace), value),
+            None => values.remove(&key(workspace)),
+        };
+    }
+}
+
 /// The jobs of the workspaces, at most one each. Clones share them.
 #[derive(Debug, Clone, Default)]
-pub struct Jobs(Running);
+pub struct Jobs {
+    running: Running,
+    /// The merge commit made by each workspace's last merge job.
+    pub(crate) merges: Memory<MergeCommit>,
+    /// The closing line of each workspace's last check.
+    pub(crate) checks: Memory<CheckReport>,
+}
 
 /// A workspace taken by a job; dropping it frees the workspace.
 struct Slot {
@@ -114,7 +154,7 @@ impl Jobs {
 
     /// The name of the job `workspace` runs.
     pub fn running(&self, workspace: &Path) -> Option<String> {
-        lock(&self.0).get(&key(workspace)).cloned()
+        lock(&self.running).get(&key(workspace)).cloned()
     }
 
     /// Runs `command` as the job of `workspace`, called `name` in messages. The command keeps its program,
@@ -130,7 +170,7 @@ impl Jobs {
         let name = name.into();
         let workspace = key(workspace);
         let slot = {
-            let mut running = lock(&self.0);
+            let mut running = lock(&self.running);
             if let Some(other) = running.get(&workspace) {
                 return Err(JobError::Busy {
                     running: other.clone(),
@@ -138,7 +178,7 @@ impl Jobs {
             }
             running.insert(workspace.clone(), name.clone());
             Slot {
-                running: self.0.clone(),
+                running: self.running.clone(),
                 workspace,
             }
         };

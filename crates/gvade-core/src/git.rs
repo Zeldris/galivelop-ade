@@ -2,6 +2,10 @@
 
 /// Branches of a workspace: list, switch, create, delete merged.
 pub mod branches;
+/// The check of a workflow repo, as a job.
+pub mod check;
+/// Aborting a merge in progress and undoing the ADE's last one, as jobs.
+pub mod merge;
 /// Environment of fetch and push, and reading their authentication failures.
 pub mod network;
 /// Push and push as WIP, as jobs.

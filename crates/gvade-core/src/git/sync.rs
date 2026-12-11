@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::git::branches::list_branches;
+use crate::git::merge::start_merge;
 use crate::git::status::Upstream;
 use crate::git::{Git, GitCli, GitError, Head, REDIRECTING_VARIABLES, line};
 use crate::interpreters::{Lookup, MissingInterpreter};
@@ -186,7 +187,7 @@ pub fn bring_in_upstream(
         .collect();
     let mut command = git.network_command(root, &args)?;
     command.env(EMPTY_VARIABLE, "");
-    let job = jobs.start(root, "bring in", command, handler)?;
+    let job = start_merge(git, jobs, root, "bring in", command, handler)??;
     Ok(BringIn::Started(job))
 }
 
@@ -217,7 +218,7 @@ pub fn bring_in_protected(
         command.env_remove(name);
     }
     git.set_network_env(root, &mut command)?;
-    Ok(jobs.start(root, "bring in", command, handler)?)
+    Ok(start_merge(git, jobs, root, "bring in", command, handler)??)
 }
 
 fn refuse_merging(git: &GitCli, root: &Path) -> Result<(), SyncError> {
