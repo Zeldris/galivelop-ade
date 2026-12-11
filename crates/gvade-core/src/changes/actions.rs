@@ -8,6 +8,7 @@
 
 use crate::trust::TrustProof;
 use std::error::Error;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
@@ -22,7 +23,8 @@ use super::{Body, ChangesError, FileChange, Hunk, HunkState, Reader, Status, rea
 /// shares nothing with the workspace checkout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Checkout<'a> {
-    /// The workspace checkout: `workspace-rejected/`.
+    /// The workspace checkout: `workspace-rejected/`, or `workspace-rejected/worktrees/<id>/` when the workspace is a
+    /// linked worktree, so that no two checkouts undo each other's rejects.
     Workspace,
     /// An agent session's worktree, by the session's name: `rejected/<name>/`.
     Session(&'a str),
@@ -556,9 +558,23 @@ fn rejects_folder(
     let output = git.read(worktree, &["rev-parse", "--git-common-dir"])?;
     let gvade = worktree.join(path_from(line(&output))).join("gvade");
     Ok(match checkout {
-        Checkout::Workspace => gvade.join("workspace-rejected"),
+        Checkout::Workspace => {
+            let folder = gvade.join("workspace-rejected");
+            match linked_worktree(git, worktree)? {
+                Some(id) => folder.join("worktrees").join(id),
+                None => folder,
+            }
+        }
         Checkout::Session(name) => gvade.join("rejected").join(name),
     })
+}
+
+/// The name of the checkout's own git dir when it is a linked worktree (`<common git dir>/worktrees/<name>`).
+fn linked_worktree(git: &GitCli, worktree: &Path) -> Result<Option<OsString>, ActionError> {
+    let output = git.read(worktree, &["rev-parse", "--git-dir"])?;
+    let dir = worktree.join(path_from(line(&output)));
+    let linked = dir.parent().and_then(Path::file_name) == Some(OsStr::new("worktrees"));
+    Ok(dir.file_name().filter(|_| linked).map(OsStr::to_owned))
 }
 
 /// Writes `patch` to a new `<UTC time>.patch` in `folder`; the time sorts by name, a clash gets a suffix.

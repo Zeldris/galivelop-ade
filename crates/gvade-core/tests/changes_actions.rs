@@ -857,3 +857,31 @@ fn every_action_works_on_a_detached_head() {
     );
     assert_eq!(git(&root, &["rev-parse", "main"]), main);
 }
+
+#[test]
+fn a_linked_worktree_as_workspace_undoes_only_its_own_rejects() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "project");
+    let linked = scratch.path().join("linked");
+    git(
+        &root,
+        &["worktree", "add", "--quiet", linked.to_str().expect("utf8")],
+    );
+
+    write(&linked, "theirs.txt", "of the linked worktree\n");
+    let (theirs, trust) = change(&linked, "theirs.txt");
+    let kept = changes::reject_file(&cli(), trust, &linked, Checkout::Workspace, &theirs)
+        .expect("rejected");
+    assert!(
+        kept.parent().is_some_and(
+            |folder| folder.ends_with(".git/gvade/workspace-rejected/worktrees/linked")
+        ),
+        "{kept:?}"
+    );
+
+    let error =
+        changes::undo_last_reject(&cli(), common::trusted(&root), &root, Checkout::Workspace)
+            .expect_err("the main checkout rejected nothing");
+    assert_eq!(error.to_string(), "the workspace has no reject to undo");
+    assert!(!root.join("theirs.txt").exists());
+}
