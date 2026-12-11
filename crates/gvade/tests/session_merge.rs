@@ -168,6 +168,25 @@ impl Window {
         }
     }
 
+    /// Clicks the first label whose text is `text`, for a button that has no name of its own.
+    fn press_text(&mut self, text: &str) {
+        let found = self.runner.find_many(|node, element| {
+            Label::try_downcast(element)
+                .filter(|label| label.text.as_ref() == text)
+                .map(|_| {
+                    let area = node.layout().area;
+                    (
+                        f64::from((area.min_x() + area.max_x()) / 2.),
+                        f64::from((area.min_y() + area.max_y()) / 2.),
+                    )
+                })
+        });
+        assert!(!found.is_empty(), "{text:?}");
+        self.runner.move_cursor(found[0]);
+        self.runner.click_cursor(found[0]);
+        self.settle();
+    }
+
     fn settle(&mut self) {
         self.runner
             .poll(Duration::from_millis(5), Duration::from_millis(100));
@@ -368,12 +387,16 @@ fn an_untrusted_workspace_has_merge_disabled_and_says_why() {
 /// The pane of the ended session alone, in a window of `size`: the sidebar that lists it is folded below 1280 px.
 fn pane_alone(place: &Place, size: (f32, f32), scale: f32) -> Window {
     let (state_file, store) = (place.state_file.clone(), place.store.clone());
+    let root = place.root.clone();
     let (mut runner, ()) = TestingRunner::new(
         move || {
             let mut model = gvade::use_model(&git_cli(), Some(&state_file));
             let gate = TrustGate::Store(store.clone());
+            let root = root.clone();
             use_hook(move || {
                 model.write().set_trust(gate);
+                // Opened first, so that the workspace's git state is read for the box.
+                model.write().open(&root).expect("opens");
                 model.write().open_session("id-1");
             });
             rect().expanded().child(SessionPane)
@@ -427,8 +450,19 @@ mod script {
         }
     }
 
+    const LEDGER: &str = "docs/metrics/ledger.jsonl";
+
     /// A workflow repo whose check is `check`, with an ended session.
     fn project(check: &str) -> Place {
+        project_with(check, false)
+    }
+
+    /// The same repo with a committed ledger that has since changed: the only dirty path.
+    fn project_ledger() -> Place {
+        project_with("echo checked", true)
+    }
+
+    fn project_with(check: &str, ledger: bool) -> Place {
         let dir = scratch();
         let root = repo(dir.path(), "alpha");
         for folder in [".claude/gw/scripts", ".claude/gw/schema"] {
@@ -448,7 +482,15 @@ mod script {
             "# Log\n\n## Current state\n\n| Item | Value |\n|---|---|\n| **Phase / task** | T1 |\n| **Next step** | Go |\n",
         );
         commit(&root, "workflow");
-        place_over(dir, root)
+        if ledger {
+            write(&root, LEDGER, "one\n");
+            commit(&root, "ledger\n\nRefs: T1");
+        }
+        let place = place_over(dir, root);
+        if ledger {
+            write(&place.root, LEDGER, "one\ntwo\n");
+        }
+        place
     }
 
     #[test]
@@ -484,5 +526,95 @@ mod script {
             window.settle();
         }
         assert!(place.root.join("session.txt").exists());
+    }
+
+    #[test]
+    fn a_ledger_only_refusal_offers_to_commit_it_and_the_next_merge_succeeds() {
+        let place = project_ledger();
+        place.trust();
+        let before = git(&place.root, &["rev-parse", "HEAD"]);
+        let mut window = start_with(&place, "1 change");
+        open_pane(&mut window, &place);
+        assert!(!present(&window, &strings::commit_ledger_named("s1")));
+        window.press(&strings::merge_now_named("s1"));
+        window.wait("Merge failed");
+        assert!(present(&window, &strings::commit_ledger_named("s1")));
+        // Offering is not doing: the checkout is as it was.
+        assert_eq!(git(&place.root, &["rev-parse", "HEAD"]), before);
+        window.press(&strings::commit_ledger_named("s1"));
+        window.wait("Commit the ledger done");
+        let stat = git(&place.root, &["show", "--name-only", "--format=", "HEAD"]);
+        assert_eq!(stat, LEDGER);
+        assert_eq!(git(&place.root, &["rev-parse", "HEAD^"]), before);
+        // It does not merge by itself.
+        assert!(!place.root.join("session.txt").exists());
+        assert!(!present(&window, &strings::commit_ledger_named("s1")));
+        window.press(&strings::merge_now_named("s1"));
+        window.wait("Merge done");
+        assert!(place.root.join("session.txt").exists());
+    }
+
+    #[test]
+    fn another_dirty_path_does_not_offer_the_ledger_commit() {
+        let place = project_ledger();
+        place.trust();
+        write(&place.root, "dirty.txt", "not committed\n");
+        let mut window = start_with(&place, "2 changes");
+        open_pane(&mut window, &place);
+        window.press(&strings::merge_now_named("s1"));
+        window.wait("Merge failed");
+        assert!(!present(&window, &strings::commit_ledger_named("s1")));
+    }
+
+    #[test]
+    fn the_ledger_commit_is_disabled_once_the_workspace_is_untrusted() {
+        let place = project_ledger();
+        place.trust();
+        let mut window = start_with(&place, "1 change");
+        // The cleanup view keeps the header, whose Refresh reads the trust again.
+        open_cleanup(&mut window);
+        window.press(&strings::merge_row_named("s1"));
+        window.press(&strings::merge_now_named("s1"));
+        window.wait("Merge failed");
+        assert!(present(&window, &strings::commit_ledger_named("s1")));
+        // The person takes the trust back; the next refresh finds the workspace untrusted.
+        std::fs::remove_file(
+            place
+                .root
+                .parent()
+                .expect("parent")
+                .join("config")
+                .join("trust.json"),
+        )
+        .expect("trust file");
+        window.press_text(strings::REFRESH);
+        window.wait(strings::TRUST_FIRST);
+        let before = git(&place.root, &["rev-parse", "HEAD"]);
+        window.press(&strings::commit_ledger_named("s1"));
+        assert_eq!(window.holding("Commit the ledger done"), None);
+        assert_eq!(window.holding("Commit the ledger failed"), None);
+        assert_eq!(window.holding("Commit the ledger running"), None);
+        assert_eq!(git(&place.root, &["rev-parse", "HEAD"]), before);
+    }
+
+    #[test]
+    fn the_ledger_action_fits_the_smallest_window_at_every_scale() {
+        for scale in [1., 2.] {
+            let place = project_ledger();
+            place.trust();
+            let mut window = pane_alone(&place, (960., 600.), scale);
+            // The workspace's git state is read in the background.
+            for _ in 0..40 {
+                window.settle();
+            }
+            window.press(&strings::merge_now_named("s1"));
+            window.wait("Merge failed");
+            let name = strings::commit_ledger_named("s1");
+            let (left, top, right, bottom) = bounds(&window, scale, &name).expect(&name);
+            assert!(
+                left >= 0. && top >= 0. && right <= 960. && bottom <= 600.,
+                "{name} at {scale}: {left} {top} {right} {bottom}"
+            );
+        }
     }
 }

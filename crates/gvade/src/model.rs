@@ -22,7 +22,9 @@ use gvade_core::git::check::{CheckReport, another_check, run_check};
 use gvade_core::git::merge::{abort_merge, undo_merge, undoable_merge};
 use gvade_core::git::network::auth_failure;
 use gvade_core::git::push::push;
-use gvade_core::git::session_merge::{merge_message, merge_session, settle_merged_session};
+use gvade_core::git::session_merge::{
+    SessionMergeError, commit_ledger, merge_message, merge_session, settle_merged_session,
+};
 use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
 use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::session::cleanup::{
@@ -143,6 +145,11 @@ pub enum GitAction {
         id: String,
         message: String,
     },
+    /// The merge box, after a refusal that the metrics ledger is the only dirty path: commit just the ledger of the
+    /// workspace's checkout so that session `id` can be merged (Q-290). It does not merge.
+    CommitLedger {
+        id: String,
+    },
 }
 
 impl OpenWorkspace {
@@ -171,6 +178,7 @@ impl GitAction {
             Self::UndoMerge => "undo merge",
             Self::Check => "check",
             Self::MergeSession { .. } => "merge session",
+            Self::CommitLedger { .. } => "commit ledger",
         }
     }
 }
@@ -727,6 +735,8 @@ enum GitDone {
     Ended(Option<String>, bool),
     /// A session merge that ran: as `Ended`, and the id of the session whose worktree and branch it left gone.
     Merged(Option<String>, bool, Option<String>),
+    /// A session merge refused because the metrics ledger is the only dirty path: the refusal's words.
+    LedgerDirty(String),
     Diverged(Diverged),
 }
 
@@ -1040,7 +1050,7 @@ fn git_operation(
             let Some(target) = merging.as_deref() else {
                 return Err(strings::MERGE_NO_SESSION.to_owned());
             };
-            merge_session(
+            match merge_session(
                 &git,
                 trust,
                 jobs,
@@ -1048,8 +1058,24 @@ fn git_operation(
                 &lookup,
                 &message,
                 output.handler(),
-            )
-            .map_err(|error| error.to_string())?
+            ) {
+                Ok(job) => job,
+                Err(error @ SessionMergeError::DirtyLedger { .. }) => {
+                    return Ok(GitDone::LedgerDirty(error.to_string()));
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        GitAction::CommitLedger { .. } => {
+            let Some(target) = merging.as_deref() else {
+                return Err(strings::MERGE_NO_SESSION.to_owned());
+            };
+            // It ends before it returns: the new commit is the whole result.
+            let committed = commit_ledger(&git, trust, jobs, &target.record);
+            return Ok(GitDone::Ended(
+                committed.err().map(|error| error.to_string()),
+                false,
+            ));
         }
         // The branch operations end before they return: git's own words are the failure.
         GitAction::Switch(name) => {
@@ -1237,6 +1263,7 @@ pub struct Model {
     cleanup: Option<Cleanup>,
     /// The session whose merge box the cleanup view shows.
     merge_open: Option<String>,
+    ledger_offer: Option<String>,
     /// The session being removed: one removal at a time, whatever happens to the view.
     removing: Option<String>,
     /// Whether a stale lock is being undone: one at a time.
@@ -1494,6 +1521,7 @@ impl Model {
             new_session: None,
             cleanup: None,
             merge_open: None,
+            ledger_offer: None,
             removing: None,
             unlocking: false,
             opened: None,
@@ -2057,7 +2085,7 @@ impl Model {
             return;
         }
         let merging = match &action {
-            GitAction::MergeSession { id, .. } => {
+            GitAction::MergeSession { id, .. } | GitAction::CommitLedger { id } => {
                 match self
                     .state
                     .session(id)
@@ -2075,6 +2103,9 @@ impl Model {
             }
             _ => None,
         };
+        if matches!(action, GitAction::MergeSession { .. }) {
+            self.ledger_offer = None;
+        }
         let Some(session) = self.sessions.get_mut(&root) else {
             return;
         };
@@ -2201,7 +2232,21 @@ impl Model {
         {
             session.actions.running = None;
             match done {
+                GitDone::LedgerDirty(why) => {
+                    if let GitAction::MergeSession { id, .. } = &action {
+                        self.ledger_offer = Some(id.clone());
+                    }
+                    session.actions.result = Some(GitResult {
+                        action: Some(action),
+                        failure: Some(why),
+                        undoable: false,
+                    });
+                }
                 GitDone::Ended(failure, undoable) => {
+                    if failure.is_none() && matches!(action, GitAction::CommitLedger { .. }) {
+                        // Merge is pressed again by the person: the offer is spent.
+                        self.ledger_offer = None;
+                    }
                     session.actions.result = Some(GitResult {
                         action: Some(action),
                         failure,
@@ -2238,6 +2283,19 @@ impl Model {
     /// Opens the merge box of session `id` in the cleanup view, or closes it when it is the one open.
     pub fn toggle_merge_box(&mut self, id: &str) {
         self.merge_open = (self.merge_open.as_deref() != Some(id)).then(|| id.to_owned());
+        self.ledger_offer = None;
+    }
+
+    /// The session whose merge the core refused because the metrics ledger is the only dirty path: its box offers to
+    /// commit the ledger.
+    pub fn ledger_offer(&self) -> Option<&str> {
+        self.ledger_offer.as_deref()
+    }
+
+    /// Commits the metrics ledger of the active workspace so that session `id` can be merged, as a git job. It does
+    /// not merge: the person presses Merge again.
+    pub fn commit_ledger(&mut self, id: &str) {
+        self.run_git(GitAction::CommitLedger { id: id.to_owned() });
     }
 
     /// The session whose merge box the cleanup view shows.

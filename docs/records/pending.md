@@ -368,3 +368,15 @@ What is still open; the log only points here. Add and remove items in this file.
 - `views/job_strip.rs`: `seen` is per component, not per workspace.
 - The header's Fetch, Bring in and Push buttons are not disabled while a job runs, unlike the menu items.
 - The branch menu's name field keeps its text when the menu is reopened.
+
+## T11 B2c-B2d (block review): minor findings, not fixed
+
+- (a) `model.rs` `workspace_key` uses `root.display()` and `workspace_of` rebuilds with `PathBuf::from`: non-UTF-8 paths on Unix lose bytes (`begin_change` on a wrong path; `changes_status` shows untrusted).
+- (b) `views/cleanup.rs` ~98: a comment says a record whose branch is gone has nothing to merge, but the Merge toggle shows for every row (the core refuses anyway).
+- (c) `model.rs` ~2061: each session merge clones the whole `AppState` only so `settle_merged_session` can say "forgotten".
+- (d) Strings `MERGE_SESSION` and `MERGE_YES` are both "Merge".
+- (e) `merge_box`: Enter in the message field starts the merge; only Shift+Enter adds a body line; the record does not say Enter merges.
+- (f) `merge_session` does not check `acting` for the session's own id: a Changes action in that session's worktree can overlap its merge.
+- (g) The header and git buttons stay enabled while a Changes action runs (refused with the reason, not greyed).
+- (h) POSSIBLE BUG for the trust code: with a relative `core.hooksPath=.git/test-hooks`, a workspace accept is refused with "trusted files changed: //worktree/.git/test-hooks (new)" even right after trusting; `sessions::git_trust` seems to label workspace-checkout paths `//worktree/...` that the recorded trust does not match.
+- (i) The cleanup row's Merge toggle and the not-allowed reason: the reason shows only after pressing Merge (design note).

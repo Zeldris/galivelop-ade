@@ -280,6 +280,8 @@ pub const MERGE_YES: &str = "Merge";
 pub const MERGE_SESSION: &str = "Merge";
 pub const CANCEL_MERGE: &str = "Cancel merge";
 pub const MERGE_MESSAGE: &str = "Merge message";
+/// The merge box's action when the metrics ledger is the only uncommitted path; the person presses Merge afterwards.
+pub const COMMIT_LEDGER: &str = "Commit the ledger";
 pub const MERGE_BOX: &str = "Merge the session";
 /// Why a merge could not find the session it was asked for.
 pub const MERGE_NO_SESSION: &str = "the session is not in this workspace";
@@ -290,6 +292,10 @@ pub fn merge_row_named(name: &str) -> String {
 
 pub fn merge_now_named(name: &str) -> String {
     format!("Confirm merge of {name}")
+}
+
+pub fn commit_ledger_named(name: &str) -> String {
+    format!("Commit the metrics ledger before merging {name}")
 }
 
 pub fn merge_box_named(name: &str) -> String {
@@ -316,6 +322,7 @@ fn git_action(action: Option<&GitAction>) -> &'static str {
         Some(GitAction::UndoMerge) => UNDO_MERGE,
         Some(GitAction::Check) => RUN_CHECK,
         Some(GitAction::MergeSession { .. }) => MERGE_SESSION,
+        Some(GitAction::CommitLedger { .. }) => COMMIT_LEDGER,
         None => "Trust",
     }
 }
