@@ -335,3 +335,11 @@ What is still open; the log only points here. Add and remove items in this file.
 - `changes.rs`: on Windows `core.hooksPath=/dev/null` resolves under `<drive>:\dev\null`; not writable by the repo, but not a null path.
 - `changes.rs`: the untrusted read refreshes the index and takes `index.lock` (no `--no-optional-locks`), so it can get in the way of git in a terminal; not shown failing.
 - B1/B2: pass `Trust::Untrusted` and `Checkout::Workspace` for an untrusted workspace, and re-read after the trust gate (`unchanged` re-reads trusted, so an untrusted `FileChange` can come back `Stale`).
+
+## T11 A4c (ledger-only merge): minor findings of the review
+
+- `session_merge.rs`: `commit_ledger` checks `jobs.running` once and registers no job, so a check or push can start while the commit's hooks run. B2 closes it (run it as a job of the workspace).
+- `workflow.rs` `ledger_rules`: an absolute `metrics.ledger` is read as relative and committed; `merge-main.py` refuses it.
+- `session_merge.rs`: the ledger path is a pathspec after `--`, so magic and globs still apply (`--literal-pathspecs`); a deleted or type-changed ledger is committed, which `stage-ledger` never does.
+- `session_merge.rs` `head_refs`: `git log` without `--no-show-signature` (not shown failing; same in `merge-main.py`).
+- `tests/git_session_merge.rs`: the hook test runs `commit-msg` only, not the real `pre-commit`.
