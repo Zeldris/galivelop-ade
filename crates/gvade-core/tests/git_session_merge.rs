@@ -391,6 +391,7 @@ mod script {
     use gvade_core::job::JobEvent;
 
     use super::*;
+    use gvade_core::git::session_merge::commit_ledger;
 
     fn ours() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -476,6 +477,32 @@ mod script {
             undoable_merge(&GitCli::default(), &jobs, &root).unwrap(),
             head(&root)
         );
+    }
+
+    #[test]
+    fn a_ledger_commit_passes_the_commit_hook_and_the_merge_then_runs() {
+        let dir = scratch();
+        let (root, record) = project(dir.path(), "echo checked");
+        write(&root, ".githooks/commit-msg", "");
+        fs::copy(
+            ours().join(".githooks/commit-msg"),
+            root.join(".githooks/commit-msg"),
+        )
+        .expect("the hook");
+        fs::set_permissions(
+            root.join(".githooks/commit-msg"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .expect("runnable");
+        write(&root, "docs/metrics/ledger.jsonl", "{}\n");
+        commit(&root, "hooks and ledger");
+        git(&root, &["config", "core.hooksPath", ".githooks"]);
+        write(&root, "docs/metrics/ledger.jsonl", "{}\n{}\n");
+        let jobs = Jobs::new();
+        commit_ledger(&GitCli::default(), common::trusted(&root), &jobs, &record)
+            .expect("committed");
+        let result = merge(&record, &jobs, &message(&root, &record));
+        assert!(result.success(), "{:?}", result.last_lines);
     }
 
     #[test]

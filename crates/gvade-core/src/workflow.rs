@@ -147,6 +147,7 @@ const CONFIG_PATH: &str = ".claude/gw.json";
 const DEFAULT_LOG: &str = "docs/handoff.md";
 const DEFAULT_QUESTIONS: &str = "docs/questions.md";
 const DEFAULT_PENDING: &str = "docs/records/pending.md";
+const DEFAULT_LEDGER: &str = "docs/metrics/ledger.jsonl";
 /// The default of `handoff.lockWait` in the workflow's schema, in seconds.
 const DEFAULT_LOCK_WAIT: u64 = 10;
 
@@ -330,6 +331,53 @@ pub(crate) fn next_step_label(root: &Path) -> Option<&'static str> {
     Some(match primary.and_then(serde_json::Value::as_str) {
         Some("es") => "Siguiente",
         _ => "Next",
+    })
+}
+
+/// What `gw.json` says of committing the metrics ledger, as `merge-main.py` reads it.
+pub(crate) struct LedgerRules {
+    /// `metrics.ledger`, normalized, relative to the root and with `/`.
+    pub(crate) path: String,
+    /// The docs' primary language is Spanish; the commit is in English otherwise.
+    pub(crate) spanish: bool,
+    /// `commitRefs`
+    pub(crate) refs_required: bool,
+    /// `spikeBranch`, ending in a separator; empty when it is off.
+    pub(crate) spike_prefix: String,
+}
+
+/// The ledger rules of the workflow repo at `root`; `None` elsewhere, when its settings cannot be read, or when
+/// `metrics.commitLedger` is false, which leaves the ledger an ordinary file.
+pub(crate) fn ledger_rules(root: &Path) -> Option<LedgerRules> {
+    let text = read_source(root, CONFIG_PATH, Source::Config).ok()?;
+    let settings: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let at = |pointer: &str| settings.pointer(pointer);
+    if at("/metrics/commitLedger").and_then(serde_json::Value::as_bool) == Some(false) {
+        return None;
+    }
+    let ledger = at("/metrics/ledger").and_then(serde_json::Value::as_str);
+    let mut parts: Vec<&str> = Vec::new();
+    for part in ledger.unwrap_or(DEFAULT_LEDGER).split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(part),
+        }
+    }
+    let mut spike_prefix = match at("/spikeBranch") {
+        Some(value) => value.as_str().unwrap_or("").trim().to_owned(),
+        None => "spike/".to_owned(),
+    };
+    if spike_prefix.ends_with(char::is_alphanumeric) {
+        spike_prefix.push('/');
+    }
+    Some(LedgerRules {
+        path: parts.join("/"),
+        spanish: at("/languages/docs/primary").and_then(serde_json::Value::as_str) == Some("es"),
+        refs_required: at("/commitRefs").and_then(serde_json::Value::as_bool) == Some(true),
+        spike_prefix,
     })
 }
 
