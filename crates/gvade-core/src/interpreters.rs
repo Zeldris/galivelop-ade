@@ -18,6 +18,8 @@ pub enum Interpreter {
     Bash,
     /// Python 3.
     Python,
+    /// Python 3 run as `python3`, the name the workflow's bash scripts call it by.
+    Python3,
 }
 
 /// The interpreter a workflow operation needs is not there.
@@ -33,6 +35,11 @@ impl fmt::Display for MissingInterpreter {
             }
             Interpreter::Python => {
                 "python was not found: none of `python3`, `python` and `py` is on PATH; install Python 3"
+            }
+            Interpreter::Python3 => {
+                "python3 was not found: the workflow's scripts call `python3` by name, and no `python3` is on PATH \
+                 (`python`, `py` and the Store alias in WindowsApps do not count); install Python 3 so that \
+                 `python3` runs it"
             }
         })
     }
@@ -113,6 +120,17 @@ impl Lookup {
             .ok_or(MissingInterpreter(Interpreter::Python))
     }
 
+    /// Python 3 as `python3`, for the bash scripts that call it by that name: `python` and `py -3` would be found by
+    /// [`Lookup::python`] and then the script would die halfway, and on Windows the Store alias is passed over.
+    pub fn python3(&self) -> Result<InterpreterCommand, MissingInterpreter> {
+        self.on_path("python3", true)
+            .map(|program| InterpreterCommand {
+                program,
+                args: Vec::new(),
+            })
+            .ok_or(MissingInterpreter(Interpreter::Python3))
+    }
+
     fn folders(&self) -> Vec<PathBuf> {
         self.path
             .iter()
@@ -153,4 +171,47 @@ fn is_program(path: &Path) -> bool {
 #[cfg(not(unix))]
 fn is_program(path: &Path) -> bool {
     path.is_file()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An empty file, which is a program off unix.
+    fn program(folder: &Path, name: &str) {
+        std::fs::create_dir_all(folder).unwrap();
+        let path = folder.join(name);
+        std::fs::write(&path, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    #[test]
+    fn python3_is_only_a_real_python3() {
+        let dir = tempfile::tempdir().unwrap();
+        let (apps, other) = (dir.path().join("WindowsApps"), dir.path().join("Python"));
+        program(&apps, "python3.exe");
+        program(&other, "python.exe");
+        program(&other, "py.exe");
+        let mut found = Lookup {
+            windows: true,
+            path: vec![apps.clone(), other.clone()],
+            git_bash_variable: None,
+        };
+        assert!(found.python().is_ok());
+        assert_eq!(
+            found.python3(),
+            Err(MissingInterpreter(Interpreter::Python3))
+        );
+        program(&other, "python3.exe");
+        assert_eq!(found.python3().unwrap().program, other.join("python3.exe"));
+        found.path = vec![apps];
+        assert_eq!(
+            found.python3(),
+            Err(MissingInterpreter(Interpreter::Python3))
+        );
+    }
 }

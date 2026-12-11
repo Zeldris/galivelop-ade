@@ -187,7 +187,17 @@ pub fn push_wip(
     }
     let (branch, _) = pushable_branch(git, root)?;
     let head = format!("refs/heads/{branch}");
-    let subject = git.read(root, &["log", "-1", "--format=%s", &head, "--"])?;
+    let subject = git.read(
+        root,
+        &[
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%s",
+            &head,
+            "--",
+        ],
+    )?;
     let subject = String::from_utf8_lossy(line(&subject)).into_owned();
     if !subject.starts_with("WIP:") {
         return Err(PushError::NotWip { subject });
@@ -285,8 +295,8 @@ fn start_script(
         });
     }
     let mut command = lookup.bash()?.command();
-    // The script reads the settings with python.
-    lookup.python()?;
+    // The script calls `python3` by name: `python` or `py -3` alone would let it start and die as "invalid config".
+    lookup.python3()?;
     command
         .arg(PUSH_SCRIPT)
         .args(flags)
@@ -311,6 +321,8 @@ fn narrow(command: &mut Command, remote: &str) {
         ("push.followTags", "false"),
         ("push.recurseSubmodules", "no"),
         (mirror.as_str(), "false"),
+        // `push.sh` and the hooks read subjects with `git log`, which would put gpg's report first.
+        ("log.showSignature", "false"),
     ];
     // `git -c` settings inherited from whoever started the ADE would win over these.
     command.env_remove("GIT_CONFIG_PARAMETERS");

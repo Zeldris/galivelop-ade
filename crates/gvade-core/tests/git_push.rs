@@ -310,7 +310,10 @@ fn only_a_workflow_repo_pushes_wip() {
 /// A workflow repo's pushes, with the real `push.sh`. Its python is `python3`, which Windows may not have.
 #[cfg(unix)]
 mod workflow {
+    use std::os::unix::fs::PermissionsExt;
+
     use gvade_core::interpreters::{Interpreter, MissingInterpreter};
+    use gvade_core::workflow::Problem;
 
     use super::*;
 
@@ -484,7 +487,15 @@ mod workflow {
         let before = refs(&origin);
         for wip in [false, true] {
             let error = refused(&root, wip);
-            assert!(matches!(error, PushError::Settings(_)), "{error}");
+            assert!(
+                matches!(
+                    &error,
+                    PushError::Settings(notice)
+                        if notice.problem
+                            == Problem::Unparseable("`protectedBranch` is not a branch name".to_owned())
+                ),
+                "{error}"
+            );
         }
         assert_eq!(refs(&origin), before);
     }
@@ -505,6 +516,79 @@ mod workflow {
             ),
             "{error}"
         );
+        assert_eq!(refs(&origin), before);
+    }
+
+    /// An executable script at `folder/name`.
+    fn script(folder: &Path, name: &str, body: &str) -> PathBuf {
+        let path = folder.join(name);
+        write(folder, name, body);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+        path
+    }
+
+    #[test]
+    fn a_signed_wip_head_is_pushed_whatever_log_shows() {
+        let dir = scratch();
+        let (root, origin) = project(dir.path());
+        // Signs anything; on `--verify`, says what gpg says before the log's own lines.
+        let gpg = script(
+            dir.path(),
+            "fake-gpg",
+            "#!/bin/sh\ncase \"$*\" in *--verify*)\n  echo 'gpg: Signature made today' >&2\n  \
+             echo '[GNUPG:] GOODSIG 0 fake'\n  exit 0;;\nesac\ncat >/dev/null\n\
+             echo '[GNUPG:] SIG_CREATED D 1 8 00 0 X' >&2\n\
+             printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nfake\\n-----END PGP SIGNATURE-----\\n'\n",
+        );
+        git(&root, &["config", "gpg.program", gpg.to_str().unwrap()]);
+        git(&root, &["config", "log.showSignature", "true"]);
+        git(&root, &["switch", "--quiet", "-c", "topic"]);
+        write(&root, "topic.txt", "half\n");
+        git(&root, &["add", "--all"]);
+        git(&root, &["commit", "--quiet", "-S", "-m", "WIP: half"]);
+        let shown = git(&root, &["log", "-1", "--format=%s"]);
+        assert!(shown.starts_with("gpg: "), "{shown}");
+        let before = refs(&origin);
+        let job = run(&root, true, &Lookup::from_env()).expect("a job");
+        by_script(&job.wait());
+        assert_eq!(
+            refs(&origin),
+            with(&before, "refs/heads/topic", &head(&root))
+        );
+    }
+
+    #[test]
+    fn without_python3_by_name_push_sh_is_not_started() {
+        let dir = scratch();
+        let (root, origin) = project(dir.path());
+        branch(&root, "topic", "WIP: half");
+        let bin = dir.path().join("bin");
+        let ran = dir.path().join("ran");
+        let body = format!("#!/bin/sh\ntouch '{}'\n", ran.display());
+        for name in ["bash", "python", "py"] {
+            script(&bin, name, &body);
+        }
+        let lookup = Lookup {
+            windows: false,
+            path: vec![bin],
+            git_bash_variable: None,
+        };
+        let before = refs(&origin);
+        for wip in [false, true] {
+            let error = run(&root, wip, &lookup).err().expect("refused");
+            assert!(
+                matches!(
+                    error,
+                    PushError::Interpreter(MissingInterpreter(Interpreter::Python3))
+                ),
+                "{error}"
+            );
+            assert!(
+                error.to_string().contains("python3 was not found"),
+                "{error}"
+            );
+        }
+        assert!(!ran.exists());
         assert_eq!(refs(&origin), before);
     }
 
