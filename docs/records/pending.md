@@ -4,6 +4,7 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## Pending
 
+- T11 (A3c review, minor): `another_check` in `crates/gvade-core/src/git/check.rs` does not recognise `check.sh`'s other exit-3 line ("another check is replacing a stale lock"), so that refusal comes back as a plain failed job (done-when 10). Also: `merge_made` reads HEAD after the job slot is freed.
 - T7: before opening a PR, run `clippy` for the Windows target too (`bash tools/cargo.sh clippy -p gvade-core --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`): an unused `mut` outside Unix reached PR #10's Windows run.
 - Public docs review, minor: `CHANGELOG.md` has a `0.0.0 (untagged)` heading with no link target; add one when `v0.0.0` or `v0.1.0` is tagged.
 - Public docs review, minor: `CHANGELOG.md` lists T8 as added while `docs/roadmap.md` on `version/0.1.0` still shows it `pending`; fix the roadmap row there.
