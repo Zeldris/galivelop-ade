@@ -2596,7 +2596,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-289
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-11
 - Question: A git switch or merge can bring a changed git hooks folder (or workflow script) and run it before anyone trusted it. What should the ADE do when the target changes a file of the trust list's git group?
 - Recommendation: Refuse before touching the tree, naming the changed files, and tell the person to do that switch or merge from a terminal (the next ADE operation asks trust again). Later: let the T8 dialog trust the target's files in advance (own task)
+- Answer: a
+- Answered: 2026-12-11
