@@ -1793,3 +1793,10 @@
 {"agent":"gw-worker","branch":"t11-git","cacheRead":416135,"cacheWrite":8477,"date":"2026-12-11","input":14,"model":"claude-sonnet-5-5","output":4565,"recorded":"2026-12-11T14:24:41Z","refs":["T11"],"session":"4ad7d5d4"}
 {"agent":"main","branch":"t11-git","cacheRead":87877,"cacheWrite":2257,"date":"2026-12-11","input":2,"model":"claude-sonnet-5-5","output":23,"recorded":"2026-12-11T14:24:41Z","refs":["T11"],"session":"4ad7d5d4"}
 {"agent":"main","branch":"t11-git","cacheRead":180838,"cacheWrite":1078,"date":"2026-12-11","input":8,"model":"claude-sonnet-5-5","output":68,"recorded":"2026-12-11T14:26:26Z","refs":["T11"],"session":"4ad7d5d4"}
+{"agent":"gw-worker","branch":"t11-git","cacheRead":449239,"cacheWrite":3025,"date":"2026-12-11","input":16,"model":"claude-sonnet-5-5","output":1388,"recorded":"2026-12-11T14:29:21Z","refs":["T11"],"session":"4ad7d5d4"}
+{"agent":"main","branch":"t11-git","cacheRead":279167,"cacheWrite":5072,"date":"2026-12-11","input":8,"model":"claude-sonnet-5-5","output":1923,"recorded":"2026-12-11T14:29:21Z","refs":["T11"],"session":"4ad7d5d4"}
+{"agent":"main","branch":"t11-git","cacheRead":193215,"cacheWrite":1366,"date":"2026-12-11","input":4,"model":"claude-sonnet-5-5","output":300,"recorded":"2026-12-11T14:29:27Z","refs":["T11"],"session":"4ad7d5d4"}
+{"agent":"main","branch":"t11-git","cacheRead":97650,"cacheWrite":335,"date":"2026-12-11","input":2,"model":"claude-sonnet-5-5","output":21,"recorded":"2026-12-11T14:29:29Z","refs":["T11"],"session":"4ad7d5d4"}
+{"agent":"main","branch":"t11-git","cacheRead":196552,"cacheWrite":867,"date":"2026-12-11","input":8,"model":"claude-sonnet-5-5","output":504,"recorded":"2026-12-11T14:35:36Z","refs":["T11"],"session":"4ad7d5d4"}
+{"agent":"main","branch":"t11-git","cacheRead":98939,"cacheWrite":747,"date":"2026-12-11","input":2,"model":"claude-sonnet-5-5","output":71,"recorded":"2026-12-11T14:35:41Z","refs":["T11"],"session":"4ad7d5d4"}
+{"agent":"main","branch":"t11-git","cacheRead":409452,"cacheWrite":53302,"date":"2026-12-11","input":18,"model":"claude-sonnet-5-5","output":7213,"recorded":"2026-12-11T15:02:19Z","refs":["T11"],"session":"d0417ed2"}
