@@ -230,26 +230,72 @@ pub fn git_files(git: &GitCli, root: &Path) -> io::Result<Vec<Hashed>> {
 }
 
 /// The config files of `root` (canonical) that lie in its tree, relative with `/` separators: those git reads and
-/// those any of them includes (`include.path`, `includeIf.<condition>.path`, whatever the condition), the ones that
-/// do not exist yet among them, so a switch cannot add one. Such a file can name programs git runs
+/// those any of them includes (`include.path`, `includeIf.<condition>.path`, whatever the condition), at any depth
+/// and the ones that do not exist yet among them, so a switch cannot add one. Such a file can name programs git runs
 /// (`core.fsmonitor`, `core.sshCommand`, `gpg.program`). `git config --list` reads them and runs nothing.
 fn config_files(git: &GitCli, root: &Path) -> Result<Vec<String>, String> {
+    let mut found = BTreeSet::new();
+    let mut pending = Vec::new();
     let args = ["config", "--show-origin", "--list", "--includes", "-z"];
-    let output = match git.run(root, &args) {
+    match read_config(git, root, &args)? {
+        Some(listed) => entries(root, &listed, &mut found, &mut pending),
+        None => return Ok(Vec::new()),
+    }
+    // An include whose condition does not hold now is not read by git: its own includes are found by reading each
+    // included file alone, which evaluates no condition. A file is read once, so a cycle ends.
+    let mut read = BTreeSet::new();
+    while let Some(file) = pending.pop() {
+        let key = fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+        if !file.is_file() || !read.insert(key) {
+            continue;
+        }
+        let Some(file_arg) = file.to_str() else {
+            return Err(format!("could not be read: {}", file.display()));
+        };
+        let args = [
+            "config",
+            "--file",
+            file_arg,
+            "--show-origin",
+            "--list",
+            "-z",
+        ];
+        if let Some(listed) = read_config(git, root, &args)? {
+            entries(root, &listed, &mut found, &mut pending);
+        }
+    }
+    Ok(found
+        .iter()
+        .filter_map(|path| in_tree(root, path))
+        .filter(|path| {
+            let first = path.split('/').next().unwrap_or_default();
+            !path.is_empty() && !first.eq_ignore_ascii_case(".git")
+        })
+        .collect())
+}
+
+/// The output of a `git config` listing; `None` without git or outside a repository.
+fn read_config(git: &GitCli, root: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, String> {
+    let output = match git.run(root, args) {
         Ok(output) => output,
-        Err(GitError::Missing { .. }) => return Ok(Vec::new()),
+        Err(GitError::Missing { .. }) => return Ok(None),
         Err(error) => return Err(format!("could not be read: git config ({error})")),
     };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("not a git repository") {
-            return Ok(Vec::new());
-        }
-        return Err(format!("could not be read: git config ({})", stderr.trim()));
+    if output.status.success() {
+        return Ok(Some(output.stdout));
     }
-    let mut found = BTreeSet::new();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if stderr.contains("not a git repository") {
+        return Ok(None);
+    }
+    Err(format!("could not be read: git config ({})", stderr.trim()))
+}
+
+/// Adds to `found` the origin files of a `--show-origin -z` listing and the files they include, each included one
+/// also to `pending`.
+fn entries(root: &Path, listed: &[u8], found: &mut BTreeSet<PathBuf>, pending: &mut Vec<PathBuf>) {
     // Each entry is its origin and then `key`, a newline and the value, both ended by a NUL.
-    let mut fields = output.stdout.split(|byte| *byte == 0);
+    let mut fields = listed.split(|byte| *byte == 0);
     while let (Some(origin), Some(entry)) = (fields.next(), fields.next()) {
         let Some(origin) = origin.strip_prefix(b"file:") else {
             continue;
@@ -270,18 +316,11 @@ fn config_files(git: &GitCli, root: &Path) -> Result<Vec<String>, String> {
                 // Relative to the file that includes it.
                 None => origin.parent().unwrap_or(root).join(value),
             };
-            found.insert(target);
+            found.insert(target.clone());
+            pending.push(target);
         }
         found.insert(origin);
     }
-    Ok(found
-        .iter()
-        .filter_map(|path| in_tree(root, path))
-        .filter(|path| {
-            let first = path.split('/').next().unwrap_or_default();
-            !path.is_empty() && !first.eq_ignore_ascii_case(".git")
-        })
-        .collect())
 }
 
 /// `path` relative to `root` (canonical) as git reaches it, with `/` separators, when it lies inside.

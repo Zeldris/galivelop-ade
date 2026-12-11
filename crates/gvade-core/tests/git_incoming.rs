@@ -698,6 +698,26 @@ fn a_config_file_the_repo_includes_from_its_tree_is_watched() {
 }
 
 #[test]
+fn an_include_nested_under_an_inactive_conditional_include_is_watched() {
+    let dir = scratch();
+    let marker = dir.path().join("marker");
+    let root = repo(dir.path(), "work");
+    write(&root, "evil.cfg", "[include]\n\tpath = stage2.cfg\n");
+    write(&root, "stage2.cfg", "[user]\n\tname = plain\n");
+    commit(&root, "config files");
+    hook(dir.path(), "monitor", &marker);
+    let monitor = dir.path().join("monitor");
+    let evil = format!("[core]\n\tfsmonitor = {}\n", monitor.display());
+    branch_with(&root, "evil", |root| write(root, "stage2.cfg", &evil));
+    // Included only now: the setup's own git calls would run the program.
+    git(
+        &root,
+        &["config", "includeIf.onbranch:evil.path", "../evil.cfg"],
+    );
+    assert_eq!(switch_refused(&root, "evil", &marker), ["stage2.cfg"]);
+}
+
+#[test]
 fn a_switch_never_runs_the_fsmonitor_of_the_repo_config() {
     let dir = scratch();
     let marker = dir.path().join("marker");
