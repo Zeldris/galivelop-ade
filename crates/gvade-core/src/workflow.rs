@@ -318,6 +318,21 @@ pub(crate) fn is_workflow_repo(root: &Path) -> bool {
     root.join(CONFIG_PATH).is_file()
 }
 
+/// The label of the next-step trailer when the workspace is a workflow repo whose `commitNext` asks for it:
+/// `Siguiente` when its docs are in Spanish, else `Next`. Read from `gw.json` alone: no code of the repository runs.
+pub(crate) fn next_step_label(root: &Path) -> Option<&'static str> {
+    let (_, text) = read_file(root, CONFIG_PATH, Source::Config).ok()?;
+    let settings: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if settings.get("commitNext")?.as_bool() != Some(true) {
+        return None;
+    }
+    let primary = settings.pointer("/languages/docs/primary");
+    Some(match primary.and_then(serde_json::Value::as_str) {
+        Some("es") => "Siguiente",
+        _ => "Next",
+    })
+}
+
 /// The `protectedBranch` of the settings of the workflow repo at `root`; the notice says why they cannot be asked.
 /// The workflow requires the key, so there is no default.
 pub(crate) fn protected_branch(root: &Path) -> Result<String, Notice> {

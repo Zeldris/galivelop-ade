@@ -5,6 +5,7 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use common::{commit, git, repo, scratch, write};
 use gvade_core::changes::{self, Body};
@@ -15,10 +16,12 @@ use gvade_core::git::branches::{
 use gvade_core::git::check::run_check;
 use gvade_core::git::merge::{abort_merge, undo_merge};
 use gvade_core::git::push::{push, push_wip};
+use gvade_core::git::session_merge::merge_session;
 use gvade_core::git::sync::{Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::git::{GitCli, GitError};
 use gvade_core::interpreters::Lookup;
 use gvade_core::job::Jobs;
+use gvade_core::session::SessionRecord;
 use gvade_core::trust::{Gate, GitGate, Shown, TrustProof, TrustStore, flatten};
 
 /// A trust file in `dir` reading no home settings of the machine.
@@ -255,6 +258,23 @@ fn every_operation_refuses_another_checkout_before_any_process_starts() {
                 .to_string(),
         ),
     ];
+    let record = SessionRecord {
+        id: "id".to_owned(),
+        name: "s".to_owned(),
+        agent: "claude".to_owned(),
+        workspace_root: other.clone(),
+        worktree: other.join("none"),
+        branch: "agent/s".to_owned(),
+        base_commit: String::new(),
+        base_branch: Some("main".to_owned()),
+        created: SystemTime::UNIX_EPOCH,
+        ended: Some(SystemTime::UNIX_EPOCH),
+        state: None,
+        agent_session_id: None,
+    };
+    let merged = merge_session(&git, gate(), &jobs, &record, &lookup, "m", |_| {});
+    let mut refused = refused;
+    refused.push(("merge session", merged.err().expect("refused").to_string()));
     for (operation, error) in refused {
         assert!(
             error.contains("not for this checkout"),

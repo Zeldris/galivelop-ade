@@ -12,6 +12,8 @@ pub mod merge;
 pub mod network;
 /// Push and push as WIP, as jobs.
 pub mod push;
+/// Merging an ended agent session into its base branch, as a job.
+pub mod session_merge;
 /// Status of a checkout: branch, upstream, changed paths, merge in progress.
 pub mod status;
 /// Fetch and bringing in the upstream or the protected branch, as jobs.

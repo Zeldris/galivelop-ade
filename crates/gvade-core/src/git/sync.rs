@@ -23,7 +23,7 @@ use crate::workflow::{Notice, is_workflow_repo, protected_branch};
 const MERGE_MAIN: &str = ".claude/gw/scripts/merge-main.py";
 
 /// An environment variable that is always empty, for `--config-env` to read.
-const EMPTY_VARIABLE: &str = "GVADE_EMPTY";
+pub(crate) const EMPTY_VARIABLE: &str = "GVADE_EMPTY";
 
 /// Why a fetch or a bring in did not start.
 #[derive(Debug)]
