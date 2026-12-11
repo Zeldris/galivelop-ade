@@ -204,7 +204,8 @@ pub fn bring_in_protected(
     }
     refuse_merging(git, root)?;
     current_branch(git, root)?;
-    let mut command: Command = lookup.python()?.command();
+    // The script's commit and merge start hooks that call `python3` by name.
+    let mut command: Command = lookup.python3()?.command();
     command
         .args([MERGE_MAIN, "--root", "."])
         .current_dir(root)

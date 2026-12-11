@@ -337,11 +337,41 @@ fn without_python_the_protected_branch_is_not_brought_in_with_git() {
     assert!(
         matches!(
             error,
-            SyncError::Interpreter(MissingInterpreter(Interpreter::Python))
+            SyncError::Interpreter(MissingInterpreter(Interpreter::Python3))
         ),
         "{error}"
     );
     assert_eq!(head(&root), before);
+}
+
+/// `merge-main.py`'s commit and merge start hooks that call `python3` by name.
+#[cfg(unix)]
+#[test]
+fn python_under_another_name_does_not_start_merge_main() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = scratch();
+    let (root, _) = pair(dir.path());
+    workflow_repo(&root);
+    let bin = dir.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    for name in ["python", "py"] {
+        fs::write(bin.join(name), "#!/bin/sh\n").unwrap();
+        fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let lookup = Lookup {
+        windows: false,
+        path: vec![bin],
+        git_bash_variable: None,
+    };
+    let error = protected(&root, &lookup).expect_err("refused");
+    assert!(
+        matches!(
+            error,
+            SyncError::Interpreter(MissingInterpreter(Interpreter::Python3))
+        ),
+        "{error}"
+    );
 }
 
 #[test]
@@ -461,7 +491,7 @@ fn a_branch_tracking_the_protected_one_brings_it_in_through_merge_main() {
         assert!(
             matches!(
                 error,
-                SyncError::Interpreter(MissingInterpreter(Interpreter::Python))
+                SyncError::Interpreter(MissingInterpreter(Interpreter::Python3))
             ),
             "{error}"
         );
