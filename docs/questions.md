@@ -2611,3 +2611,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) Keep the strict rule; when the ledger is the only dirty path in a workflow repo, refuse naming it and offer to commit just the ledger (as merge-main.py does) before merging. b) Leave the ledger out of the count (git merge would still refuse when the session branch touches it). c) Leave it as it is
 - Answer: a
 - Answered: 2026-12-11
+
+## Q-291
+- Refs: T11
+- Status: open
+- Asked: 2026-12-11
+- Question: With a merge in progress on the workspace checkout, a resolution that equals HEAD's content leaves nothing accepted, so Commit is refused and the merge can only be aborted or finished from a terminal. Should Commit conclude it when MERGE_HEAD exists?
+- Recommendation: a) Yes: allow the commit while MERGE_HEAD exists, as git does (fixed in chunk A4c). b) No: leave it to a terminal

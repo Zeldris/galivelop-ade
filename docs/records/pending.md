@@ -329,3 +329,9 @@ What is still open; the log only points here. Add and remove items in this file.
 - `session_merge.rs`: the Q-289 check and "nothing to merge" look at the sha resolved first, but `merge-branch.sh` merges the branch by name; a ref moved in between merges an unchecked tip (needs local write access to refs).
 - B2: `mergeable` does not run `refuse_changed_runs`, so Merge may show as available and then be refused (Q-289).
 - `merge-branch.sh` usually leaves worktree and branch of a Claude session: the Stop hook leaves the worktree's `docs/metrics/ledger.jsonl` uncommitted and `git worktree remove` refuses; no test covers a dirty worktree.
+
+## T11 A4b (workspace changes): minor findings of the review
+
+- `changes.rs`: on Windows `core.hooksPath=/dev/null` resolves under `<drive>:\dev\null`; not writable by the repo, but not a null path.
+- `changes.rs`: the untrusted read refreshes the index and takes `index.lock` (no `--no-optional-locks`), so it can get in the way of git in a terminal; not shown failing.
+- B1/B2: pass `Trust::Untrusted` and `Checkout::Workspace` for an untrusted workspace, and re-read after the trust gate (`unchanged` re-reads trusted, so an untrusted `FileChange` can come back `Stale`).
