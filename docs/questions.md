@@ -2575,3 +2575,17 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: pasarlo por bring_in_protected (merge-main.py)
 - Answer: a
 - Answered: 2026-12-10
+
+## Q-287
+- Refs: T11
+- Status: open
+- Asked: 2026-12-11
+- Question: Repo con el flujo: una rama de trabajo cuyo upstream es origin/<protegida> sube con push.sh a origin/<rama>, y su upstream pasa a ser ese, así que Traer deja de traer la protegida (Q-286). ¿Qué hacemos? a) aceptar el cambio de upstream; b) rechazar el push diciendo por qué; c) subir sin cambiar el upstream (con git a secas, fuera de push.sh).
+- Recommendation: a: subir a origin/<rama>, y en B1 ofrecer traer la rama protegida como entrada aparte del menú de ramas
+
+## Q-288
+- Refs: T11
+- Status: open
+- Asked: 2026-12-11
+- Question: Repo sin el flujo: una rama cuyo upstream se llama distinto (p. ej. feat sigue a origin/main) hoy sube a main, tal como dice el punto 7 de T11. ¿Qué hacemos? a) subir a origin/<rama> con -u; b) rechazar el push diciendo por qué; c) dejarlo así (siempre al upstream).
+- Recommendation: a: subir a origin/<rama> y fijar ahí el upstream
