@@ -152,6 +152,8 @@ pub struct GitActions {
     pub running: Option<GitAction>,
     /// The branch menu is open.
     pub menu_open: bool,
+    /// The Git menu of a narrow header is open.
+    pub git_menu_open: bool,
     /// Stays until the next operation; a refusal given while one runs is here too.
     pub result: Option<GitResult>,
     /// Bring in found the branches diverged: it waits for the person's yes to merge.
@@ -1838,6 +1840,13 @@ impl Model {
     pub fn toggle_branch_menu(&mut self) {
         if let Some(session) = self.ready() {
             session.actions.menu_open = !session.actions.menu_open;
+        }
+    }
+
+    /// Opens or closes the Git menu of the active workspace.
+    pub fn toggle_git_menu(&mut self) {
+        if let Some(session) = self.ready() {
+            session.actions.git_menu_open = !session.actions.git_menu_open;
         }
     }
 

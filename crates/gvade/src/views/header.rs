@@ -10,6 +10,9 @@ use super::widgets::action;
 use crate::model::{GitAction, Model, Status};
 use crate::{strings, theme};
 
+/// Under this window width Fetch, Bring in and Push fold into one Git menu (T11 done-when 13).
+pub const GIT_MENU_CORTE_ANCHO: f32 = 1200.;
+
 #[derive(PartialEq)]
 pub struct Header;
 
@@ -103,7 +106,13 @@ impl Component for Header {
         let abort = repo
             .filter(|repo| repo.merging)
             .map(|_| button(strings::ABORT_MERGE, GitAction::AbortMerge, !trusted));
+        let narrow = Platform::get().current_window().root_size.read().width < GIT_MENU_CORTE_ANCHO;
         let buttons = repo.map(|_| {
+            if narrow {
+                return rect().child(action(strings::GIT_MENU, move || {
+                    model.write().toggle_git_menu()
+                }));
+            }
             rect()
                 .horizontal()
                 .spacing(ESPACIO_6)

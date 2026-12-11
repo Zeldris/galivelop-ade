@@ -112,13 +112,18 @@ fn start(place: &Place) -> Window {
 
 /// The app over `place`, run until a label holds `first`.
 fn start_with(place: &Place, first: &str) -> Window {
+    start_sized(place, first, (1280., 800.))
+}
+
+/// The same, in a window of `size`.
+fn start_sized(place: &Place, first: &str, size: (f32, f32)) -> Window {
     let app = gvade::app_trusting(
         git_cli(),
         Some(place.state_file.clone()),
         FolderPicker::new(|_| Box::pin(async { None })),
         TrustGate::Store(place.store.clone()),
     );
-    let (mut runner, ()) = TestingRunner::new(app, (1280., 800.).into(), |_| {}, 1.);
+    let (mut runner, ()) = TestingRunner::new(app, size.into(), |_| {}, 1.);
     runner.sync_and_update();
     runner.sync_and_update();
     let mut window = Window { runner };
@@ -585,4 +590,71 @@ fn with_a_merge_in_progress_the_menus_actions_are_disabled() {
     assert_eq!(window.holding("Switch failed"), None);
     assert_eq!(window.holding("Switch running"), None);
     assert_eq!(window.holding("Switch done"), None);
+}
+
+/// The header's own button of that name, if there is one.
+fn named(window: &Window, name: &str) -> bool {
+    !window
+        .runner
+        .find_many(|_, element| {
+            (element.accessibility().builder.label() == Some(name)).then_some(())
+        })
+        .is_empty()
+}
+
+#[test]
+fn a_wide_window_has_the_three_buttons_and_no_git_menu() {
+    let place = place();
+    place.trust();
+    let window = start_sized(&place, "0 changes", (1200., 800.));
+    for name in [strings::FETCH, strings::BRING_IN, strings::PUSH] {
+        assert!(named(&window, name), "{name}");
+    }
+    assert!(!named(&window, strings::GIT_MENU));
+}
+
+#[test]
+fn a_narrow_window_folds_them_into_the_git_menu_that_runs_and_closes() {
+    let place = place();
+    place.theirs();
+    place.trust();
+    let mut window = start_sized(&place, "0 changes", (1199., 800.));
+    let head = place.sha(&place.root, "HEAD");
+    for name in [strings::FETCH, strings::BRING_IN, strings::PUSH] {
+        assert!(!named(&window, name), "{name} is still in the header");
+    }
+    assert_eq!(window.holding(strings::GIT_MENU_DIALOG), None);
+
+    window.press(strings::GIT_MENU);
+    window.wait(strings::GIT_MENU_DIALOG);
+    window.press(strings::FETCH);
+    window.wait("Fetch done");
+    window.wait(&strings::ahead_behind(0, 1));
+    // Running closes the menu, and Bring in then works from it too.
+    assert_eq!(window.holding(strings::GIT_MENU_DIALOG), None);
+    assert_eq!(place.sha(&place.root, "HEAD"), head);
+    window.press(strings::GIT_MENU);
+    window.press(strings::BRING_IN);
+    window.wait("Bring in done");
+    assert_eq!(
+        place.sha(&place.root, "HEAD"),
+        place.sha(&place.origin, "main")
+    );
+}
+
+#[test]
+fn the_git_menu_closes_with_cancel_and_has_its_actions_disabled_when_untrusted() {
+    let place = place();
+    let mut window = start_sized(&place, "0 changes", (1000., 800.));
+    window.wait(strings::TRUST_FIRST);
+
+    window.press(strings::GIT_MENU);
+    window.wait(strings::GIT_MENU_DIALOG);
+    window.press(strings::FETCH);
+    assert_eq!(window.holding("Fetch running"), None);
+    assert_eq!(window.holding("Fetch done"), None);
+    assert_eq!(window.holding("Fetch failed"), None);
+    window.wait(strings::GIT_MENU_DIALOG);
+    window.press(strings::CANCEL);
+    assert_eq!(window.holding(strings::GIT_MENU_DIALOG), None);
 }

@@ -271,6 +271,70 @@ impl Component for BranchMenu {
     }
 }
 
+/// The Git menu of a narrow header (T11 done-when 13): the three buttons the header has no room for.
+#[derive(PartialEq)]
+pub struct GitMenu;
+
+impl Component for GitMenu {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let read = model.read();
+        let Some(open) = read.active().filter(|open| open.actions.git_menu_open) else {
+            return rect().into_element();
+        };
+        let git = open.git.as_ref();
+        let trusted = git.is_some_and(|git| git.trusted);
+        let merging = git
+            .and_then(|git| git.status.as_ref().ok())
+            .is_some_and(|status| status.merging);
+        let blocked = !trusted || merging || open.actions.running.is_some();
+        let item = |name: &'static str, what: GitAction| {
+            action(name, move || model.write().run_git(what.clone())).disabled(blocked)
+        };
+        let a11y_id = use_a11y();
+        let mut card = rect()
+            .a11y_id(a11y_id)
+            .a11y_focusable(true)
+            .a11y_auto_focus(true)
+            .a11y_alt(strings::GIT_MENU_DIALOG)
+            .width(Size::px(320.))
+            .padding(ESPACIO_16)
+            .spacing(ESPACIO_12)
+            .background(theme::color(OSCURO.superficie))
+            .border(Border::new().fill(theme::color(OSCURO.filete)).width(1.))
+            .on_global_key_down(move |event: Event<KeyboardEventData>| {
+                if event.key == Key::Named(NamedKey::Escape) {
+                    model.write().toggle_git_menu();
+                }
+            })
+            .child(text(
+                strings::GIT_MENU_DIALOG.to_owned(),
+                LETRA_100,
+                OSCURO.tinta,
+            ))
+            .child(item(strings::FETCH, GitAction::Fetch))
+            .child(item(strings::BRING_IN, GitAction::BringIn))
+            .child(item(strings::PUSH, GitAction::Push));
+        if !trusted {
+            card = card.child(text(
+                strings::TRUST_FIRST.to_owned(),
+                LETRA_85,
+                OSCURO.tinta_2,
+            ));
+        }
+        card = card.child(action(strings::CANCEL, move || {
+            model.write().toggle_git_menu()
+        }));
+        rect()
+            .position(Position::new_absolute().top(0.).left(0.))
+            .expanded()
+            .layer(Layer::Overlay)
+            .center()
+            .child(card)
+            .into_element()
+    }
+}
+
 fn text(text: String, size: f32, ink: Rgba) -> Label {
     label().text(text).font_size(size).color(theme::color(ink))
 }

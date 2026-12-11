@@ -224,6 +224,9 @@ pub const FETCH: &str = "Fetch";
 pub const BRING_IN: &str = "Bring in";
 pub const PUSH: &str = "Push";
 pub const ABORT_MERGE: &str = "Abort merge";
+/// The header's button that holds Fetch, Bring in and Push when the window is narrow, and the menu's own name.
+pub const GIT_MENU: &str = "Git";
+pub const GIT_MENU_DIALOG: &str = "Git menu";
 /// Why the git buttons of an untrusted workspace take nothing.
 pub const TRUST_FIRST: &str = "trust this repo first";
 /// The header's button that opens the trust dialog.
