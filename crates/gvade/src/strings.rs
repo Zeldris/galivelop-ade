@@ -216,6 +216,27 @@ pub const CLOSE_WORKSPACE: &str = "Close workspace";
 pub const CLOSE_SIGN: &str = "\u{d7}";
 /// The button of the workspace header that scans it again.
 pub const REFRESH: &str = "Refresh";
+/// The header's note of a merge waiting to be committed or aborted.
+pub const MERGE_IN_PROGRESS: &str = "merge in progress";
+
+/// The header's button that opens the workspace's changes.
+pub fn change_count(count: usize) -> String {
+    match count {
+        1 => "1 change".to_owned(),
+        _ => format!("{count} changes"),
+    }
+}
+
+/// The commits to push and to bring in.
+pub fn ahead_behind(ahead: usize, behind: usize) -> String {
+    format!("\u{2191}{ahead} \u{2193}{behind}")
+}
+
+/// [`ahead_behind`] in words, for assistive technology.
+pub fn ahead_behind_spoken(upstream: &str, ahead: usize, behind: usize) -> String {
+    format!("{ahead} ahead and {behind} behind {upstream}")
+}
+
 /// A workspace still being scanned.
 pub const LOADING: &str = "loading";
 /// A workspace `git` could not check.

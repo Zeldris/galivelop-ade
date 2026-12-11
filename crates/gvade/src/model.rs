@@ -14,6 +14,8 @@ use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::changes::ActionError;
 use gvade_core::git::GitCli;
+use gvade_core::git::branches::{BranchList, list_branches};
+use gvade_core::git::status::{Status as RepoStatus, status as repo_status};
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
     remove, remove_forced, status,
@@ -27,7 +29,7 @@ use gvade_core::session::{
 };
 
 use gvade_core::content::{self, Content};
-use gvade_core::git::{Git, Head};
+use gvade_core::git::{Git, Head, Trust};
 use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
@@ -36,7 +38,7 @@ use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
 use gvade_core::workspace::Workspace;
 
-use gvade_core::trust::{Gate, Shown as TrustShown, TrustStore};
+use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustStore};
 
 use crate::sessions::{
     self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
@@ -66,6 +68,13 @@ pub enum Status {
     Unverified(String),
 }
 
+/// What git says of a workspace's checkout (T11); each part, or why it could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitState {
+    pub status: Result<RepoStatus, String>,
+    pub branches: Result<BranchList, String>,
+}
+
 /// The file a workspace shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenFile {
@@ -83,6 +92,10 @@ pub struct OpenWorkspace {
     /// The name of the root folder.
     pub name: String,
     pub status: Status,
+    /// Read with each scan; `None` until the first one answers, and when the repository is not there.
+    pub git: Option<GitState>,
+    /// The person asked for the workspace's Changes view.
+    pub changes_requested: bool,
     /// Expanded folders, selection and visible rows; empty until first listed.
     pub tree: TreeState,
     /// Why the last listing of the tree failed; the tree is then the one before.
@@ -220,6 +233,8 @@ enum Work {
         root: PathBuf,
         ticket: u64,
         file: Option<PathBuf>,
+        /// Says whether git reads the workspace as trusted; filled in as the job is taken.
+        gate: TrustGate,
     },
     /// Writes the answer to a question; it may wait for the workflow's lock.
     Write {
@@ -427,6 +442,7 @@ struct Scanned {
     tree: Result<Tree, String>,
     file: Option<OpenFile>,
     card: Option<WorkflowCard>,
+    git: GitState,
 }
 
 impl Job {
@@ -434,8 +450,13 @@ impl Job {
     pub fn run(self) -> Outcome {
         let git: &dyn Git = &*self.git;
         Outcome(match self.work {
-            Work::Scan { root, ticket, file } => Answer::Scan {
-                found: scan(git, &root, file),
+            Work::Scan {
+                root,
+                ticket,
+                file,
+                gate,
+            } => Answer::Scan {
+                found: scan(git, &root, file, &gate),
                 root,
                 ticket,
             },
@@ -583,7 +604,31 @@ impl Job {
     }
 }
 
-fn scan(git: &dyn Git, root: &Path, file: Option<PathBuf>) -> Result<Box<Scanned>, Unopened> {
+/// The status and the branches of the checkout at `root`. A workspace the gate does not let through, or has no gate,
+/// is read as untrusted: none of its code runs (Q-263).
+fn git_state(root: &Path, gate: &TrustGate) -> GitState {
+    let trusted = matches!(
+        gate,
+        TrustGate::Store(store) if matches!(store.git_gate(root), Ok(GitGate::Trusted(_)))
+    );
+    let trust = if trusted {
+        Trust::Trusted
+    } else {
+        Trust::Untrusted
+    };
+    let git = GitCli::default();
+    GitState {
+        status: repo_status(&git, root, trust).map_err(|error| strings::git_error(&error)),
+        branches: list_branches(&git, root).map_err(|error| strings::git_error(&error)),
+    }
+}
+
+fn scan(
+    git: &dyn Git,
+    root: &Path,
+    file: Option<PathBuf>,
+    gate: &TrustGate,
+) -> Result<Box<Scanned>, Unopened> {
     // The core's restore tells a missing repository from a parent one answering for it.
     let mut alone = AppState::default();
     alone.open_workspace(root.to_path_buf());
@@ -597,7 +642,9 @@ fn scan(git: &dyn Git, root: &Path, file: Option<PathBuf>) -> Result<Box<Scanned
     let card = workspace
         .uses_workflow
         .then(|| read_card(root, branch_of(&workspace)));
+    let git = git_state(root, gate);
     Ok(Box::new(Scanned {
+        git,
         workspace,
         tree,
         file,
@@ -1029,7 +1076,14 @@ impl Model {
 
     /// The jobs queued since the last call, to be taken after any action.
     pub fn take_jobs(&mut self) -> Vec<Job> {
-        std::mem::take(&mut self.jobs)
+        let mut jobs = std::mem::take(&mut self.jobs);
+        // Filled in here: the scans queued while loading precede the app setting its gate.
+        for job in &mut jobs {
+            if let Work::Scan { gate, .. } = &mut job.work {
+                *gate = self.trust.clone();
+            }
+        }
+        jobs
     }
 
     /// Takes in the answer of a job.
@@ -1440,13 +1494,27 @@ impl Model {
     /// Looks again at the active workspace (F5 and window focus). While a scan of it is on its way, however often this
     /// is asked, one more follows the answer.
     pub fn refresh(&mut self) {
-        self.changes_epoch += 1;
         let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            self.changes_epoch += 1;
             return;
         };
-        match self.sessions.get_mut(&root) {
+        self.refresh_workspace(&root);
+    }
+
+    /// [`Self::refresh`] for the open workspace at `root`: its git state, tree and open file are read again. Every
+    /// job that changes a checkout ends by calling this.
+    pub fn refresh_workspace(&mut self, root: &Path) {
+        self.changes_epoch += 1;
+        match self.sessions.get_mut(root) {
             Some(session) if session.loading => session.again = true,
-            _ => self.queue_scan(&root),
+            _ => self.queue_scan(root),
+        }
+    }
+
+    /// Records that the person asked for the active workspace's Changes view.
+    pub fn request_changes_view(&mut self) {
+        if let Some(session) = self.ready() {
+            session.changes_requested = true;
         }
     }
 
@@ -1667,6 +1735,8 @@ impl Model {
             root: root.to_path_buf(),
             name: name.to_string_lossy().into_owned(),
             status,
+            git: None,
+            changes_requested: false,
             tree: TreeState::default(),
             tree_error: None,
             file: None,
@@ -1703,6 +1773,7 @@ impl Model {
             root: root.to_path_buf(),
             ticket: self.tickets,
             file,
+            gate: TrustGate::Off,
         });
     }
 
@@ -1774,6 +1845,7 @@ impl Model {
                     session.take_card(scanned.card);
                 }
                 session.status = Status::Ready(scanned.workspace);
+                session.git = Some(scanned.git);
                 match scanned.tree {
                     Ok(tree) => {
                         session.tree.refresh(tree);
@@ -1788,8 +1860,14 @@ impl Model {
                     session.show(file);
                 }
             }
-            Err(Unopened::Missing) => session.status = Status::Missing,
-            Err(Unopened::Unverified { reason }) => session.status = Status::Unverified(reason),
+            Err(Unopened::Missing) => {
+                session.status = Status::Missing;
+                session.git = None;
+            }
+            Err(Unopened::Unverified { reason }) => {
+                session.status = Status::Unverified(reason);
+                session.git = None;
+            }
         }
         if again {
             self.queue_scan(root);
