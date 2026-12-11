@@ -1,6 +1,7 @@
 //! Every interface string, in English, in this module alone (Q-89), ready for translation. What git, the system or
 //! the core's state file say about a failure goes through as they say it.
 
+use crate::model::{GitAction, GitResult};
 use std::path::Path;
 
 use gvade_core::content::ReadError;
@@ -218,6 +219,64 @@ pub const CLOSE_SIGN: &str = "\u{d7}";
 pub const REFRESH: &str = "Refresh";
 /// The header's note of a merge waiting to be committed or aborted.
 pub const MERGE_IN_PROGRESS: &str = "merge in progress";
+
+pub const FETCH: &str = "Fetch";
+pub const BRING_IN: &str = "Bring in";
+pub const PUSH: &str = "Push";
+pub const ABORT_MERGE: &str = "Abort merge";
+/// Why the git buttons of an untrusted workspace take nothing.
+pub const TRUST_FIRST: &str = "trust this repo first";
+/// The header's button that opens the trust dialog.
+pub const TRUST_REPO: &str = "Trust\u{2026}";
+/// The trust dialog's yes when no session waits for it.
+pub const TRUST_ONLY: &str = "Trust";
+pub const MERGE_DIALOG: &str = "Merge the upstream?";
+pub const MERGE_YES: &str = "Merge";
+
+/// What the confirmation of a diverged bring in says.
+pub fn merge_diverged(ahead: usize, behind: usize) -> String {
+    format!(
+        "The branch and its upstream diverged: {ahead} ahead and {behind} behind. Bringing it in makes a merge commit."
+    )
+}
+
+fn git_action(action: Option<GitAction>) -> &'static str {
+    match action {
+        Some(GitAction::Fetch) => FETCH,
+        Some(GitAction::BringIn | GitAction::MergeDiverged) => BRING_IN,
+        Some(GitAction::Push) => PUSH,
+        Some(GitAction::AbortMerge) => ABORT_MERGE,
+        None => "Trust",
+    }
+}
+
+pub fn git_running(action: GitAction) -> String {
+    format!("{} running\u{2026}", git_action(Some(action)))
+}
+
+pub fn git_result(result: &GitResult) -> String {
+    let name = git_action(result.action);
+    match &result.failure {
+        None => format!("{name} done"),
+        Some(why) => format!("{name} failed: {why}"),
+    }
+}
+
+/// Why a git job failed, from the last lines it printed, hints apart.
+pub fn job_failed(lines: &[String]) -> String {
+    let mut said: Vec<&str> = lines
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty() && !line.starts_with("hint:"))
+        .collect();
+    let first = said.len().saturating_sub(4);
+    said.drain(..first);
+    if said.is_empty() {
+        "git said nothing".to_owned()
+    } else {
+        said.join(" \u{b7} ")
+    }
+}
 
 /// The header's button that opens the workspace's changes.
 pub fn change_count(count: usize) -> String {

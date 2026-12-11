@@ -141,6 +141,16 @@ pub fn app_with(
     app_in(git, state_file, picker, false, None, None, TrustGate::Off)
 }
 
+/// [`app_with`] with the trust gate it is given.
+pub fn app_trusting(
+    git: SharedGit,
+    state_file: Option<StateFile>,
+    picker: FolderPicker,
+    trust: TrustGate,
+) -> impl Fn() -> Element + 'static {
+    app_in(git, state_file, picker, false, None, None, trust)
+}
+
 /// [`app_with`] offering `agents` in the new-session dialog instead of those found on the `PATH`.
 pub fn app_offering(
     git: SharedGit,
@@ -214,6 +224,14 @@ fn app_in(
                 (model.read().screen() == Screen::Workspace
                     && model.read().new_session().is_some())
                 .then_some(views::new_session::NewSessionDialog),
+            )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model
+                        .read()
+                        .active()
+                        .is_some_and(|open| open.actions.diverged.is_some()))
+                .then_some(views::git_actions::MergeConfirm),
             )
             // Over the new-session dialog: the start it holds back waits for the person's trust.
             .maybe_child(

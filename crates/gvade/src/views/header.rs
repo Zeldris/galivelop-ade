@@ -7,7 +7,7 @@ use gvade_core::tokens::{
 };
 
 use super::widgets::action;
-use crate::model::{Model, Status};
+use crate::model::{GitAction, Model, Status};
 use crate::{strings, theme};
 
 #[derive(PartialEq)]
@@ -86,6 +86,37 @@ impl Component for Header {
                         OSCURO.tinta_2,
                     ))
             });
+        let trusted = open.git.as_ref().is_some_and(|git| git.trusted);
+        // With a merge in progress only its abort and a commit are allowed (Q-268).
+        let blocked = !trusted || repo.is_some_and(|repo| repo.merging);
+        let button = |text, action_of: GitAction, disabled| {
+            action(text, move || model.write().run_git(action_of)).disabled(disabled)
+        };
+        let abort = repo
+            .filter(|repo| repo.merging)
+            .map(|_| button(strings::ABORT_MERGE, GitAction::AbortMerge, !trusted));
+        let buttons = repo.map(|_| {
+            rect()
+                .horizontal()
+                .spacing(ESPACIO_6)
+                .child(button(strings::FETCH, GitAction::Fetch, blocked))
+                .child(button(strings::BRING_IN, GitAction::BringIn, blocked))
+                .child(button(strings::PUSH, GitAction::Push, blocked))
+        });
+        let untrusted = repo.filter(|_| !trusted).map(|_| {
+            rect()
+                .horizontal()
+                .cross_align(Alignment::Center)
+                .spacing(ESPACIO_6)
+                .child(line(
+                    strings::TRUST_FIRST.to_string(),
+                    LETRA_75,
+                    OSCURO.tinta_2,
+                ))
+                .child(action(strings::TRUST_REPO, move || {
+                    model.write().ask_git_trust()
+                }))
+        });
         let changes = repo.map(|repo| {
             action(strings::change_count(repo.changes.len()), move || {
                 model.write().request_changes_view()
@@ -101,7 +132,10 @@ impl Component for Header {
             .child(words)
             .maybe_child(unread)
             .maybe_child(merging)
+            .maybe_child(abort)
             .maybe_child(sync)
+            .maybe_child(untrusted)
+            .maybe_child(buttons)
             .maybe_child(changes)
             .child(action(strings::REFRESH, move || model.write().refresh()))
     }

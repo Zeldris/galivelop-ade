@@ -7,6 +7,7 @@ use gvade_core::tokens::{
 };
 
 use super::file_view::FileView;
+use super::git_actions::GitLine;
 use super::header::Header;
 use super::session_pane::{SessionHeader, SessionPane};
 use super::sidebar::Sidebar;
@@ -95,6 +96,7 @@ impl Component for Workspace {
                 .content(Content::Flex)
                 .child(header)
                 .child(Notice)
+                .child(GitLine)
                 .maybe_child(band)
                 .child(
                     rect()

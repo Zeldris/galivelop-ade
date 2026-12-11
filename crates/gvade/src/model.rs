@@ -15,7 +15,11 @@ use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::changes::ActionError;
 use gvade_core::git::GitCli;
 use gvade_core::git::branches::{BranchList, list_branches};
+use gvade_core::git::merge::abort_merge;
+use gvade_core::git::network::auth_failure;
+use gvade_core::git::push::push;
 use gvade_core::git::status::{Status as RepoStatus, status as repo_status};
+use gvade_core::git::sync::{BringIn, Confirmation, bring_in_upstream, fetch};
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
     remove, remove_forced, status,
@@ -30,6 +34,8 @@ use gvade_core::session::{
 
 use gvade_core::content::{self, Content};
 use gvade_core::git::{Git, Head, Trust};
+use gvade_core::interpreters::Lookup;
+use gvade_core::job::{Job as GitJob, JobError, Jobs};
 use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
@@ -38,7 +44,7 @@ use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
 use gvade_core::workspace::Workspace;
 
-use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustStore};
+use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustProof, TrustStore};
 
 use crate::sessions::{
     self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
@@ -73,6 +79,52 @@ pub enum Status {
 pub struct GitState {
     pub status: Result<RepoStatus, String>,
     pub branches: Result<BranchList, String>,
+    /// Whether the trust gate lets git operations run here (Q-263).
+    pub trusted: bool,
+}
+
+/// A git operation the header's buttons start (T11 done-when 13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitAction {
+    Fetch,
+    BringIn,
+    /// Bring in with a merge commit, confirmed after hearing that the branches diverged.
+    MergeDiverged,
+    Push,
+    AbortMerge,
+}
+
+impl GitAction {
+    /// The name the core gives its job.
+    pub fn job_name(self) -> &'static str {
+        match self {
+            Self::Fetch => "fetch",
+            Self::BringIn | Self::MergeDiverged => "bring in",
+            Self::Push => "push",
+            Self::AbortMerge => "abort merge",
+        }
+    }
+}
+
+/// How the last git operation of a workspace, or a refusal, ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitResult {
+    /// `None` for the question of trusting the workspace.
+    pub action: Option<GitAction>,
+    /// Why it failed or was refused; `None` when it succeeded.
+    pub failure: Option<String>,
+}
+
+/// The git operation of a workspace: the one running, and what the last one said.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GitActions {
+    pub running: Option<GitAction>,
+    /// Stays until the next operation; a refusal given while one runs is here too.
+    pub result: Option<GitResult>,
+    /// Bring in found this many commits ahead and behind: it waits for the person's yes to merge.
+    pub diverged: Option<(usize, usize)>,
+    /// The number of the running operation; an answer to another is dropped.
+    ticket: u64,
 }
 
 /// The file a workspace shows.
@@ -94,6 +146,7 @@ pub struct OpenWorkspace {
     pub status: Status,
     /// Read with each scan; `None` until the first one answers, and when the repository is not there.
     pub git: Option<GitState>,
+    pub actions: GitActions,
     /// The person asked for the workspace's Changes view.
     pub changes_requested: bool,
     /// Expanded folders, selection and visible rows; empty until first listed.
@@ -264,6 +317,25 @@ enum Work {
         request: StartRequest,
         trust: TrustGate,
     },
+    /// Runs the git operation of a header button, as the job of its workspace.
+    GitRun {
+        root: PathBuf,
+        ticket: u64,
+        action: GitAction,
+        gate: TrustGate,
+        jobs: Jobs,
+    },
+    /// Reads what the trust dialog shows for a workspace's git operations.
+    GitAsk {
+        root: PathBuf,
+        store: Arc<TrustStore>,
+    },
+    /// Records the list the trust dialog showed.
+    GitRecord {
+        root: PathBuf,
+        shown: Box<TrustShown>,
+        store: Arc<TrustStore>,
+    },
     /// Records the list the trust dialog showed, checks again, then starts the session it held back.
     Trust {
         ticket: u64,
@@ -366,6 +438,21 @@ pub struct Cleanup {
 pub struct Outcome(Answer);
 
 enum Answer {
+    GitDone {
+        root: PathBuf,
+        ticket: u64,
+        action: GitAction,
+        done: GitDone,
+    },
+    /// `Ok(None)`: the workspace is already trusted.
+    GitAsked {
+        root: PathBuf,
+        found: Result<Option<Box<TrustShown>>, String>,
+    },
+    GitRecorded {
+        root: PathBuf,
+        result: Result<(), String>,
+    },
     Scan {
         root: PathBuf,
         ticket: u64,
@@ -437,6 +524,15 @@ enum Answer {
     },
 }
 
+enum GitDone {
+    /// Ran or was refused; why it failed.
+    Ended(Option<String>),
+    Diverged {
+        ahead: usize,
+        behind: usize,
+    },
+}
+
 struct Scanned {
     workspace: Workspace,
     tree: Result<Tree, String>,
@@ -450,6 +546,31 @@ impl Job {
     pub fn run(self) -> Outcome {
         let git: &dyn Git = &*self.git;
         Outcome(match self.work {
+            Work::GitRun {
+                root,
+                ticket,
+                action,
+                gate,
+                jobs,
+            } => Answer::GitDone {
+                done: git_operation(action, &root, &gate, &jobs)
+                    .unwrap_or_else(|why| GitDone::Ended(Some(why))),
+                root,
+                ticket,
+                action,
+            },
+            Work::GitAsk { root, store } => Answer::GitAsked {
+                found: match store.git_gate(&root) {
+                    Ok(GitGate::Trusted(_)) => Ok(None),
+                    Ok(GitGate::Ask(shown)) => Ok(Some(Box::new(shown))),
+                    Err(error) => Err(error.to_string()),
+                },
+                root,
+            },
+            Work::GitRecord { root, shown, store } => Answer::GitRecorded {
+                result: store.record(&shown).map_err(|error| error.to_string()),
+                root,
+            },
             Work::Scan {
                 root,
                 ticket,
@@ -618,9 +739,74 @@ fn git_state(root: &Path, gate: &TrustGate) -> GitState {
     };
     let git = GitCli::default();
     GitState {
+        trusted,
         status: repo_status(&git, root, trust).map_err(|error| strings::git_error(&error)),
         branches: list_branches(&git, root).map_err(|error| strings::git_error(&error)),
     }
+}
+
+/// The proof an operation on the workspace's own checkout takes, or why there is none.
+fn workspace_trust(gate: &TrustGate, root: &Path) -> Result<TrustProof, String> {
+    match gate {
+        TrustGate::Store(store) => store
+            .git_gate(root)
+            .map_err(|error| error.to_string())?
+            .proof()
+            .map_err(|error| strings::git_error(&error)),
+        TrustGate::Unavailable(reason) => Err(reason.clone()),
+        TrustGate::Off => Err(strings::TRUST_GATE_OFF.to_owned()),
+    }
+}
+
+/// Runs `action` on the checkout at `root` and waits for its job; an error is why it did not start.
+fn git_operation(
+    action: GitAction,
+    root: &Path,
+    gate: &TrustGate,
+    jobs: &Jobs,
+) -> Result<GitDone, String> {
+    let trust = workspace_trust(gate, root)?;
+    let git = GitCli::default();
+    let lookup = Lookup::from_env();
+    let job = match action {
+        GitAction::Fetch => {
+            fetch(&git, trust, jobs, root, |_| {}).map_err(|error| error.to_string())?
+        }
+        GitAction::BringIn | GitAction::MergeDiverged => {
+            let confirmed = if action == GitAction::MergeDiverged {
+                Confirmation::Merge
+            } else {
+                Confirmation::None
+            };
+            let brought = bring_in_upstream(&git, trust, jobs, root, &lookup, confirmed, |_| {})
+                .map_err(|error| error.to_string())?;
+            match brought {
+                BringIn::Started(job) => job,
+                BringIn::Diverged { ahead, behind } => {
+                    return Ok(GitDone::Diverged { ahead, behind });
+                }
+            }
+        }
+        GitAction::Push => {
+            push(&git, trust, jobs, root, &lookup, |_| {}).map_err(|error| error.to_string())?
+        }
+        GitAction::AbortMerge => {
+            abort_merge(&git, trust, jobs, root, |_| {}).map_err(|error| error.to_string())?
+        }
+    };
+    Ok(GitDone::Ended(job_failure(&job)))
+}
+
+/// Waits for `job`; why it failed.
+fn job_failure(job: &GitJob) -> Option<String> {
+    let result = job.wait();
+    if result.success() {
+        return None;
+    }
+    Some(match auth_failure(&result) {
+        Some(auth) => auth.to_string(),
+        None => strings::job_failed(&result.last_lines),
+    })
 }
 
 fn scan(
@@ -759,6 +945,10 @@ pub struct Model {
     trust: TrustGate,
     /// The start held back by the trust dialog, while it is open.
     trust_ask: Option<TrustAsk>,
+    /// The trust dialog opened from the header: its workspace and the list shown.
+    git_ask: Option<(PathBuf, Box<TrustShown>, TrustDialog)>,
+    /// The git jobs, one per workspace; they outlive a close of it.
+    git_jobs: Jobs,
     /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
     exit_discard: Option<u64>,
     changes_epoch: u64,
@@ -971,6 +1161,8 @@ impl Model {
             exit_ready: false,
             trust: TrustGate::Off,
             trust_ask: None,
+            git_ask: None,
+            git_jobs: Jobs::new(),
             exit_discard: None,
             sessions: BTreeMap::new(),
             presences: BTreeMap::new(),
@@ -1089,6 +1281,28 @@ impl Model {
     /// Takes in the answer of a job.
     pub fn apply(&mut self, outcome: Outcome) {
         match outcome.0 {
+            Answer::GitDone {
+                root,
+                ticket,
+                action,
+                done,
+            } => self.git_done(&root, ticket, action, done),
+            Answer::GitAsked { root, found } => match found {
+                Ok(Some(shown)) => {
+                    if self.sessions.contains_key(&root) {
+                        let dialog = TrustDialog::of(&shown);
+                        self.git_ask = Some((root, shown, dialog));
+                    }
+                }
+                Ok(None) => self.refresh_workspace(&root),
+                Err(why) => self.git_refused(&root, None, why),
+            },
+            Answer::GitRecorded { root, result } => {
+                if let Err(why) = result {
+                    self.git_refused(&root, None, why);
+                }
+                self.refresh_workspace(&root);
+            }
             Answer::Scan {
                 root,
                 ticket,
@@ -1511,6 +1725,98 @@ impl Model {
         }
     }
 
+    /// Starts `action` on the active workspace; a second one while one runs is refused, saying which.
+    pub fn run_git(&mut self, action: GitAction) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        let Some(session) = self.sessions.get_mut(&root) else {
+            return;
+        };
+        session.actions.diverged = None;
+        if let Some(running) = session.actions.running {
+            let running = running.job_name().to_owned();
+            let why = JobError::Busy { running }.to_string();
+            self.git_refused(&root, Some(action), why);
+            return;
+        }
+        self.tickets += 1;
+        session.actions = GitActions {
+            running: Some(action),
+            ticket: self.tickets,
+            ..GitActions::default()
+        };
+        let work = Work::GitRun {
+            root,
+            ticket: self.tickets,
+            action,
+            gate: self.trust.clone(),
+            jobs: self.git_jobs.clone(),
+        };
+        self.queue(work);
+    }
+
+    /// The person said yes to merging what diverged.
+    pub fn confirm_merge(&mut self) {
+        if self
+            .active()
+            .is_some_and(|open| open.actions.diverged.is_some())
+        {
+            self.run_git(GitAction::MergeDiverged);
+        }
+    }
+
+    /// The person said no: nothing is merged.
+    pub fn cancel_merge(&mut self) {
+        if let Some(session) = self.ready() {
+            session.actions.diverged = None;
+        }
+    }
+
+    /// Opens the trust dialog for the active workspace's git operations.
+    pub fn ask_git_trust(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        match self.trust.clone() {
+            TrustGate::Store(store) => self.queue(Work::GitAsk { root, store }),
+            TrustGate::Unavailable(reason) => self.git_refused(&root, None, reason),
+            TrustGate::Off => {
+                self.git_refused(&root, None, strings::TRUST_GATE_OFF.to_owned());
+            }
+        }
+    }
+
+    fn git_refused(&mut self, root: &Path, action: Option<GitAction>, why: String) {
+        if let Some(session) = self.sessions.get_mut(root) {
+            session.actions.result = Some(GitResult {
+                action,
+                failure: Some(why),
+            });
+        }
+    }
+
+    fn git_done(&mut self, root: &Path, ticket: u64, action: GitAction, done: GitDone) {
+        if let Some(session) = self.sessions.get_mut(root)
+            && session.actions.ticket == ticket
+        {
+            session.actions.running = None;
+            match done {
+                GitDone::Ended(failure) => {
+                    session.actions.result = Some(GitResult {
+                        action: Some(action),
+                        failure,
+                    });
+                }
+                GitDone::Diverged { ahead, behind } => {
+                    session.actions.result = None;
+                    session.actions.diverged = Some((ahead, behind));
+                }
+            }
+        }
+        self.refresh_workspace(root);
+    }
+
     /// Records that the person asked for the active workspace's Changes view.
     pub fn request_changes_view(&mut self) {
         if let Some(session) = self.ready() {
@@ -1743,6 +2049,7 @@ impl Model {
             file_revision: 0,
             card: None,
             band_open: false,
+            actions: GitActions::default(),
             answering: BTreeMap::new(),
             card_ticket: 0,
             loading: false,
@@ -1898,13 +2205,24 @@ impl Model {
 
     /// The trust dialog, while a start waits for the person to trust its workspace.
     pub fn trust_dialog(&self) -> Option<&TrustDialog> {
-        self.trust_ask.as_ref().map(|ask| &ask.dialog)
+        let start = self.trust_ask.as_ref().map(|ask| &ask.dialog);
+        start.or(self.git_ask.as_ref().map(|(_, _, dialog)| dialog))
+    }
+
+    /// Whether accepting the trust dialog also starts the session it held back.
+    pub fn trust_dialog_starts(&self) -> bool {
+        self.trust_ask.is_some()
     }
 
     /// Trusts exactly the list the dialog showed, then checks again and starts the session it held back (or asks
     /// again, when a file changed meanwhile).
     pub fn trust_workspace(&mut self) {
         let Some(ask) = self.trust_ask.take() else {
+            if let Some((root, shown, _)) = self.git_ask.take()
+                && let TrustGate::Store(store) = self.trust.clone()
+            {
+                self.queue(Work::GitRecord { root, shown, store });
+            }
             return;
         };
         let open = self.sessions.contains_key(ask.prepared.root());
@@ -1934,6 +2252,8 @@ impl Model {
                 prepared: ask.prepared,
                 reason: strings::TRUST_CANCELLED.to_owned(),
             });
+        } else {
+            self.git_ask = None;
         }
     }
 

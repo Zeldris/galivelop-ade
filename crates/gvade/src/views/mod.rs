@@ -6,6 +6,7 @@ pub mod cleanup;
 pub mod close_confirm;
 pub mod dialog;
 pub mod file_view;
+pub mod git_actions;
 pub mod header;
 pub mod keyboard;
 pub mod new_session;
