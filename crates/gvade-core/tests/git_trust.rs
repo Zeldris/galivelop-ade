@@ -759,7 +759,8 @@ fn reading_the_changes_of_an_untrusted_workspace_runs_nothing_it_names() {
     script(&root.join("hooks/post-index-change"), &hook);
     git(&root.join("sub"), &["config", "filter.y.clean", &command]);
     write(&root, "sub/.gitattributes", "* filter=y\n");
-    write(&root, "sub/readme.txt", "edited\n");
+    // The same size as before, so git has to run the filter to compare.
+    write(&root, "sub/readme.txt", "HELLO\n");
     write(&root, "a", "changed\n");
     // Same content with a stale stat: a diff would refresh the index, and its hook would run.
     fs::File::options()
