@@ -1,9 +1,10 @@
 //! Committing what is accepted in a session's worktree (T9, Q-254), and the message the commit box starts with.
 //!
-//! The commit is a plain `git commit` through [`GitCli`], never with `--no-verify`: the repo's own hooks run, which
-//! is safe because a session only exists past T8's trust gate. Only the index is committed, so pending hunks stay in
+//! The commit is a plain `git commit` through [`GitCli`], never with `--no-verify`: the repo's own hooks run, so it
+//! takes a [`TrustProof`] only the trust gate makes and checks it covers the worktree before git starts (Q-263). Only the index is committed, so pending hunks stay in
 //! the worktree.
 
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
@@ -54,7 +55,13 @@ impl From<GitError> for CommitError {
 /// sha. Nothing accepted is refused before git runs; a hook's refusal comes back with its output. The hooks run
 /// with the person's environment, not the query-only settings of the other git calls, and the message goes through
 /// standard input, so its length is not bound by the command line.
-pub fn commit(git: &GitCli, root: &Path, message: &str) -> Result<String, CommitError> {
+pub fn commit(
+    git: &GitCli,
+    trust: TrustProof,
+    root: &Path,
+    message: &str,
+) -> Result<String, CommitError> {
+    trust.allows(root)?;
     if !has_accepted(git, root)? {
         return Err(CommitError::NothingAccepted);
     }

@@ -100,7 +100,8 @@ impl Component for TrustDialogView {
                 },
                 LETRA_90,
                 OSCURO.tinta,
-            ));
+            ))
+            .child(text(strings::TRUST_GIT, LETRA_90, OSCURO.tinta_2));
         if let Some(warning) = &dialog.warning {
             card = card.child(text(warning, LETRA_90, OSCURO.estado.fallido));
         }

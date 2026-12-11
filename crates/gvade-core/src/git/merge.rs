@@ -2,16 +2,18 @@
 //! ADE's last merge job made, both as jobs.
 //!
 //! A merge job is one started through `start_merge`. Which commit it made is remembered by [`Jobs`], so for as long
-//! as the ADE runs; without that memory nothing is undone. Nothing here asks whether the workspace is trusted: the
-//! caller does, before the call.
+//! as the ADE runs; without that memory nothing is undone. Abort and undo
+//! take a [`TrustProof`] only the trust gate makes and check it covers their checkout before any process (Q-263).
 
+use crate::git::incoming::{Target, refuse_changed_runs};
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
 use std::process::Command;
 
 use crate::git::{Git, GitCli, GitError, Head, line};
-use crate::job::{Job, JobError, JobEvent, Jobs};
+use crate::job::{Job, JobError, JobEvent, Jobs, Next};
 
 /// A merge commit and the branch it was made on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,13 +93,16 @@ impl From<JobError> for MergeError {
 /// `git merge --abort` as the job of `root`.
 pub fn abort_merge(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, MergeError> {
+    trust.allows(root)?;
     if !merging(git, root)? {
         return Err(MergeError::NotMerging);
     }
+    refuse_changed_runs(git, root, "merge abort", Target::Head)?;
     let command = git.network_command(root, &["merge", "--abort"])?;
     Ok(jobs.start(root, "abort merge", command, handler)?)
 }
@@ -135,11 +140,14 @@ pub fn undoable_merge(git: &GitCli, jobs: &Jobs, root: &Path) -> Result<String, 
 /// and it was not pushed. Git's refusal to lose local changes is in the job's result.
 pub fn undo_merge(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     mut handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, MergeError> {
+    trust.allows(root)?;
     undoable_merge(git, jobs, root)?;
+    refuse_changed_runs(git, root, "merge undo", Target::Commit("HEAD^1"))?;
     let command = git.network_command(root, &["reset", "--keep", "HEAD^1"])?;
     let (merges, workspace) = (jobs.merges.clone(), root.to_path_buf());
     let job = jobs.start(root, "undo merge", command, move |event| {
@@ -159,11 +167,12 @@ pub(crate) fn start_merge(
     root: &Path,
     name: &str,
     command: Command,
+    next: Option<Next>,
     mut handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Result<Job, JobError>, GitError> {
     let before = Before::read(git, root)?;
     let (git, merges, workspace) = (git.clone(), jobs.merges.clone(), root.to_path_buf());
-    Ok(jobs.start(root, name, command, move |event| {
+    Ok(jobs.start_steps(root, name, command, next, move |event| {
         if matches!(event, JobEvent::Done(_)) {
             // When git cannot say, nothing is offered to undo.
             merges.set(

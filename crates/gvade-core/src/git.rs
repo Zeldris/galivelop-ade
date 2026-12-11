@@ -4,6 +4,8 @@
 pub mod branches;
 /// The check of a workflow repo, as a job.
 pub mod check;
+/// Refusing what would rewrite the hooks or the workflow's files before running them.
+mod incoming;
 /// Aborting a merge in progress and undoing the ADE's last one, as jobs.
 pub mod merge;
 /// Environment of fetch and push, and reading their authentication failures.
@@ -52,7 +54,19 @@ pub enum GitError {
     Bare { path: PathBuf },
     /// `git` ran and failed.
     Failed { command: String, stderr: String },
+    /// The trust gate did not let the operation through (Q-263): no process was started.
+    Untrusted { path: PathBuf, reason: String },
+    /// The operation would write files of the trust list's git group, which git or the workflow then run before
+    /// anyone reads them (Q-289): no process that changes the checkout was started.
+    RunsChanged {
+        path: PathBuf,
+        operation: String,
+        files: Vec<String>,
+    },
 }
+
+/// At most this many paths are named in [`GitError::RunsChanged`]'s message; the rest are counted.
+const NAMED_FILES: usize = 8;
 
 impl fmt::Display for GitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -74,6 +88,32 @@ impl fmt::Display for GitError {
                 path.display()
             ),
             Self::Failed { command, stderr } => write!(f, "`{command}` failed: {stderr}"),
+            Self::Untrusted { path, reason } => write!(
+                f,
+                "not run in `{}`: {reason}; git operations and the check wait until the workspace is trusted",
+                path.display()
+            ),
+            Self::RunsChanged {
+                path,
+                operation,
+                files,
+            } => {
+                let mut named: Vec<String> = files
+                    .iter()
+                    .take(NAMED_FILES)
+                    .map(|file| format!("`{file}`"))
+                    .collect();
+                if files.len() > NAMED_FILES {
+                    named.push(format!("{} more", files.len() - NAMED_FILES));
+                }
+                write!(
+                    f,
+                    "{operation} not run in `{}`: it would change what git or the workflow runs from this checkout \
+                     ({}), and git would run it before it could be read; do that {operation} from a terminal",
+                    path.display(),
+                    named.join(", ")
+                )
+            }
         }
     }
 }
@@ -146,17 +186,19 @@ impl GitCli {
             // The variable wins over any `protocol.<name>.allow` in the repository's config.
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("GIT_ALLOW_PROTOCOL", "")
-            // `core.fsmonitor` names a program: the config of an opened repository must not get it run.
-            .args(["-c", "core.fsmonitor=false", "-C"])
+            .arg("-C")
             .arg(dir)
             .args(args);
         command
     }
 
-    /// The `git` binary without the inherited `GIT_*` paths, with a null standard input and, on Windows, no console
-    /// window; none of the query-only settings of [`Self::command`].
+    /// The `git` binary without the inherited `GIT_*` paths and with `core.fsmonitor` off, with a null standard input
+    /// and, on Windows, no console window; none of the query-only settings of [`Self::command`].
     fn bare_command(&self) -> Command {
         let mut command = Command::new(&self.program);
+        // `core.fsmonitor` names a program, and a config file the tree holds can set it (`include.path`): no call,
+        // hooks' included, gets it run. Git hands `-c` to the git calls of hooks, which keeps it off for them too.
+        command.args(["-c", "core.fsmonitor=false"]);
         for name in REDIRECTING_VARIABLES {
             command.env_remove(name);
         }
@@ -172,8 +214,8 @@ impl GitCli {
     }
 
     /// A call that runs the repository's hooks (`git commit`), with `input` on its standard input, whatever its
-    /// result. The hooks get the person's own environment, as in a terminal: no forced locale, transports, lazy fetch
-    /// or fsmonitor setting (a hook may clone or fetch); only the inherited `GIT_*` paths are removed.
+    /// result. The hooks get the person's own environment, as in a terminal: no forced locale, transports or lazy fetch
+    /// (a hook may clone or fetch); only the inherited `GIT_*` paths are removed and `core.fsmonitor` is off.
     pub(crate) fn run_with_hooks(
         &self,
         dir: &Path,

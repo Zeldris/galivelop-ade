@@ -43,21 +43,34 @@ fn head(root: &Path) -> String {
 }
 
 fn fetched(root: &Path) -> JobResult {
-    fetch(&GitCli::default(), &Jobs::new(), root, |_| {})
-        .expect("a job")
-        .wait()
+    fetch(
+        &GitCli::default(),
+        common::trusted(root),
+        &Jobs::new(),
+        root,
+        |_| {},
+    )
+    .expect("a job")
+    .wait()
 }
 
 fn fetch_error(root: &Path) -> SyncError {
-    fetch(&GitCli::default(), &Jobs::new(), root, |_| {})
-        .err()
-        .expect("refused")
+    fetch(
+        &GitCli::default(),
+        common::trusted(root),
+        &Jobs::new(),
+        root,
+        |_| {},
+    )
+    .err()
+    .expect("refused")
 }
 
 fn bring(root: &Path, confirmed: Confirmation) -> Result<BringIn, SyncError> {
     let lookup = Lookup::from_env();
     bring_in_upstream(
         &GitCli::default(),
+        common::trusted(root),
         &Jobs::new(),
         root,
         &lookup,
@@ -79,7 +92,15 @@ fn bring_error(root: &Path) -> SyncError {
 
 fn protected(root: &Path, lookup: &Lookup) -> Result<JobResult, SyncError> {
     let git = GitCli::default();
-    bring_in_protected(&git, &Jobs::new(), root, lookup, |_| {}).map(|job| job.wait())
+    bring_in_protected(
+        &git,
+        common::trusted(root),
+        &Jobs::new(),
+        root,
+        lookup,
+        |_| {},
+    )
+    .map(|job| job.wait())
 }
 
 /// What the `merge-main.py` of [`workflow_repo`] says.
@@ -284,9 +305,10 @@ fn a_second_job_is_refused_naming_the_first() {
         })
         .unwrap();
     let busy = [
-        fetch(&client, &jobs, &root, |_| {}).err(),
+        fetch(&client, common::trusted(&root), &jobs, &root, |_| {}).err(),
         bring_in_upstream(
             &client,
+            common::trusted(&root),
             &jobs,
             &root,
             &Lookup::from_env(),
@@ -294,7 +316,15 @@ fn a_second_job_is_refused_naming_the_first() {
             |_| {},
         )
         .err(),
-        bring_in_protected(&client, &jobs, &root, &Lookup::from_env(), |_| {}).err(),
+        bring_in_protected(
+            &client,
+            common::trusted(&root),
+            &jobs,
+            &root,
+            &Lookup::from_env(),
+            |_| {},
+        )
+        .err(),
     ];
     drop(release);
     first.wait();
@@ -480,6 +510,7 @@ fn a_branch_tracking_the_protected_one_brings_it_in_through_merge_main() {
         assert_eq!(head(&root), before);
         let error = bring_in_upstream(
             &GitCli::default(),
+            common::trusted(&root),
             &Jobs::new(),
             &root,
             &Lookup::default(),

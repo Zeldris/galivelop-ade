@@ -1489,6 +1489,17 @@ impl Model {
         Some(target)
     }
 
+    /// The trust gate and the workspace of session `id`, for the proof a git operation in its worktree needs
+    /// ([`sessions::git_trust`]); the workspace is empty for an unknown session, which the gate then refuses.
+    pub fn session_trust(&self, id: &str) -> (TrustGate, PathBuf) {
+        let workspace = self
+            .state
+            .session(id)
+            .map(|record| record.workspace_root.clone())
+            .unwrap_or_default();
+        (self.trust.clone(), workspace)
+    }
+
     /// Takes in the end of the action claimed by [`Model::begin_change`]. The tab reads the changes again whatever
     /// happened; a change that was out of date says nothing, any other failure is shown.
     pub fn finish_change(&mut self, id: &str, kind: ChangeKind, result: Result<(), ActionError>) {

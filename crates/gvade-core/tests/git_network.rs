@@ -63,7 +63,9 @@ fn the_command_never_prompts_and_keeps_a_configured_ssh() {
     // The query-only settings would stop every transport.
     assert_eq!(variable(&command, "GIT_ALLOW_PROTOCOL"), None);
     let args: Vec<_> = command.get_args().collect();
-    assert_eq!(args[2..], ["fetch", "origin"]);
+    // `core.fsmonitor` is forced off: a config file the tree holds can name a program there.
+    assert_eq!(args[..2], ["-c", "core.fsmonitor=false"]);
+    assert_eq!(args[4..], ["fetch", "origin"]);
     // Redirecting variables are cleared.
     assert!(
         command

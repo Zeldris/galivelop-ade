@@ -1,9 +1,11 @@
 //! Branches of a workspace: list, switch, create from `HEAD`, delete merged (T11, Q-265, Q-277).
 //!
 //! A branch of a session or of another worktree is listed apart and is never switched to or deleted here: the cleanup
-//! view owns it. Nothing here asks whether the workspace is trusted: the caller does, before the calls that change it,
-//! as these run the repository's hooks.
+//! view owns it. The calls that change it run the repository's hooks: each takes a [`TrustProof`] only the trust gate
+//! makes and checks it covers its checkout before any process starts (Q-263).
 
+use crate::git::incoming::{Target, refuse_changed_runs};
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -236,18 +238,51 @@ fn change(git: &GitCli, root: &Path, args: &[&str]) -> Result<(), BranchError> {
 }
 
 /// `git switch` to the local branch `name`; git refuses what would lose changes.
-pub fn switch_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), BranchError> {
+pub fn switch_branch(
+    git: &GitCli,
+    trust: TrustProof,
+    root: &Path,
+    name: &str,
+) -> Result<(), BranchError> {
+    trust.allows(root)?;
     own_branch(git, root, name)?;
+    let target = format!("refs/heads/{name}");
+    let sha = commit_of(git, root, &target)?;
+    refuse_changed_runs(git, root, "switch", Target::Commit(&sha))?;
+    still_at(git, root, &target, &sha)?;
     change(git, root, &["switch", "--no-guess", name])
+}
+
+/// The commit `reference` points at.
+fn commit_of(git: &GitCli, root: &Path, reference: &str) -> Result<String, BranchError> {
+    let peeled = format!("{reference}^{{commit}}");
+    let sha = git.read(
+        root,
+        &["rev-parse", "--verify", "--end-of-options", &peeled],
+    )?;
+    Ok(String::from_utf8_lossy(line(&sha)).into_owned())
+}
+
+/// Refuses when `reference` moved away from the `sha` that was checked: what is switched to is what was checked.
+fn still_at(git: &GitCli, root: &Path, reference: &str, sha: &str) -> Result<(), BranchError> {
+    if commit_of(git, root, reference)? == sha {
+        Ok(())
+    } else {
+        Err(BranchError::Refused {
+            message: format!("`{reference}` moved while it was checked; try again"),
+        })
+    }
 }
 
 /// Creates the local branch tracking `remote`'s `name` and switches to it.
 pub fn switch_remote_branch(
     git: &GitCli,
+    trust: TrustProof,
     root: &Path,
     remote: &str,
     name: &str,
 ) -> Result<(), BranchError> {
+    trust.allows(root)?;
     let list = list_branches(git, root)?;
     let Some(found) = list
         .remote_only
@@ -264,6 +299,9 @@ pub fn switch_remote_branch(
         });
     }
     let start = format!("refs/remotes/{remote}/{name}");
+    let sha = commit_of(git, root, &start)?;
+    refuse_changed_runs(git, root, "switch", Target::Commit(&sha))?;
+    still_at(git, root, &start, &sha)?;
     change(git, root, &["switch", "--create", name, "--track", &start])
 }
 
@@ -278,7 +316,13 @@ fn refuse_merging(git: &GitCli, root: &Path) -> Result<(), BranchError> {
 }
 
 /// Creates the branch `name` at `HEAD`, without switching to it.
-pub fn create_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), BranchError> {
+pub fn create_branch(
+    git: &GitCli,
+    trust: TrustProof,
+    root: &Path,
+    name: &str,
+) -> Result<(), BranchError> {
+    trust.allows(root)?;
     refuse_merging(git, root)?;
     let args = ["check-ref-format", "--branch", name];
     let checked = git.run(root, &args)?;
@@ -305,7 +349,13 @@ pub fn create_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), Branch
 }
 
 /// `git branch -d`: git deletes the branch only when it is merged (into its upstream, else into `HEAD`).
-pub fn delete_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), BranchError> {
+pub fn delete_branch(
+    git: &GitCli,
+    trust: TrustProof,
+    root: &Path,
+    name: &str,
+) -> Result<(), BranchError> {
+    trust.allows(root)?;
     refuse_merging(git, root)?;
     own_branch(git, root, name)?;
     change(git, root, &["branch", "-d", "--", name])

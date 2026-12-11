@@ -20,7 +20,7 @@ use gvade_core::approval::{
     Decision, GuardResult, Guards, PersonReason, RuleSet, Verdict, append_allow, config_dir,
     map_request,
 };
-use gvade_core::git::GitCli;
+use gvade_core::git::{GitCli, GitError};
 use gvade_core::session::cleanup::remove_forced;
 use gvade_core::session::lock::{
     lock_worktree, locked_worktrees, parse_lock_reason, process_alive, process_start,
@@ -31,7 +31,7 @@ use gvade_core::session::{
 };
 use gvade_core::state::{AppState, StateFile};
 use gvade_core::tokens::{OSCURO, Rgba};
-use gvade_core::trust::{Change, Shown as TrustShown, Status, TrustStore, WORKTREE};
+use gvade_core::trust::{Change, Shown as TrustShown, Status, TrustProof, TrustStore, WORKTREE};
 
 use crate::strings;
 
@@ -915,6 +915,28 @@ pub enum TrustGate {
     Store(Arc<TrustStore>),
     /// The trust file could not be placed: no session starts (fail closed); the reason.
     Unavailable(String),
+}
+
+/// The proof a git operation in a session's `worktree` needs (Q-263): the gate over `workspace` and that worktree
+/// lets it through only when the list is the trusted one; otherwise the refusal says why. Without a gate (the
+/// headless tests, or no place for the trust file) nothing is let through.
+pub fn git_trust(
+    gate: &TrustGate,
+    workspace: &Path,
+    worktree: &Path,
+) -> Result<TrustProof, GitError> {
+    let refused = |reason: String| GitError::Untrusted {
+        path: workspace.to_owned(),
+        reason,
+    };
+    match gate {
+        TrustGate::Store(store) => store
+            .git_gate_with_worktree(workspace, worktree)
+            .map_err(|error| refused(error.to_string()))?
+            .proof(),
+        TrustGate::Unavailable(reason) => Err(refused(reason.clone())),
+        TrustGate::Off => Err(refused(strings::TRUST_GATE_OFF.to_owned())),
+    }
 }
 
 /// Gemini CLI's system settings file (Q-229): `GEMINI_CLI_SYSTEM_SETTINGS_PATH` when set, otherwise the one of `os`

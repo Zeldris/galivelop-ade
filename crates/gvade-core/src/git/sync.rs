@@ -1,9 +1,11 @@
 //! Fetch and bringing in, as jobs (T11, Q-266): the upstream with plain git, a workflow repo's protected branch
 //! through `merge-main.py` (ADR 0007).
 //!
-//! Nothing here asks whether the workspace is trusted: the caller does, before the call. Each public function is the
-//! whole operation, so that check goes ahead of every process it starts. With a merge in progress all are refused.
+//! Each public function is the whole operation: it takes a [`TrustProof`] only the trust gate makes and checks it
+//! covers its checkout ahead of every process it starts (Q-263). With a merge in progress all are refused.
 
+use crate::git::incoming::{Target, refuse_changed_runs};
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
@@ -14,7 +16,7 @@ use crate::git::merge::start_merge;
 use crate::git::status::Upstream;
 use crate::git::{Git, GitCli, GitError, Head, REDIRECTING_VARIABLES, line};
 use crate::interpreters::{Lookup, MissingInterpreter};
-use crate::job::{Job, JobError, JobEvent, Jobs};
+use crate::job::{Job, JobError, JobEvent, Jobs, Next};
 use crate::workflow::{Notice, is_workflow_repo, protected_branch};
 
 /// Relative to the workspace root.
@@ -121,10 +123,12 @@ pub enum BringIn {
 /// [`auth_failure`](crate::git::network::auth_failure) reads an authentication failure from its result.
 pub fn fetch(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, SyncError> {
+    trust.allows(root)?;
     refuse_merging(git, root)?;
     let remote = remote_to_fetch(git, root)?;
     // The flag wins over `fetch.prune` and `remote.<name>.prune`.
@@ -137,21 +141,32 @@ pub fn fetch(
 /// through [`bring_in_protected`] instead, which asks for no confirmation.
 pub fn bring_in_upstream(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     lookup: &Lookup,
     confirmed: Confirmation,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<BringIn, SyncError> {
+    trust.allows(root)?;
     refuse_merging(git, root)?;
     let (branch, upstream) = upstream(git, root)?;
     if is_workflow_repo(root) {
         let protected = protected_branch(root).map_err(SyncError::Settings)?;
         if branch != protected && upstream.name == format!("origin/{protected}") {
-            let job = bring_in_protected(git, jobs, root, lookup, handler)?;
+            let job = bring_in_protected(git, trust, jobs, root, lookup, handler)?;
             return Ok(BringIn::Started(job));
         }
     }
+    // `@{u}` is resolved once: what is checked is what is merged, whatever moves the ref meanwhile.
+    let (full, sha) = resolve_upstream(git, root)?;
+    let kind = if full.starts_with("refs/remotes/") {
+        "remote-tracking branch"
+    } else {
+        "branch"
+    };
+    // The message git would write for `@{u}`.
+    let message = format!("Merge {kind} '{}'", upstream.name);
     // The flags win over the person's `merge.autostash`, which can leave conflicts behind a successful exit.
     let args: &[&str] = match confirmed {
         Confirmation::None if upstream.ahead > 0 && upstream.behind > 0 => {
@@ -160,13 +175,7 @@ pub fn bring_in_upstream(
                 behind: upstream.behind,
             });
         }
-        Confirmation::None => &[
-            "merge",
-            "--ff-only",
-            "--no-autostash",
-            "--no-squash",
-            "@{u}",
-        ],
+        Confirmation::None => &["merge", "--ff-only", "--no-autostash", "--no-squash", &sha],
         // `--ff` wins over `merge.ff=only`, which would refuse what the person confirmed.
         Confirmation::Merge => &[
             "merge",
@@ -175,9 +184,12 @@ pub fn bring_in_upstream(
             "--no-autostash",
             "--no-squash",
             "--commit",
-            "@{u}",
+            "-m",
+            &message,
+            &sha,
         ],
     };
+    refuse_changed_runs(git, root, "merge", Target::Merge(&sha))?;
     // The network variables: a hook, or the lazy fetch of a partial clone, may reach a remote.
     // `branch.<name>.mergeoptions` is emptied: it can leave `HEAD` where it was, or pick a strategy that drops what
     // the upstream brings. Unlike `-c`, `--config-env` splits at the last `=`, and a branch name may hold one.
@@ -187,24 +199,50 @@ pub fn bring_in_upstream(
         .collect();
     let mut command = git.network_command(root, &args)?;
     command.env(EMPTY_VARIABLE, "");
-    let job = start_merge(git, jobs, root, "bring in", command, handler)??;
+    let job = start_merge(git, jobs, root, "bring in", command, None, handler)??;
     Ok(BringIn::Started(job))
+}
+
+/// The full name of `@{u}` and the commit it points at.
+fn resolve_upstream(git: &GitCli, root: &Path) -> Result<(String, String), GitError> {
+    let full = git.read(root, &["rev-parse", "--symbolic-full-name", "@{u}"])?;
+    let full = String::from_utf8_lossy(line(&full)).into_owned();
+    let sha = git.read(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{full}^{{commit}}"),
+        ],
+    )?;
+    Ok((full, String::from_utf8_lossy(line(&sha)).into_owned()))
 }
 
 /// Brings the protected branch into the current one through the workflow's `merge-main.py`, as the job of `root`; its
 /// refusals are in the job's result. Without python it is refused, never done with plain git.
+///
+/// With an `origin`, the job's first step fetches the protected branch as the script does, and the script runs only
+/// when merging what was fetched would not change what git or the workflow runs (Q-289); a failed fetch, an
+/// authentication failure among them, or that refusal ends the job before the script starts. The script fetches
+/// again, and `merge-main.py` is the repository's own: a commit pushed to the protected branch between the check and
+/// that fetch is merged unchecked, so the check reads `origin/<protected>` right before the script starts. Without an
+/// `origin` the script's fetch fails before it merges anything, so it runs alone.
 pub fn bring_in_protected(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     lookup: &Lookup,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, SyncError> {
+    trust.allows(root)?;
     if !is_workflow_repo(root) {
         return Err(SyncError::NotAWorkflowRepo);
     }
     refuse_merging(git, root)?;
     current_branch(git, root)?;
+    let protected = protected_branch(root).map_err(SyncError::Settings)?;
     // The script's commit and merge start hooks that call `python3` by name.
     let mut command: Command = lookup.python3()?.command();
     command
@@ -218,7 +256,40 @@ pub fn bring_in_protected(
         command.env_remove(name);
     }
     git.set_network_env(root, &mut command)?;
-    Ok(start_merge(git, jobs, root, "bring in", command, handler)??)
+    let remotes = git.read(root, &["remote"])?;
+    if !String::from_utf8_lossy(&remotes)
+        .lines()
+        .any(|remote| remote == "origin")
+    {
+        return Ok(start_merge(
+            git, jobs, root, "bring in", command, None, handler,
+        )??);
+    }
+    let refspec = format!("+refs/heads/{protected}:refs/remotes/origin/{protected}");
+    let fetch = git.network_command(root, &["fetch", "--no-prune", "--", "origin", &refspec])?;
+    let (checker, workspace) = (git.clone(), root.to_path_buf());
+    let next: Next = Box::new(move || {
+        let fetched = format!("refs/remotes/origin/{protected}^{{commit}}");
+        let sha = checker
+            .read(
+                &workspace,
+                &["rev-parse", "--verify", "--end-of-options", &fetched],
+            )
+            .map_err(|error| error.to_string())?;
+        let sha = String::from_utf8_lossy(line(&sha)).into_owned();
+        refuse_changed_runs(&checker, &workspace, "merge", Target::Merge(&sha))
+            .map_err(|error| error.to_string())?;
+        Ok(command)
+    });
+    Ok(start_merge(
+        git,
+        jobs,
+        root,
+        "bring in",
+        fetch,
+        Some(next),
+        handler,
+    )??)
 }
 
 fn refuse_merging(git: &GitCli, root: &Path) -> Result<(), SyncError> {

@@ -6,6 +6,7 @@
 //! what it discards under `<common git dir>/gvade/rejected/<session name>/<UTC time>.patch`; the newest of those is
 //! what [`undo_last_reject`] applies again. Patch files are never deleted here.
 
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::fs;
@@ -103,7 +104,13 @@ impl From<GitError> for ActionError {
 }
 
 /// Puts the whole file in the index: `git add`, or `git rm --cached` for a deleted file.
-pub fn accept_file(git: &GitCli, worktree: &Path, file: &FileChange) -> Result<(), ActionError> {
+pub fn accept_file(
+    git: &GitCli,
+    trust: TrustProof,
+    worktree: &Path,
+    file: &FileChange,
+) -> Result<(), ActionError> {
+    trust.allows(worktree)?;
     actionable(file)?;
     unchanged(git, worktree, file)?;
     let path = utf8(&file.path)?;
@@ -116,7 +123,13 @@ pub fn accept_file(git: &GitCli, worktree: &Path, file: &FileChange) -> Result<(
 }
 
 /// Takes the whole file out of the index (`git restore --staged`); its worktree content stays.
-pub fn take_back_file(git: &GitCli, worktree: &Path, file: &FileChange) -> Result<(), ActionError> {
+pub fn take_back_file(
+    git: &GitCli,
+    trust: TrustProof,
+    worktree: &Path,
+    file: &FileChange,
+) -> Result<(), ActionError> {
+    trust.allows(worktree)?;
     actionable(file)?;
     unchanged(git, worktree, file)?;
     let mut paths = vec![utf8(&file.path)?];
@@ -140,10 +153,12 @@ pub fn take_back_file(git: &GitCli, worktree: &Path, file: &FileChange) -> Resul
 /// Puts a pending hunk in the index (`git apply --cached --recount`).
 pub fn accept_hunk(
     git: &GitCli,
+    trust: TrustProof,
     worktree: &Path,
     file: &FileChange,
     hunk: &Hunk,
 ) -> Result<(), ActionError> {
+    trust.allows(worktree)?;
     hunk_actionable(file, hunk, HunkState::Pending)?;
     let patch = hunk_patch(file, hunk)?;
     // The worktree still holds the hunk and the index does not: otherwise the view is out of date.
@@ -156,10 +171,12 @@ pub fn accept_hunk(
 /// Takes an accepted hunk out of the index (`git apply -R --cached`); the worktree keeps it.
 pub fn take_back_hunk(
     git: &GitCli,
+    trust: TrustProof,
     worktree: &Path,
     file: &FileChange,
     hunk: &Hunk,
 ) -> Result<(), ActionError> {
+    trust.allows(worktree)?;
     hunk_actionable(file, hunk, HunkState::Accepted)?;
     let patch = hunk_patch(file, hunk)?;
     applies(git, worktree, file, &patch, &["-R", "--cached"])?;
@@ -171,10 +188,12 @@ pub fn take_back_hunk(
 /// untracked file is deleted. Returns the saved patch.
 pub fn reject_file(
     git: &GitCli,
+    trust: TrustProof,
     worktree: &Path,
     session: &str,
     file: &FileChange,
 ) -> Result<PathBuf, ActionError> {
+    trust.allows(worktree)?;
     actionable(file)?;
     let folder = rejects_folder(git, worktree, session)?;
     unchanged(git, worktree, file)?;
@@ -224,11 +243,13 @@ pub fn reject_file(
 /// Discards a pending hunk after saving it (`git apply -R` on the worktree). Returns the saved patch.
 pub fn reject_hunk(
     git: &GitCli,
+    trust: TrustProof,
     worktree: &Path,
     session: &str,
     file: &FileChange,
     hunk: &Hunk,
 ) -> Result<PathBuf, ActionError> {
+    trust.allows(worktree)?;
     if hunk.state == HunkState::Accepted && file.status != Status::Untracked {
         return Err(ActionError::Accepted {
             path: file.path.clone(),
@@ -249,9 +270,11 @@ pub fn reject_hunk(
 /// Applies the session's newest saved reject again (`git apply`) and returns its patch file, which stays.
 pub fn undo_last_reject(
     git: &GitCli,
+    trust: TrustProof,
     worktree: &Path,
     session: &str,
 ) -> Result<PathBuf, ActionError> {
+    trust.allows(worktree)?;
     let folder = rejects_folder(git, worktree, session)?;
     let last = fs::read_dir(&folder)
         .ok()

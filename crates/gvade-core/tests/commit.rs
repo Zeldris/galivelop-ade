@@ -45,7 +45,8 @@ fn only_the_accepted_hunks_are_committed_and_the_pending_ones_stay() {
     );
     write(&root, "new.txt", "untracked\n");
 
-    let sha = commit::commit(&cli(), &root, "T9: first line").expect("a commit");
+    let sha =
+        commit::commit(&cli(), common::trusted(&root), &root, "T9: first line").expect("a commit");
 
     assert_eq!(sha, git(&root, &["rev-parse", "HEAD"]));
     assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "T9: first line");
@@ -73,7 +74,8 @@ fn nothing_accepted_is_refused_before_git_runs() {
     hook(&root, "pre-commit", "#!/bin/sh\ntouch .git/hook-ran\n");
     let head = git(&root, &["rev-parse", "HEAD"]);
 
-    let error = commit::commit(&cli(), &root, "T9: nothing").expect_err("refused");
+    let error =
+        commit::commit(&cli(), common::trusted(&root), &root, "T9: nothing").expect_err("refused");
 
     assert!(matches!(error, CommitError::NothingAccepted), "{error:?}");
     assert!(error.to_string().contains("nothing is accepted"), "{error}");
@@ -94,7 +96,8 @@ fn a_refusing_commit_msg_hook_comes_back_with_its_output() {
     git(&root, &["add", "readme.txt"]);
     let head = git(&root, &["rev-parse", "HEAD"]);
 
-    let error = commit::commit(&cli(), &root, "no id").expect_err("refused by the hook");
+    let error = commit::commit(&cli(), common::trusted(&root), &root, "no id")
+        .expect_err("refused by the hook");
 
     let CommitError::Refused { output } = &error else {
         panic!("{error:?}");
@@ -116,7 +119,7 @@ fn the_first_commit_of_a_branch_without_commits_is_made() {
     write(&root, "b.txt", "b\n");
     git(&root, &["add", "a.txt"]);
 
-    commit::commit(&cli(), &root, "first").expect("a commit");
+    commit::commit(&cli(), common::trusted(&root), &root, "first").expect("a commit");
 
     assert_eq!(git(&root, &["ls-tree", "--name-only", "HEAD"]), "a.txt");
 }
@@ -127,7 +130,8 @@ fn nothing_accepted_on_a_branch_without_commits_is_refused() {
     let root = init(temp.path(), "repo");
     write(&root, "a.txt", "a\n");
 
-    let error = commit::commit(&cli(), &root, "first").expect_err("refused");
+    let error =
+        commit::commit(&cli(), common::trusted(&root), &root, "first").expect_err("refused");
 
     assert!(matches!(error, CommitError::NothingAccepted), "{error:?}");
 }
@@ -205,12 +209,16 @@ fn hooks_run_without_the_query_only_settings() {
     write(&root, "readme.txt", "accepted\n");
     git(&root, &["add", "readme.txt"]);
 
-    commit::commit(&cli(), &root, "T9: env").expect("a commit");
+    commit::commit(&cli(), common::trusted(&root), &root, "T9: env").expect("a commit");
 
     let env = fs::read_to_string(root.join(".git/hook-env.txt")).expect("the hook ran");
     assert!(env.contains("protocol=[unset]"), "{env}");
     assert!(env.contains("lazy=[unset]"), "{env}");
-    assert!(!env.contains("fsmonitor"), "{env}");
+    // `core.fsmonitor` stays off for the hooks' own git calls: a config file in the tree can name a program there.
+    assert!(
+        env.contains("core.fsmonitor") && env.contains("false"),
+        "{env}"
+    );
 }
 
 #[cfg(unix)]
@@ -230,7 +238,7 @@ fn a_hook_that_clones_over_file_transport_lets_the_commit_through() {
     write(&root, "readme.txt", "accepted\n");
     git(&root, &["add", "readme.txt"]);
 
-    commit::commit(&cli(), &root, "T9: clone").expect("a commit");
+    commit::commit(&cli(), common::trusted(&root), &root, "T9: clone").expect("a commit");
 
     assert!(root.join(".git/cloned/readme.txt").is_file());
 }
@@ -245,7 +253,7 @@ fn a_message_longer_than_a_command_line_argument_is_kept_whole() {
     let body = "a line of the body\n".repeat(10_000);
     let message = format!("T9: long\n\n{body}");
 
-    commit::commit(&cli(), &root, &message).expect("a commit");
+    commit::commit(&cli(), common::trusted(&root), &root, &message).expect("a commit");
 
     assert_eq!(
         git(&root, &["log", "-1", "--format=%B"]),

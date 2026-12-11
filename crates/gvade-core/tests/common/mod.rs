@@ -166,3 +166,24 @@ pub fn exec_ready(program: &Path) {
         }
     }
 }
+
+/// A proof that `root` is trusted, from a throwaway trust file that trusts the list the gate shows: for the tests of
+/// the operations that are not about trust.
+pub fn trusted(root: impl AsRef<Path>) -> gvade_core::trust::TrustProof {
+    use gvade_core::trust::{GitGate, TrustStore};
+    let root = root.as_ref();
+    let folder = scratch();
+    let store =
+        TrustStore::at(folder.path().join("trust.json")).with_home(folder.path().to_owned());
+    match store.git_gate(root).expect("a gate") {
+        GitGate::Trusted(proof) => proof,
+        GitGate::Ask(shown) => {
+            store.record(&shown).expect("records the trust");
+            store
+                .git_gate(root)
+                .expect("a gate")
+                .proof()
+                .expect("trusted once recorded")
+        }
+    }
+}

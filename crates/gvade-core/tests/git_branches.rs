@@ -140,7 +140,8 @@ fn no_branches_before_the_first_commit() {
     let dir = scratch();
     let root = common::init(dir.path(), "work");
     assert_eq!(list(&root), BranchList::default());
-    let error = create_branch(&GitCli::default(), &root, "early").unwrap_err();
+    let error =
+        create_branch(&GitCli::default(), common::trusted(&root), &root, "early").unwrap_err();
     assert!(matches!(&error, BranchError::Refused { .. }), "{error}");
     assert!(error.to_string().contains("HEAD"), "{error}");
 }
@@ -155,16 +156,16 @@ fn switching_and_gits_refusal_as_it_is() {
     commit(&root, "other");
     git(&root, &["switch", "--quiet", "main"]);
     write(&root, "readme.txt", "uncommitted\n");
-    let error = switch_branch(&cli, &root, "other").unwrap_err();
+    let error = switch_branch(&cli, common::trusted(&root), &root, "other").unwrap_err();
     assert!(matches!(&error, BranchError::Refused { .. }), "{error:?}");
     // Git's own words, whatever the person's language.
     assert_eq!(error.to_string(), said(&root, &["switch", "other"]));
     assert_eq!(current(&root), "main");
     git(&root, &["restore", "readme.txt"]);
-    switch_branch(&cli, &root, "other").expect("switched");
+    switch_branch(&cli, common::trusted(&root), &root, "other").expect("switched");
     assert_eq!(current(&root), "other");
     for name in ["nope", "-", "@{-1}", "HEAD~1"] {
-        let error = switch_branch(&cli, &root, name).unwrap_err();
+        let error = switch_branch(&cli, common::trusted(&root), &root, name).unwrap_err();
         assert!(
             matches!(&error, BranchError::NoSuchBranch { .. }),
             "{name}: {error}"
@@ -177,18 +178,33 @@ fn a_remote_only_branch_becomes_a_tracking_branch() {
     let dir = scratch();
     let root = tracking(dir.path());
     let cli = GitCli::default();
-    switch_remote_branch(&cli, &root, "origin", "feat/remote-only").expect("switched");
+    switch_remote_branch(
+        &cli,
+        common::trusted(&root),
+        &root,
+        "origin",
+        "feat/remote-only",
+    )
+    .expect("switched");
     assert_eq!(current(&root), "feat/remote-only");
     assert_eq!(
         git(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
         "origin/feat/remote-only"
     );
-    let error = switch_remote_branch(&cli, &root, "origin", "feat/remote-only").unwrap_err();
+    let error = switch_remote_branch(
+        &cli,
+        common::trusted(&root),
+        &root,
+        "origin",
+        "feat/remote-only",
+    )
+    .unwrap_err();
     assert!(
         matches!(&error, BranchError::NoSuchBranch { .. }),
         "{error}"
     );
-    let error = switch_remote_branch(&cli, &root, "origin", "agent/far").unwrap_err();
+    let error = switch_remote_branch(&cli, common::trusted(&root), &root, "origin", "agent/far")
+        .unwrap_err();
     assert!(
         matches!(&error, BranchError::SessionBranch { .. }),
         "{error}"
@@ -216,8 +232,8 @@ fn session_and_worktree_branches_are_never_switched_to_or_deleted() {
     );
     for name in ["agent/s1", "in-worktree"] {
         for result in [
-            switch_branch(&cli, &root, name),
-            delete_branch(&cli, &root, name),
+            switch_branch(&cli, common::trusted(&root), &root, name),
+            delete_branch(&cli, common::trusted(&root), &root, name),
         ] {
             let error = result.unwrap_err();
             assert!(
@@ -235,7 +251,7 @@ fn create_from_head_with_a_checked_name() {
     let dir = scratch();
     let root = repo(dir.path(), "work");
     let cli = GitCli::default();
-    create_branch(&cli, &root, "feat/ñ-1").expect("created");
+    create_branch(&cli, common::trusted(&root), &root, "feat/ñ-1").expect("created");
     assert_eq!(
         git(&root, &["rev-parse", "feat/ñ-1"]),
         git(&root, &["rev-parse", "HEAD"])
@@ -244,18 +260,18 @@ fn create_from_head_with_a_checked_name() {
     git(&root, &["switch", "--quiet", "feat/ñ-1"]);
     git(&root, &["switch", "--quiet", "main"]);
     for name in ["", "a b", "a..b", "-x", "HEAD", "@{-1}", "x.lock"] {
-        let error = create_branch(&cli, &root, name).unwrap_err();
+        let error = create_branch(&cli, common::trusted(&root), &root, name).unwrap_err();
         assert!(
             matches!(&error, BranchError::InvalidName { .. }),
             "{name}: {error}"
         );
     }
-    let error = create_branch(&cli, &root, "agent/mine").unwrap_err();
+    let error = create_branch(&cli, common::trusted(&root), &root, "agent/mine").unwrap_err();
     assert!(
         matches!(&error, BranchError::SessionPrefix { .. }),
         "{error}"
     );
-    let error = create_branch(&cli, &root, "main").unwrap_err();
+    let error = create_branch(&cli, common::trusted(&root), &root, "main").unwrap_err();
     assert!(matches!(&error, BranchError::Refused { .. }), "{error}");
     assert_eq!(error.to_string(), said(&root, &["branch", "main", "HEAD"]));
 }
@@ -269,13 +285,13 @@ fn only_a_merged_branch_is_deleted() {
     git(&root, &["switch", "--quiet", "-c", "unmerged"]);
     commit(&root, "more");
     git(&root, &["switch", "--quiet", "main"]);
-    delete_branch(&cli, &root, "merged").expect("deleted");
-    let error = delete_branch(&cli, &root, "unmerged").unwrap_err();
+    delete_branch(&cli, common::trusted(&root), &root, "merged").expect("deleted");
+    let error = delete_branch(&cli, common::trusted(&root), &root, "unmerged").unwrap_err();
     assert_eq!(
         error.to_string(),
         said(&root, &["branch", "-d", "unmerged"])
     );
-    let error = delete_branch(&cli, &root, "main").unwrap_err();
+    let error = delete_branch(&cli, common::trusted(&root), &root, "main").unwrap_err();
     assert!(matches!(&error, BranchError::Refused { .. }), "{error}");
     assert_eq!(names(&list(&root).local), ["main", "unmerged"]);
 }
@@ -294,9 +310,11 @@ fn a_merge_in_progress_refuses_to_create_and_to_delete() {
     assert!(!try_git(&root, &["merge", "side"]).status.success());
 
     let reason = "a merge is in progress: commit it or abort it first";
-    let error = create_branch(&GitCli::default(), &root, "new").expect_err("refused");
+    let error = create_branch(&GitCli::default(), common::trusted(&root), &root, "new")
+        .expect_err("refused");
     assert_eq!(error.to_string(), reason);
-    let error = delete_branch(&GitCli::default(), &root, "merged").expect_err("refused");
+    let error = delete_branch(&GitCli::default(), common::trusted(&root), &root, "merged")
+        .expect_err("refused");
     assert_eq!(error.to_string(), reason);
     assert_eq!(names(&list(&root).local), ["main", "merged", "side"]);
 }
