@@ -122,16 +122,21 @@ pub fn permission_key(
 }
 
 /// Does what `wanted` asks. Closing, hiding the tree and folding the band are of the workspace screen: elsewhere they do nothing.
-pub(crate) fn run(
+pub fn run(
     wanted: Shortcut,
     mut model: State<Model>,
     picker: &FolderPicker,
     mut tree_hidden: State<bool>,
 ) {
-    // The new-session dialog is modal: Escape (its own) is the only key that acts while it is open.
+    // The new-session dialog is modal: Escape (its own) is the only key that acts while it is open. The branch menu,
+    // the Git menu and the divergence question are overlays of the same kind: their own Escape closes them alone.
+    let overlay = model.peek().active().is_some_and(|open| {
+        open.actions.menu_open || open.actions.git_menu_open || open.actions.diverged.is_some()
+    });
     if model.peek().new_session().is_some()
         || model.peek().cleanup().is_some()
         || model.peek().trust_dialog().is_some()
+        || overlay
     {
         return;
     }

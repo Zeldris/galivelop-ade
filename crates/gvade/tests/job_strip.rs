@@ -351,6 +351,39 @@ fn the_model_keeps_only_the_last_lines_of_a_long_output() {
     );
 }
 
+/// The area of the label that reads exactly `text`.
+fn label_area(window: &Window, text: &str) -> Option<(f32, f32)> {
+    window.runner.find(|node, element| {
+        Label::try_downcast(element)
+            .filter(|label| label.text == text)
+            .map(|_| (node.layout().area.min_y(), node.layout().area.max_y()))
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn an_open_strip_keeps_following_the_end_after_the_kept_lines_reach_their_cap() {
+    let place = place();
+    commit(&place.root, "mine");
+    // Over the cap of kept lines, a pause, then more: the view must follow the second batch too.
+    push_hook(&place, "seq 1 2100\nsleep 3\nseq 2101 2600\n");
+    place.trust();
+    let mut window = start(&place);
+    window.press(strings::PUSH);
+    window.press(strings::SHOW_OUTPUT);
+    window.wait("2100");
+    window.wait("2600");
+    window.settle();
+    window.wait("Push done");
+    window.settle();
+    let view = bounds(&window, 1., strings::JOB_OUTPUT).expect("the output");
+    let last = label_area(&window, "2600").expect("the last line");
+    assert!(
+        last.1 <= view.3 + 1. && last.0 >= view.1 - 1.,
+        "the last line {last:?} is in sight of {view:?}"
+    );
+}
+
 /// The model's jobs, run here: nothing is left to timing.
 fn settle(model: &mut Model) {
     while model.has_jobs() {
@@ -382,6 +415,26 @@ fn failing_check(place: &Place) {
     );
     commit(&place.root, "workflow");
     place.theirs();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_undo_merge_keeps_offering_undo_merge() {
+    let place = place();
+    failing_check(&place);
+    place.trust();
+    let mut window = start_with(&place, "topic");
+    window.press(strings::BRANCH_MENU);
+    window.press(strings::BRING_IN_PROTECTED);
+    window.wait("failed");
+    // A local edit of a file the undo would change: `git reset --keep` refuses.
+    write(&place.root, "theirs.txt", "edited here\n");
+    window.press(strings::UNDO_MERGE);
+    window.wait("Undo merge failed");
+    assert!(
+        present(&window, strings::UNDO_MERGE),
+        "the merge is still there to undo"
+    );
 }
 
 #[cfg(unix)]

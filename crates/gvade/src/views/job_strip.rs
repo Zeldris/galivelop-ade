@@ -23,7 +23,7 @@ impl Component for JobStrip {
     fn render(&self) -> impl IntoElement {
         let mut model = use_consume::<State<Model>>();
         let mut scroll = use_scroll_controller(ScrollConfig::default);
-        let seen = use_hook(|| Rc::new(Cell::new(0_usize)));
+        let seen = use_hook(|| Rc::new(Cell::new(0_u64)));
         let read = model.read();
         let Some(open) = read.active() else {
             return rect().into_element();
@@ -46,8 +46,10 @@ impl Component for JobStrip {
                 .is_some_and(|result| result.undoable);
         let busy = running;
         let lines = actions.output.lines();
-        // Only output that grew moves the view: a render for another reason leaves where it is.
-        if opened && seen.replace(lines.len()) != lines.len() {
+        // Only output that grew moves the view: a render for another reason leaves where it is. The count of lines
+        // ever written grows after the kept ones reach their cap.
+        let total = actions.output.total();
+        if opened && seen.replace(total) != total {
             scroll.scroll_to(ScrollPosition::End, Direction::Vertical);
         }
         drop(read);

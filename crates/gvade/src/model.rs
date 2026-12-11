@@ -221,7 +221,8 @@ impl GitOutput {
         self.stream().lines.iter().cloned().collect()
     }
 
-    fn total(&self) -> u64 {
+    /// How many lines ever came; it grows after the kept lines stop growing.
+    pub fn total(&self) -> u64 {
         self.stream().total
     }
 
@@ -948,6 +949,8 @@ fn git_operation(
         action,
         GitAction::BringIn | GitAction::MergeDiverged | GitAction::BringInProtected
     );
+    // An undo that failed (local edits in the way) leaves the merge in place: still undoable.
+    let action_undoes = action == GitAction::UndoMerge;
     let git = GitCli::default();
     let lookup = Lookup::from_env();
     let job = match action {
@@ -1026,7 +1029,8 @@ fn git_operation(
     let failure = job_failure(&job);
     output.detach();
     // A merge that was made and then failed (its check, say) can be taken back.
-    let undoable = merges && failure.is_some() && undoable_merge(&git, jobs, root).is_ok();
+    let undoable =
+        (merges || action_undoes) && failure.is_some() && undoable_merge(&git, jobs, root).is_ok();
     Ok(GitDone::Ended(failure, undoable))
 }
 

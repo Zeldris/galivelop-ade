@@ -358,3 +358,13 @@ What is still open; the log only points here. Add and remove items in this file.
 - `tests/git_actions.rs`: the merge-in-progress test only presses disabled buttons; no model test asserts the "merge in progress" reason if `run_git(Fetch|BringIn|Push)` gets through.
 - T11 B2a, `gvade-core` job runner: after Cancel, a git hook's `sleep 60` survived 60 s in the job strip test (UI showed "cancelled" in ~105 ms); the hook's pgid may be the test's own process group, so the group kill may not reach the hook's child. Not investigated; check `job.rs` kills the whole tree the job spawns, then raise the test's 4 s sleep guard.
 - T11 B2a: "Undo merge" shows when BringIn, MergeDiverged or BringInProtected failed and `undoable_merge` is ok; the record does not say so. B2c's session merge must feed the same flag.
+
+## T11 B1b2-B2b (block review): minor findings, not fixed
+
+- `model.rs` create-and-switch reads `workspace_trust` twice; if the second read fails after `create_branch` the strip says all failed though the branch exists and a retry says "already exists". Reuse the first proof or say the branch was created.
+- `views/header.rs`: `a11y_alt(BRANCH_MENU)` hides the current branch from screen readers; label it "Branches: <head>".
+- `tests/job_strip.rs` `the_model_keeps_only_the_last_lines_of_a_long_output`: `#[cfg(not(unix))] return;` passes silently on Windows; use `cfg_attr(not(unix), ignore)`.
+- Run check is not disabled during a merge in progress (the core refuses with `MergeInProgress`, shown only as a failed job).
+- `views/job_strip.rs`: `seen` is per component, not per workspace.
+- The header's Fetch, Bring in and Push buttons are not disabled while a job runs, unlike the menu items.
+- The branch menu's name field keeps its text when the menu is reopened.
