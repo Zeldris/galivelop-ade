@@ -4,6 +4,7 @@
 //! Each public function is the whole operation: it takes a [`TrustProof`] only the trust gate makes and checks it
 //! covers its checkout ahead of every process it starts (Q-263). With a merge in progress all are refused.
 
+use crate::git::incoming::{Target, refuse_changed_runs};
 use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
@@ -183,6 +184,7 @@ pub fn bring_in_upstream(
             "@{u}",
         ],
     };
+    refuse_changed_runs(git, root, "merge", Target::Merge("@{u}"))?;
     // The network variables: a hook, or the lazy fetch of a partial clone, may reach a remote.
     // `branch.<name>.mergeoptions` is emptied: it can leave `HEAD` where it was, or pick a strategy that drops what
     // the upstream brings. Unlike `-c`, `--config-env` splits at the last `=`, and a branch name may hold one.
@@ -212,6 +214,7 @@ pub fn bring_in_protected(
     }
     refuse_merging(git, root)?;
     current_branch(git, root)?;
+    refuse_protected_changing_runs(git, root)?;
     // The script's commit and merge start hooks that call `python3` by name.
     let mut command: Command = lookup.python3()?.command();
     command
@@ -226,6 +229,36 @@ pub fn bring_in_protected(
     }
     git.set_network_env(root, &mut command)?;
     Ok(start_merge(git, jobs, root, "bring in", command, handler)??)
+}
+
+/// Fetches the protected branch as `merge-main.py` does and refuses when merging it would change what git or the
+/// workflow runs (Q-289). The script fetches again: a commit pushed to the protected branch between the two fetches
+/// is merged unchecked, so the window is kept to the time it takes the script to reach its own fetch. Without an
+/// `origin` the script's fetch fails before it merges anything, so nothing is fetched here.
+fn refuse_protected_changing_runs(git: &GitCli, root: &Path) -> Result<(), SyncError> {
+    let remotes = git.read(root, &["remote"])?;
+    if !String::from_utf8_lossy(&remotes)
+        .lines()
+        .any(|remote| remote == "origin")
+    {
+        return Ok(());
+    }
+    let protected = protected_branch(root).map_err(SyncError::Settings)?;
+    let refspec = format!("+refs/heads/{protected}:refs/remotes/origin/{protected}");
+    let args = ["fetch", "--no-prune", "--", "origin", &refspec];
+    let output = git
+        .network_command(root, &args)?
+        .output()
+        .map_err(|source| GitError::Spawn {
+            program: git.program.clone(),
+            source,
+        })?;
+    if !output.status.success() {
+        return Err(GitCli::rejected(root, &args, &output).into());
+    }
+    let fetched = format!("refs/remotes/origin/{protected}");
+    refuse_changed_runs(git, root, "merge", Target::Merge(&fetched))?;
+    Ok(())
 }
 
 fn refuse_merging(git: &GitCli, root: &Path) -> Result<(), SyncError> {

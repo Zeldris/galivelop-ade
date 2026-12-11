@@ -5,6 +5,7 @@
 //! as the ADE runs; without that memory nothing is undone. Abort and undo
 //! take a [`TrustProof`] only the trust gate makes and check it covers their checkout before any process (Q-263).
 
+use crate::git::incoming::{Target, refuse_changed_runs};
 use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
@@ -101,6 +102,7 @@ pub fn abort_merge(
     if !merging(git, root)? {
         return Err(MergeError::NotMerging);
     }
+    refuse_changed_runs(git, root, "merge abort", Target::Head)?;
     let command = git.network_command(root, &["merge", "--abort"])?;
     Ok(jobs.start(root, "abort merge", command, handler)?)
 }
@@ -145,6 +147,7 @@ pub fn undo_merge(
 ) -> Result<Job, MergeError> {
     trust.allows(root)?;
     undoable_merge(git, jobs, root)?;
+    refuse_changed_runs(git, root, "merge undo", Target::Commit("HEAD^1"))?;
     let command = git.network_command(root, &["reset", "--keep", "HEAD^1"])?;
     let (merges, workspace) = (jobs.merges.clone(), root.to_path_buf());
     let job = jobs.start(root, "undo merge", command, move |event| {

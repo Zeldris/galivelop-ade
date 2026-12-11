@@ -4,6 +4,7 @@
 //! view owns it. The calls that change it run the repository's hooks: each takes a [`TrustProof`] only the trust gate
 //! makes and checks it covers its checkout before any process starts (Q-263).
 
+use crate::git::incoming::{Target, refuse_changed_runs};
 use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
@@ -245,6 +246,8 @@ pub fn switch_branch(
 ) -> Result<(), BranchError> {
     trust.allows(root)?;
     own_branch(git, root, name)?;
+    let target = format!("refs/heads/{name}");
+    refuse_changed_runs(git, root, "switch", Target::Commit(&target))?;
     change(git, root, &["switch", "--no-guess", name])
 }
 
@@ -273,6 +276,7 @@ pub fn switch_remote_branch(
         });
     }
     let start = format!("refs/remotes/{remote}/{name}");
+    refuse_changed_runs(git, root, "switch", Target::Commit(&start))?;
     change(git, root, &["switch", "--create", name, "--track", &start])
 }
 

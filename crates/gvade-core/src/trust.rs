@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::git::{GitCli, GitError, line, path_from};
+use crate::workflow::is_workflow_repo;
 
 mod sources;
 
@@ -277,6 +278,72 @@ fn hooks_folder(git: &GitCli, root: &Path) -> Hooks {
         ),
         Some(relative) => Hooks::Inside(slashes(&relative)),
     }
+}
+
+/// The tree paths of `root` that git or the workflow run during an operation (Q-289): the hooks folder when
+/// `core.hooksPath` points inside `root`, both where git reaches it and as it is named (a link on the way that a
+/// commit replaces moves it), the workflow's paths and the workspace files links in them lead to. Empty when the hooks
+/// are outside the tree and `root` is no workflow repo. An empty path stands for the whole tree (the hooks folder is
+/// the workspace itself); a `core.hooksPath` that cannot be read refuses. Relative, with `/` separators.
+pub(crate) fn git_watched(git: &GitCli, root: &Path) -> Result<Vec<String>, GitError> {
+    let unreadable = |reason: String| GitError::Untrusted {
+        path: root.to_owned(),
+        reason,
+    };
+    let canonical = fs::canonicalize(root)
+        .map_err(|error| unreadable(format!("could not read the workspace ({error})")))?;
+    let mut watched = BTreeSet::new();
+    match hooks_folder(git, &canonical) {
+        Hooks::Unset => {}
+        Hooks::Inside(path) => {
+            watched.insert(path);
+        }
+        Hooks::Note(marker, _) if marker.starts_with("hooks-folder:") => {
+            watched.insert(String::new());
+        }
+        Hooks::Note(_, note) => return Err(unreadable(note)),
+    }
+    let output = git.run(&canonical, &["config", "--path", "--get", "core.hooksPath"])?;
+    if output.status.success() {
+        let value = path_from(line(&output.stdout));
+        if !value.as_os_str().is_empty() {
+            let named = lexical(&canonical.join(&value));
+            let given = lexical(&root.join(&value));
+            let given_root = lexical(root);
+            let inside = named
+                .strip_prefix(&canonical)
+                .or_else(|_| given.strip_prefix(&given_root));
+            if let Ok(inside) = inside {
+                watched.insert(slashes(inside));
+            }
+        }
+    }
+    // No tree path is in the git folder (git refuses `.git` in a tree, in any case), so hooks kept there are no
+    // reason to watch anything.
+    watched.retain(|path| {
+        let first = path.split('/').next().unwrap_or_default();
+        path.is_empty() || !first.eq_ignore_ascii_case(".git")
+    });
+    if !watched.is_empty() || is_workflow_repo(&canonical) {
+        watched.extend(WORKFLOW_PATHS.iter().map(|path| (*path).to_owned()));
+        let listed = git_files(git, &canonical)
+            .map_err(|error| unreadable(format!("could not read what git runs ({error})")))?;
+        watched.extend(
+            listed
+                .into_iter()
+                .filter(|file| file.note.is_none())
+                .map(|file| file.path),
+        );
+        // A path that is a link, or has one on its way, is also watched where it leads inside the tree.
+        let led: Vec<String> = watched
+            .iter()
+            .filter(|path| !path.is_empty())
+            .filter_map(|path| fs::canonicalize(canonical.join(path)).ok())
+            .filter_map(|target| target.strip_prefix(&canonical).ok().map(slashes))
+            .collect();
+        watched.extend(led);
+    }
+    Ok(watched.into_iter().collect())
 }
 
 /// Where `path` leads as git reaches it: the deepest folder on the way that exists, made canonical (a link on the

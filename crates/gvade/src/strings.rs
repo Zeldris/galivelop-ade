@@ -114,7 +114,7 @@ pub fn git_error(error: &GitError) -> String {
         GitError::NotAWorkTree { path } => not_a_repository(path),
         GitError::Bare { path } => bare_repository(path),
         GitError::Failed { command, stderr } => format!("{command} failed: {stderr}"),
-        GitError::Untrusted { .. } => error.to_string(),
+        GitError::Untrusted { .. } | GitError::RunsChanged { .. } => error.to_string(),
     }
 }
 
