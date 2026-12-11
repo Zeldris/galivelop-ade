@@ -231,6 +231,29 @@ pub const TRUST_REPO: &str = "Trust\u{2026}";
 /// The trust dialog's yes when no session waits for it.
 pub const TRUST_ONLY: &str = "Trust";
 pub const MERGE_DIALOG: &str = "Merge the upstream?";
+/// The header's branch menu: the group titles, the items and the field.
+pub const BRANCH_MENU: &str = "Branches";
+/// The menu's own name, apart from the header button that opens it.
+pub const BRANCH_MENU_DIALOG: &str = "Branch menu";
+pub const BRANCHES_LOCAL: &str = "Local";
+pub const BRANCHES_REMOTE: &str = "Remote only";
+pub const BRANCHES_SESSIONS: &str = "Sessions and worktrees";
+pub const BRANCH_NAME_FIELD: &str = "New branch name";
+pub const SWITCH: &str = "Switch";
+pub const CREATE_BRANCH: &str = "Create and switch";
+pub const DELETE_BRANCH: &str = "Delete merged";
+pub const BRING_IN_PROTECTED: &str = "Bring in the protected branch";
+/// The menu's note on a session or worktree branch: the cleanup view owns it.
+pub const SESSION_BRANCH_NOTE: &str = "managed in the cleanup view";
+
+pub fn switch_to(name: &str) -> String {
+    format!("Switch to {name}")
+}
+
+pub fn delete_named(name: &str) -> String {
+    format!("Delete {name}")
+}
+
 pub const MERGE_YES: &str = "Merge";
 
 /// What the confirmation of a diverged bring in says.
@@ -240,22 +263,26 @@ pub fn merge_diverged(ahead: usize, behind: usize) -> String {
     )
 }
 
-fn git_action(action: Option<GitAction>) -> &'static str {
+fn git_action(action: Option<&GitAction>) -> &'static str {
     match action {
         Some(GitAction::Fetch) => FETCH,
         Some(GitAction::BringIn | GitAction::MergeDiverged) => BRING_IN,
         Some(GitAction::Push) => PUSH,
         Some(GitAction::AbortMerge) => ABORT_MERGE,
+        Some(GitAction::Switch(_) | GitAction::SwitchRemote { .. }) => SWITCH,
+        Some(GitAction::CreateBranch(_)) => CREATE_BRANCH,
+        Some(GitAction::DeleteBranch(_)) => DELETE_BRANCH,
+        Some(GitAction::BringInProtected) => BRING_IN_PROTECTED,
         None => "Trust",
     }
 }
 
-pub fn git_running(action: GitAction) -> String {
+pub fn git_running(action: &GitAction) -> String {
     format!("{} running\u{2026}", git_action(Some(action)))
 }
 
 pub fn git_result(result: &GitResult) -> String {
-    let name = git_action(result.action);
+    let name = git_action(result.action.as_ref());
     match &result.failure {
         None => format!("{name} done"),
         Some(why) => format!("{name} failed: {why}"),

@@ -230,6 +230,14 @@ fn app_in(
                     && model
                         .read()
                         .active()
+                        .is_some_and(|open| open.actions.menu_open))
+                .then_some(views::git_actions::BranchMenu),
+            )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model
+                        .read()
+                        .active()
                         .is_some_and(|open| open.actions.diverged.is_some()))
                 .then_some(views::git_actions::MergeConfirm),
             )

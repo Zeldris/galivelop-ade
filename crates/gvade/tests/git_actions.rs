@@ -381,3 +381,208 @@ fn a_second_operation_is_refused_naming_the_one_that_runs_and_the_gate_refuses_b
     let why = failure(&model).expect("refused");
     assert!(why.contains("trust"), "{why}");
 }
+
+/// What the branch menu lists: `feature` merged, `wip` ahead of `main`, a session branch, and `topic`, which only
+/// `origin` has.
+fn with_branches(place: &Place) {
+    git(&place.root, &["branch", "feature"]);
+    git(&place.root, &["switch", "--quiet", "-c", "wip"]);
+    commit(&place.root, "wip work");
+    git(&place.root, &["switch", "--quiet", "main"]);
+    git(&place.root, &["branch", "agent/s1"]);
+    git(&place.root, &["switch", "--quiet", "-c", "topic"]);
+    commit(&place.root, "topic work");
+    git(&place.root, &["push", "--quiet", "origin", "topic"]);
+    git(&place.root, &["switch", "--quiet", "main"]);
+    git(&place.root, &["branch", "-D", "topic"]);
+}
+
+fn current(place: &Place) -> String {
+    git(&place.root, &["rev-parse", "--abbrev-ref", "HEAD"])
+}
+
+#[test]
+fn the_branch_menu_lists_the_groups_and_session_branches_have_no_actions() {
+    let place = place();
+    with_branches(&place);
+    place.trust();
+    let mut window = start(&place);
+
+    assert_eq!(window.holding(strings::BRANCH_MENU_DIALOG), None);
+    window.press(strings::BRANCH_MENU);
+    window.wait(strings::BRANCH_MENU_DIALOG);
+    for group in [
+        strings::BRANCHES_LOCAL,
+        strings::BRANCHES_REMOTE,
+        strings::BRANCHES_SESSIONS,
+    ] {
+        window.wait(group);
+    }
+    window.wait("agent/s1");
+    window.wait("origin/topic");
+    window.wait(&strings::switch_to("feature"));
+    window.wait(&strings::switch_to("origin/topic"));
+    // The current branch and the session branch have neither switch nor delete.
+    assert_eq!(window.holding(&strings::switch_to("main")), None);
+    assert_eq!(window.holding(&strings::delete_named("main")), None);
+    assert_eq!(window.holding(&strings::switch_to("agent/s1")), None);
+    assert_eq!(window.holding(&strings::delete_named("agent/s1")), None);
+    // Not a workflow repo: no bring in of the protected branch.
+    assert_eq!(window.holding(strings::BRING_IN_PROTECTED), None);
+}
+
+#[test]
+fn the_menu_switches_to_a_local_branch_and_a_remote_only_one_becomes_tracking() {
+    let place = place();
+    with_branches(&place);
+    place.trust();
+    let mut window = start(&place);
+
+    window.press(strings::BRANCH_MENU);
+    window.press(&strings::switch_to("feature"));
+    window.wait("Switch done");
+    assert_eq!(current(&place), "feature");
+    assert_eq!(window.holding(strings::BRANCH_MENU_DIALOG), None);
+
+    window.press(strings::BRANCH_MENU);
+    window.press(&strings::switch_to("origin/topic"));
+    window.wait("Switch done");
+    assert_eq!(current(&place), "topic");
+    assert_eq!(
+        git(&place.root, &["rev-parse", "--abbrev-ref", "topic@{u}"]),
+        "origin/topic"
+    );
+}
+
+#[test]
+fn the_menu_deletes_a_merged_branch_and_shows_gits_refusal_for_an_unmerged_one() {
+    let place = place();
+    with_branches(&place);
+    place.trust();
+    let mut window = start(&place);
+
+    window.press(strings::BRANCH_MENU);
+    window.press(&strings::delete_named("wip"));
+    let line = window.wait("Delete merged failed: ");
+    assert!(line.contains("not fully merged"), "{line}");
+    assert!(
+        !try_git(&place.root, &["rev-parse", "wip"])
+            .stdout
+            .is_empty()
+    );
+
+    window.press(strings::BRANCH_MENU);
+    window.press(&strings::delete_named("feature"));
+    window.wait("Delete merged done");
+    assert!(
+        !try_git(
+            &place.root,
+            &["rev-parse", "--verify", "--quiet", "feature"]
+        )
+        .status
+        .success()
+    );
+}
+
+#[test]
+fn create_and_switch_works_and_a_bad_name_shows_the_cores_refusal() {
+    let place = place();
+    place.trust();
+    let mut model = Model::load(git_cli(), Some(place.state_file.clone()));
+    model.set_trust(TrustGate::Store(place.store.clone()));
+    settle(&mut model);
+    let failure = |model: &Model| {
+        let actions = &model.active().expect("open").actions;
+        actions.result.as_ref().and_then(|r| r.failure.clone())
+    };
+
+    model.run_git(GitAction::CreateBranch("bad name".to_owned()));
+    settle(&mut model);
+    assert_eq!(
+        failure(&model).as_deref(),
+        Some("`bad name` is not a valid branch name")
+    );
+    assert_eq!(current(&place), "main");
+
+    model.run_git(GitAction::CreateBranch("fresh".to_owned()));
+    settle(&mut model);
+    assert_eq!(
+        failure(&model),
+        None,
+        "{:?}",
+        model.active().map(|o| o.actions.clone())
+    );
+    assert_eq!(current(&place), "fresh");
+}
+
+#[test]
+fn a_session_branch_is_refused_by_the_core_even_if_asked() {
+    let place = place();
+    with_branches(&place);
+    place.trust();
+    let mut model = Model::load(git_cli(), Some(place.state_file.clone()));
+    model.set_trust(TrustGate::Store(place.store.clone()));
+    settle(&mut model);
+
+    model.run_git(GitAction::DeleteBranch("agent/s1".to_owned()));
+    settle(&mut model);
+    let actions = &model.active().expect("open").actions;
+    let why = actions.result.as_ref().and_then(|r| r.failure.clone());
+    assert!(
+        why.as_deref()
+            .is_some_and(|why| why.contains("belongs to a session or worktree")),
+        "{why:?}"
+    );
+    assert_eq!(current(&place), "main");
+}
+
+#[test]
+fn bring_in_protected_shows_only_in_a_workflow_repo() {
+    let place = place();
+    write(&place.root, ".claude/gw.json", "{}\n");
+    commit(&place.root, "workflow");
+    git(&place.root, &["push", "--quiet", "origin", "main"]);
+    place.trust();
+    let mut window = start(&place);
+
+    window.press(strings::BRANCH_MENU);
+    window.wait(strings::BRING_IN_PROTECTED);
+}
+
+#[test]
+fn an_untrusted_workspace_has_the_menus_actions_disabled() {
+    let place = place();
+    with_branches(&place);
+    let mut window = start(&place);
+    window.wait(strings::TRUST_FIRST);
+
+    window.press(strings::BRANCH_MENU);
+    window.press(&strings::switch_to("feature"));
+    assert_eq!(current(&place), "main");
+    assert_eq!(window.holding("Switch failed"), None);
+    assert_eq!(window.holding("Switch running"), None);
+    assert_eq!(window.holding("Switch done"), None);
+    // The menu says why, and stays open.
+    window.wait(strings::BRANCH_MENU_DIALOG);
+}
+
+#[test]
+fn with_a_merge_in_progress_the_menus_actions_are_disabled() {
+    let place = place();
+    git(&place.root, &["switch", "--quiet", "-c", "other"]);
+    write(&place.root, "readme.txt", "theirs\n");
+    commit(&place.root, "theirs");
+    git(&place.root, &["switch", "--quiet", "main"]);
+    write(&place.root, "readme.txt", "mine\n");
+    commit(&place.root, "mine");
+    assert!(!try_git(&place.root, &["merge", "other"]).status.success());
+    place.trust();
+    let mut window = start_with(&place, strings::MERGE_IN_PROGRESS);
+
+    window.press(strings::BRANCH_MENU);
+    window.press(&strings::switch_to("other"));
+    assert_eq!(current(&place), "main");
+    assert_eq!(window.holding("Switch failed"), None);
+    assert_eq!(window.holding("Switch running"), None);
+    assert_eq!(window.holding("Switch done"), None);
+}

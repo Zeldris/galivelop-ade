@@ -35,6 +35,18 @@ impl Component for Header {
                     OSCURO.tinta_2,
                 ))
         });
+        let head_text = super::head_or_status(&open.status);
+        let head = if open.git.as_ref().is_some_and(|git| git.status.is_ok()) {
+            // The branch name opens the branch menu.
+            rect().max_width(Size::percent(35.)).child(
+                action(head_text, move || model.write().toggle_branch_menu())
+                    .named(strings::BRANCH_MENU.to_owned()),
+            )
+        } else {
+            rect()
+                .max_width(Size::percent(35.))
+                .child(line(head_text, LETRA_85, OSCURO.tinta_2))
+        };
         // Each part has its share of the line, so that a long one cuts itself and pushes nothing out.
         let first = rect()
             .width(Size::fill())
@@ -42,14 +54,7 @@ impl Component for Header {
             .cross_align(Alignment::Center)
             .spacing(ESPACIO_8)
             .child(line(open.name.clone(), LETRA_100, OSCURO.tinta).max_width(Size::percent(45.)))
-            .child(
-                line(
-                    super::head_or_status(&open.status),
-                    LETRA_85,
-                    OSCURO.tinta_2,
-                )
-                .max_width(Size::percent(35.)),
-            )
+            .child(head)
             .maybe_child(mark);
         let words = rect()
             .width(Size::flex(1.))
@@ -90,7 +95,7 @@ impl Component for Header {
         // With a merge in progress only its abort and a commit are allowed (Q-268).
         let blocked = !trusted || repo.is_some_and(|repo| repo.merging);
         let button = |text, action_of: GitAction, disabled| {
-            action(text, move || model.write().run_git(action_of)).disabled(disabled)
+            action(text, move || model.write().run_git(action_of.clone())).disabled(disabled)
         };
         let abort = repo
             .filter(|repo| repo.merging)

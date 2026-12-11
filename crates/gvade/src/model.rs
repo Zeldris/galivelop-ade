@@ -14,12 +14,15 @@ use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::changes::ActionError;
 use gvade_core::git::GitCli;
-use gvade_core::git::branches::{BranchList, list_branches};
+use gvade_core::git::branches::{
+    BranchError, BranchList, create_branch, delete_branch, list_branches, switch_branch,
+    switch_remote_branch,
+};
 use gvade_core::git::merge::abort_merge;
 use gvade_core::git::network::auth_failure;
 use gvade_core::git::push::push;
 use gvade_core::git::status::{Status as RepoStatus, status as repo_status};
-use gvade_core::git::sync::{BringIn, Confirmation, bring_in_upstream, fetch};
+use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
     remove, remove_forced, status,
@@ -84,7 +87,7 @@ pub struct GitState {
 }
 
 /// A git operation the header's buttons start (T11 done-when 13).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitAction {
     Fetch,
     BringIn,
@@ -92,16 +95,33 @@ pub enum GitAction {
     MergeDiverged,
     Push,
     AbortMerge,
+    /// The branch menu: to a local branch.
+    Switch(String),
+    /// The branch menu: to a branch only a remote has, which becomes a tracking branch.
+    SwitchRemote {
+        remote: String,
+        name: String,
+    },
+    /// The branch menu: a new branch from `HEAD`, switched to.
+    CreateBranch(String),
+    /// The branch menu: `git branch -d`, which refuses what is not merged.
+    DeleteBranch(String),
+    /// The branch menu: the protected branch into this one, in a workflow repo.
+    BringInProtected,
 }
 
 impl GitAction {
     /// The name the core gives its job.
-    pub fn job_name(self) -> &'static str {
+    pub fn job_name(&self) -> &'static str {
         match self {
             Self::Fetch => "fetch",
             Self::BringIn | Self::MergeDiverged => "bring in",
             Self::Push => "push",
             Self::AbortMerge => "abort merge",
+            Self::Switch(_) | Self::SwitchRemote { .. } => "switch",
+            Self::CreateBranch(_) => "create branch",
+            Self::DeleteBranch(_) => "delete branch",
+            Self::BringInProtected => "bring in protected",
         }
     }
 }
@@ -130,6 +150,8 @@ pub struct Diverged {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GitActions {
     pub running: Option<GitAction>,
+    /// The branch menu is open.
+    pub menu_open: bool,
     /// Stays until the next operation; a refusal given while one runs is here too.
     pub result: Option<GitResult>,
     /// Bring in found the branches diverged: it waits for the person's yes to merge.
@@ -564,7 +586,7 @@ impl Job {
                 gate,
                 jobs,
             } => Answer::GitDone {
-                done: git_operation(action, agreed, &root, &gate, &jobs)
+                done: git_operation(action.clone(), agreed, &root, &gate, &jobs)
                     .unwrap_or_else(|why| GitDone::Ended(Some(why))),
                 root,
                 ticket,
@@ -816,8 +838,36 @@ fn git_operation(
         GitAction::AbortMerge => {
             abort_merge(&git, trust, jobs, root, |_| {}).map_err(|error| error.to_string())?
         }
+        GitAction::BringInProtected => bring_in_protected(&git, trust, jobs, root, &lookup, |_| {})
+            .map_err(|error| error.to_string())?,
+        // The branch operations end before they return: git's own words are the failure.
+        GitAction::Switch(name) => {
+            return Ok(ended(switch_branch(&git, trust, root, &name)));
+        }
+        GitAction::SwitchRemote { remote, name } => {
+            return Ok(ended(switch_remote_branch(
+                &git, trust, root, &remote, &name,
+            )));
+        }
+        GitAction::CreateBranch(name) => {
+            // The core creates it without switching to it.
+            let created = create_branch(&git, trust, root, &name);
+            let switched = match created {
+                Ok(()) => switch_branch(&git, workspace_trust(gate, root)?, root, &name),
+                Err(error) => Err(error),
+            };
+            return Ok(ended(switched));
+        }
+        GitAction::DeleteBranch(name) => {
+            return Ok(ended(delete_branch(&git, trust, root, &name)));
+        }
     };
     Ok(GitDone::Ended(job_failure(&job)))
+}
+
+/// A branch operation's end: its refusal, in git's own words.
+fn ended(done: Result<(), BranchError>) -> GitDone {
+    GitDone::Ended(done.err().map(|error| error.to_string()))
 }
 
 /// Waits for `job`; why it failed.
@@ -1761,7 +1811,7 @@ impl Model {
             return;
         };
         session.actions.diverged = None;
-        if let Some(running) = session.actions.running {
+        if let Some(running) = session.actions.running.as_ref() {
             let running = running.job_name().to_owned();
             let why = JobError::Busy { running }.to_string();
             self.git_refused(&root, Some(action), why);
@@ -1769,7 +1819,7 @@ impl Model {
         }
         self.tickets += 1;
         session.actions = GitActions {
-            running: Some(action),
+            running: Some(action.clone()),
             ticket: self.tickets,
             ..GitActions::default()
         };
@@ -1782,6 +1832,13 @@ impl Model {
             jobs: self.git_jobs.clone(),
         };
         self.queue(work);
+    }
+
+    /// Opens or closes the branch menu of the active workspace.
+    pub fn toggle_branch_menu(&mut self) {
+        if let Some(session) = self.ready() {
+            session.actions.menu_open = !session.actions.menu_open;
+        }
     }
 
     /// The person said yes to merging what diverged.
