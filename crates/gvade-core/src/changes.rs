@@ -5,8 +5,9 @@
 //! --no-textconv -M --no-color --submodule=short` and `core.quotepath=off` (Q-256): an external diff or textconv
 //! driver from the repository's config never runs, and the config cannot reshape the output. Clean filters
 //! (`filter.<driver>.clean`) do run on worktree files, as with `git status`: they are kept on purpose (Git LFS and the
-//! like need them), and a session only exists past T8's trust gate. Paths come from `--raw -z`; each patch section is
-//! matched to its entry by its header.
+//! like need them), and a session only exists past T8's trust gate. A read of an untrusted checkout (the workspace's,
+//! T11) runs none of the repository's filters or hooks and does not enter submodules. Paths come from `--raw -z`;
+//! each patch section is matched to its entry by its header.
 
 mod actions;
 mod parse;
@@ -19,10 +20,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::git::{GitCli, GitError, line, path_from};
+use crate::git::{GitCli, GitError, Trust, line, path_from};
 
 pub use actions::{
-    ActionError, accept_file, accept_hunk, reject_file, reject_hunk, take_back_file,
+    ActionError, Checkout, accept_file, accept_hunk, reject_file, reject_hunk, take_back_file,
     take_back_hunk, undo_last_reject,
 };
 use parse::Counts;
@@ -241,17 +242,22 @@ pub fn read(
     worktree: &Path,
     base_commit: &str,
     base_branch: Option<&str>,
+    trust: Trust,
 ) -> Result<Changes, ChangesError> {
     Ok(Changes {
-        uncommitted: uncommitted(git, worktree)?,
-        commits: session_commits(git, worktree, base_commit, base_branch)?,
+        uncommitted: uncommitted(git, worktree, trust)?,
+        commits: session_commits(git, worktree, base_commit, base_branch, trust)?,
     })
 }
 
 /// `HEAD` against the worktree, sorted by path: each file merges its accepted (index) and pending (worktree) hunks;
 /// untracked files that are not ignored come as new files.
-pub fn uncommitted(git: &GitCli, worktree: &Path) -> Result<Vec<FileChange>, ChangesError> {
-    read_uncommitted(git, worktree, true, &[])
+pub fn uncommitted(
+    git: &GitCli,
+    worktree: &Path,
+    trust: Trust,
+) -> Result<Vec<FileChange>, ChangesError> {
+    read_uncommitted(&Reader::new(git, worktree, trust)?, worktree, true, &[])
 }
 
 /// One file of `source` read whole, past the limits ("Show anyway"); `None` when it is no longer changed.
@@ -260,10 +266,12 @@ pub fn load_whole(
     worktree: &Path,
     source: Source<'_>,
     path: &Path,
+    trust: Trust,
 ) -> Result<Option<FileChange>, ChangesError> {
+    let reader = Reader::new(git, worktree, trust)?;
     let files = match source {
-        Source::Uncommitted => read_uncommitted(git, worktree, false, &[])?,
-        Source::Commit(sha) => commit_files(git, worktree, checked_sha(sha)?, false)?,
+        Source::Uncommitted => read_uncommitted(&reader, worktree, false, &[])?,
+        Source::Commit(sha) => commit_files(&reader, worktree, checked_sha(sha)?, false)?,
     };
     Ok(files
         .into_iter()
@@ -277,7 +285,9 @@ pub fn session_commits(
     worktree: &Path,
     base_commit: &str,
     base_branch: Option<&str>,
+    trust: Trust,
 ) -> Result<SessionCommits, ChangesError> {
+    let reader = Reader::new(git, worktree, trust)?;
     let no_base = || ChangesError::NoBase {
         base: base_commit.to_owned(),
     };
@@ -323,7 +333,7 @@ pub fn session_commits(
         let record = String::from_utf8_lossy(record);
         let (sha, subject) = record.split_once('\x1f').unwrap_or((&record, ""));
         let sha = sha.trim().to_owned();
-        let files = commit_files(git, worktree, checked_sha(&sha)?, true)?;
+        let files = commit_files(&reader, worktree, checked_sha(&sha)?, true)?;
         commits.push(Commit {
             sha,
             subject: subject.to_owned(),
@@ -337,22 +347,66 @@ pub fn session_commits(
     })
 }
 
+/// The git calls of one read, and what keeps them from running the code of an untrusted checkout.
+struct Reader<'a> {
+    git: &'a GitCli,
+    /// Global `-c` options, before every diff; empty when the checkout is trusted.
+    overrides: Vec<String>,
+    untrusted: bool,
+}
+
+impl<'a> Reader<'a> {
+    fn new(git: &'a GitCli, worktree: &Path, trust: Trust) -> Result<Self, GitError> {
+        let untrusted = trust == Trust::Untrusted;
+        let mut overrides = Vec::new();
+        if untrusted {
+            overrides = git.without_repo_filters(worktree)?;
+            // A worktree diff refreshes a stale index and writes it, which runs the `post-index-change` hook.
+            overrides.extend(["-c".to_owned(), "core.hooksPath=/dev/null".to_owned()]);
+        }
+        Ok(Self {
+            git,
+            overrides,
+            untrusted,
+        })
+    }
+
+    /// One `git diff`, with the arguments of [`diff_args`].
+    fn diff(
+        &self,
+        worktree: &Path,
+        extra: &[&str],
+        revisions: &[&str],
+        paths: &[&str],
+    ) -> Result<Vec<u8>, GitError> {
+        // A submodule's own configuration is not looked at, so its worktree is not read.
+        let mut extra = extra.to_vec();
+        if self.untrusted {
+            extra.push("--ignore-submodules=dirty");
+        }
+        let mut args: Vec<&str> = self.overrides.iter().map(String::as_str).collect();
+        args.extend(diff_args(&extra, revisions, paths));
+        self.git.read(worktree, &args)
+    }
+}
+
 /// The uncommitted changes, of only `paths` (literal) when there are any.
 fn read_uncommitted(
-    git: &GitCli,
+    reader: &Reader<'_>,
     worktree: &Path,
     limit: bool,
     paths: &[&str],
 ) -> Result<Vec<FileChange>, ChangesError> {
+    let git = reader.git;
     let accepted = diff_files(
-        git,
+        reader,
         worktree,
         &["--cached"],
         paths,
         HunkState::Accepted,
         limit,
     )?;
-    let pending = diff_files(git, worktree, &[], paths, HunkState::Pending, limit)?;
+    let pending = diff_files(reader, worktree, &[], paths, HunkState::Pending, limit)?;
     let mut files = accepted;
     for file in pending {
         match files.iter().position(|known| known.path == file.path) {
@@ -505,14 +559,14 @@ fn merged(accepted: FileChange, pending: FileChange) -> FileChange {
 }
 
 fn commit_files(
-    git: &GitCli,
+    reader: &Reader<'_>,
     worktree: &Path,
     sha: &str,
     limit: bool,
 ) -> Result<Vec<FileChange>, ChangesError> {
     let parent = format!("{sha}^1");
     diff_files(
-        git,
+        reader,
         worktree,
         &[&parent, sha],
         &[],
@@ -547,23 +601,18 @@ fn diff_args<'a>(extra: &[&'a str], revisions: &[&'a str], paths: &[&'a str]) ->
 
 /// One diff (`revisions` as `git diff` takes them), each raw entry paired with its patch sections.
 fn diff_files(
-    git: &GitCli,
+    reader: &Reader<'_>,
     worktree: &Path,
     revisions: &[&str],
     paths: &[&str],
     state: HunkState,
     limit: bool,
 ) -> Result<Vec<FileChange>, ChangesError> {
-    let raw = git.read(
-        worktree,
-        &diff_args(&["--raw", "-z", "--no-abbrev"], revisions, paths),
-    )?;
+    let git = reader.git;
+    let raw = reader.diff(worktree, &["--raw", "-z", "--no-abbrev"], revisions, paths)?;
     let entries = parse::parse_raw(&raw).map_err(ChangesError::Unexpected)?;
     let (entries, unmerged) = parse::split_unmerged(entries);
-    let patch = git.read(
-        worktree,
-        &diff_args(&["--patch", "--unified=3"], revisions, paths),
-    )?;
+    let patch = reader.diff(worktree, &["--patch", "--unified=3"], revisions, paths)?;
     let mut sections = parse::split_sections(&patch).into_iter();
     let mut files = Vec::new();
     for entry in &entries {
