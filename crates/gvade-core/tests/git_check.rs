@@ -174,6 +174,24 @@ mod script {
     }
 
     #[test]
+    fn a_check_on_uncommitted_changes_is_not_one_of_the_commit() {
+        let dir = scratch();
+        let root = project(dir.path(), "true");
+        let jobs = Jobs::new();
+        let ran_on = |jobs: &Jobs| {
+            assert!(checked(&root, jobs).success());
+            jobs.last_check(&root).expect("a report").commit
+        };
+        let head = short_head(&root);
+        // The ledger that hooks write on their own, which `checkCacheIgnore` has by default.
+        write(&root, "docs/metrics/ledger.jsonl", "{}\n");
+        assert_eq!(ran_on(&jobs), head);
+
+        write(&root, "untracked.txt", "new\n");
+        assert_eq!(ran_on(&jobs), format!("{head}-dirty"));
+    }
+
+    #[test]
     fn another_check_holding_the_lock_is_named_and_keeps_the_last_report() {
         let dir = scratch();
         let root = project(dir.path(), "true");

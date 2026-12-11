@@ -7,11 +7,15 @@
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
+use std::process::Command;
 
 use crate::git::{GitCli, GitError, REDIRECTING_VARIABLES, line};
 use crate::interpreters::{Lookup, MissingInterpreter};
 use crate::job::{Job, JobError, JobEvent, JobResult, Jobs};
 use crate::workflow::is_workflow_repo;
+
+/// The workflow's reader of its settings, which has the defaults.
+const CONFIG_SCRIPT: &str = ".claude/gw/scripts/config.py";
 
 /// Relative to the workspace root, with the slashes that bash reads on every platform.
 const CHECK_SCRIPT: &str = ".claude/gw/scripts/check.sh";
@@ -25,7 +29,8 @@ const LOCKED: i32 = 3;
 /// The result of a check that ran to its end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckReport {
-    /// The short sha of `HEAD` when it started; `nohead` before the first commit.
+    /// The short sha of `HEAD` when it started, `nohead` before the first commit, plus `-dirty` when the work tree
+    /// had changes outside `checkCacheIgnore`: as `check.sh` names it.
     pub commit: String,
     /// The closing line: `CHECK ok: …` or `CHECK FAILED: …`.
     pub line: String,
@@ -135,16 +140,23 @@ pub fn run_check(
     }
     let mut command = lookup.bash()?.command();
     // The script calls `python3` by name.
-    lookup.python3()?;
+    let mut config = lookup.python3()?.command();
+    config.arg(CONFIG_SCRIPT);
+    config.args(["--root", ".", "get", "checkCacheIgnore"]);
     command
         .arg(CHECK_SCRIPT)
-        .current_dir(root)
         // So that the lines of the check arrive as they are written.
         .env("PYTHONUNBUFFERED", "1");
-    for name in REDIRECTING_VARIABLES {
-        command.env_remove(name);
+    for command in [&mut command, &mut config] {
+        command.current_dir(root);
+        for name in REDIRECTING_VARIABLES {
+            command.env_remove(name);
+        }
     }
-    let commit = commit(git, root)?;
+    let mut commit = commit(git, root)?;
+    if dirty(git, root, config)? {
+        commit.push_str("-dirty");
+    }
     let (checks, workspace) = (jobs.checks.clone(), root.to_path_buf());
     let job = jobs.start(root, "check", command, move |event| {
         if let JobEvent::Done(result) = &event
@@ -204,4 +216,21 @@ fn commit(git: &GitCli, root: &Path) -> Result<String, GitError> {
         Some(1) => Ok("nohead".to_owned()),
         _ => Err(GitCli::rejected(root, &args, &output)),
     }
+}
+
+/// Whether the work tree has changes that `check.sh` counts: any outside the files of `checkCacheIgnore`, which hooks
+/// write on their own. As there, a list that cannot be read leaves none out.
+fn dirty(git: &GitCli, root: &Path, mut config: Command) -> Result<bool, GitError> {
+    let ignored = match config.output() {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        }
+        _ => String::new(),
+    };
+    let status = git.read(root, &["status", "--porcelain", "--untracked-files=all"])?;
+    let changed = String::from_utf8_lossy(&status).lines().any(|line| {
+        line.get(3..)
+            .is_some_and(|path| !ignored.lines().any(|i| i == path))
+    });
+    Ok(changed)
 }

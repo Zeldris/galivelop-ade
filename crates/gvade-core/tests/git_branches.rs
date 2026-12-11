@@ -279,3 +279,24 @@ fn only_a_merged_branch_is_deleted() {
     assert!(matches!(&error, BranchError::Refused { .. }), "{error}");
     assert_eq!(names(&list(&root).local), ["main", "unmerged"]);
 }
+
+#[test]
+fn a_merge_in_progress_refuses_to_create_and_to_delete() {
+    let dir = scratch();
+    let root = repo(dir.path(), "work");
+    git(&root, &["branch", "merged"]);
+    git(&root, &["switch", "--quiet", "-c", "side"]);
+    write(&root, "readme.txt", "side\n");
+    commit(&root, "side");
+    git(&root, &["switch", "--quiet", "main"]);
+    write(&root, "readme.txt", "main\n");
+    commit(&root, "main");
+    assert!(!try_git(&root, &["merge", "side"]).status.success());
+
+    let reason = "a merge is in progress: commit it or abort it first";
+    let error = create_branch(&GitCli::default(), &root, "new").expect_err("refused");
+    assert_eq!(error.to_string(), reason);
+    let error = delete_branch(&GitCli::default(), &root, "merged").expect_err("refused");
+    assert_eq!(error.to_string(), reason);
+    assert_eq!(names(&list(&root).local), ["main", "merged", "side"]);
+}

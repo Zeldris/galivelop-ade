@@ -55,6 +55,8 @@ pub enum BranchError {
     SessionBranch { name: String },
     /// There is no such branch.
     NoSuchBranch { name: String },
+    /// A merge waits to be committed or aborted.
+    MergeInProgress,
     /// Git refused; its own words.
     Refused { message: String },
     /// Git could not be asked.
@@ -74,6 +76,9 @@ impl fmt::Display for BranchError {
                 "`{name}` belongs to a session or worktree: the cleanup view handles it"
             ),
             Self::NoSuchBranch { name } => write!(f, "there is no branch `{name}`"),
+            Self::MergeInProgress => {
+                f.write_str("a merge is in progress: commit it or abort it first")
+            }
             Self::Refused { message } => f.write_str(message),
             Self::Git(error) => error.fmt(f),
         }
@@ -262,8 +267,19 @@ pub fn switch_remote_branch(
     change(git, root, &["switch", "--create", name, "--track", &start])
 }
 
+/// With a merge in progress only its abort and its commit are allowed (Q-268); git itself refuses to switch, not to
+/// create or delete.
+fn refuse_merging(git: &GitCli, root: &Path) -> Result<(), BranchError> {
+    if git.git_path(root, "MERGE_HEAD")?.exists() {
+        Err(BranchError::MergeInProgress)
+    } else {
+        Ok(())
+    }
+}
+
 /// Creates the branch `name` at `HEAD`, without switching to it.
 pub fn create_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), BranchError> {
+    refuse_merging(git, root)?;
     let args = ["check-ref-format", "--branch", name];
     let checked = git.run(root, &args)?;
     let invalid = || BranchError::InvalidName {
@@ -290,6 +306,7 @@ pub fn create_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), Branch
 
 /// `git branch -d`: git deletes the branch only when it is merged (into its upstream, else into `HEAD`).
 pub fn delete_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), BranchError> {
+    refuse_merging(git, root)?;
     own_branch(git, root, name)?;
     change(git, root, &["branch", "-d", "--", name])
 }
