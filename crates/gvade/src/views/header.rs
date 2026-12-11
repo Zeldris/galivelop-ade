@@ -38,10 +38,13 @@ impl Component for Header {
         let head_text = super::head_or_status(&open.status);
         let head = if open.git.as_ref().is_some_and(|git| git.status.is_ok()) {
             // The branch name opens the branch menu.
-            rect().max_width(Size::percent(35.)).child(
-                action(head_text, move || model.write().toggle_branch_menu())
-                    .named(strings::BRANCH_MENU.to_owned()),
-            )
+            rect()
+                .max_width(Size::percent(35.))
+                .a11y_focusable(true)
+                .a11y_role(AccessibilityRole::Button)
+                .a11y_alt(strings::BRANCH_MENU)
+                .on_press(move |_| model.write().toggle_branch_menu())
+                .child(line(head_text, LETRA_85, OSCURO.tinta))
         } else {
             rect()
                 .max_width(Size::percent(35.))
