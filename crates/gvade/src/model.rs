@@ -21,7 +21,7 @@ use gvade_core::git::branches::{
 use gvade_core::git::merge::abort_merge;
 use gvade_core::git::network::auth_failure;
 use gvade_core::git::push::push;
-use gvade_core::git::status::{Status as RepoStatus, status as repo_status};
+use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
 use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
@@ -86,6 +86,30 @@ pub struct GitState {
     pub trusted: bool,
 }
 
+/// The mark of each changed file and of each folder holding changes, to draw beside the tree's rows (T11 done-when
+/// 15). Empty when the status could not be read.
+#[derive(Debug, Default)]
+struct TreeMarks {
+    files: HashMap<PathBuf, Mark>,
+    folders: BTreeMap<PathBuf, Mark>,
+}
+
+impl TreeMarks {
+    fn of(git: &GitState) -> Self {
+        let Ok(status) = &git.status else {
+            return Self::default();
+        };
+        Self {
+            files: status
+                .changes
+                .iter()
+                .map(|change| (change.path.clone(), change.mark))
+                .collect(),
+            folders: status.folder_marks(),
+        }
+    }
+}
+
 /// A git operation the header's buttons start (T11 done-when 13).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitAction {
@@ -108,6 +132,17 @@ pub enum GitAction {
     DeleteBranch(String),
     /// The branch menu: the protected branch into this one, in a workflow repo.
     BringInProtected,
+}
+
+impl OpenWorkspace {
+    /// The mark of the tree row at `path`: a file's own, or what a folder holds.
+    pub fn tree_mark(&self, path: &Path, kind: Kind) -> Option<Mark> {
+        match kind {
+            Kind::File => self.marks.files.get(path),
+            Kind::Folder => self.marks.folders.get(path),
+        }
+        .copied()
+    }
 }
 
 impl GitAction {
@@ -181,6 +216,8 @@ pub struct OpenWorkspace {
     pub status: Status,
     /// Read with each scan; `None` until the first one answers, and when the repository is not there.
     pub git: Option<GitState>,
+    /// The marks of the tree's rows (T11 done-when 15), made with each scan from `git`.
+    marks: TreeMarks,
     pub actions: GitActions,
     /// The person asked for the workspace's Changes view.
     pub changes_requested: bool,
@@ -2137,6 +2174,7 @@ impl Model {
             name: name.to_string_lossy().into_owned(),
             status,
             git: None,
+            marks: TreeMarks::default(),
             changes_requested: false,
             tree: TreeState::default(),
             tree_error: None,
@@ -2247,6 +2285,7 @@ impl Model {
                     session.take_card(scanned.card);
                 }
                 session.status = Status::Ready(scanned.workspace);
+                session.marks = TreeMarks::of(&scanned.git);
                 session.git = Some(scanned.git);
                 match scanned.tree {
                     Ok(tree) => {
@@ -2265,10 +2304,12 @@ impl Model {
             Err(Unopened::Missing) => {
                 session.status = Status::Missing;
                 session.git = None;
+                session.marks = TreeMarks::default();
             }
             Err(Unopened::Unverified { reason }) => {
                 session.status = Status::Unverified(reason);
                 session.git = None;
+                session.marks = TreeMarks::default();
             }
         }
         if again {

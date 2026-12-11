@@ -5,6 +5,7 @@ use crate::model::{GitAction, GitResult};
 use std::path::Path;
 
 use gvade_core::content::ReadError;
+use gvade_core::git::status::Mark;
 use gvade_core::git::{GitError, Head};
 use gvade_core::questions::AnswerError;
 use gvade_core::repos::{BrokenRepo, ReposError};
@@ -381,6 +382,39 @@ pub fn ago(time: RelativeTime) -> String {
 pub const FOLDER_OPEN_MARK: &str = "▾";
 pub const FOLDER_CLOSED_MARK: &str = "▸";
 pub const NO_FILES: &str = "No files";
+
+/// The glyph beside a changed row's letter, so that the mark never rests on colour alone (T11 done-when 15).
+pub fn mark_glyph(mark: Mark) -> &'static str {
+    match mark {
+        Mark::Modified => "●",
+        Mark::Added => "+",
+        Mark::Deleted => "−",
+        Mark::Renamed => "→",
+        Mark::Untracked => "◌",
+        Mark::Conflicted => "!",
+    }
+}
+
+/// What a screen reader says of a mark.
+pub fn mark_word(mark: Mark) -> &'static str {
+    match mark {
+        Mark::Modified => "modified",
+        Mark::Added => "added",
+        Mark::Deleted => "deleted",
+        Mark::Renamed => "renamed",
+        Mark::Untracked => "untracked",
+        Mark::Conflicted => "conflicted",
+    }
+}
+
+/// The name of a tree row for assistive technology: a folder says what it holds, a file how it changed.
+pub fn tree_row_name(name: &str, mark: Option<Mark>, folder: bool) -> String {
+    match (mark, folder) {
+        (None, _) => name.to_owned(),
+        (Some(mark), false) => format!("{name}, {}", mark_word(mark)),
+        (Some(mark), true) => format!("{name}, holds changes ({})", mark_word(mark)),
+    }
+}
 pub const NOTHING_OPEN: &str = "Choose a file in the tree to see it here.";
 pub const TRUNCATED: &str = "This file is too large: only its beginning is shown.";
 pub const LOSSY: &str = "This file is not valid UTF-8: some characters are replaced.";

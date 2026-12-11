@@ -39,7 +39,7 @@ struct Place {
     state_file: StateFile,
 }
 
-/// A repository with what `fill` writes in it, left open.
+/// A repository with what `fill` writes in it, committed (so that no row carries a mark) and left open.
 fn place(fill: impl FnOnce(&Path)) -> Place {
     let dir = scratch();
     let state_file = StateFile::at(dir.path().join("config").join("recent.json"));
@@ -48,6 +48,7 @@ fn place(fill: impl FnOnce(&Path)) -> Place {
         .expect("opens")
         .root;
     fill(&root);
+    commit(&root, "files");
     let mut model = Model::load(git_cli(), Some(state_file.clone()));
     model.open(&root).expect("opens");
     Place {
@@ -532,7 +533,7 @@ fn a_refresh_keeps_the_place_in_an_unchanged_file_and_shows_a_changed_one() {
     let refresh = one(&runner, strings::REFRESH).centre();
     click(&mut runner, refresh);
     wait(&mut runner, "the new file", |r| {
-        !named(r, "new.txt").is_empty()
+        !named(r, "new.txt, untracked").is_empty()
     });
     settle(&mut runner);
     assert_eq!(format!("{:?}", lines(&runner)), shown);
@@ -689,4 +690,64 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             );
         }
     }
+}
+
+/// A row's mark: the letter and the glyph, read by a screen reader as the change.
+fn mark_of(runner: &TestingRunner, row: &str) -> Option<String> {
+    let at = one(runner, row);
+    let found: Vec<String> = runner.find_many(|node, element| {
+        let label = Label::try_downcast(element)?;
+        let bounds = Bounds::of(node.layout().area);
+        // The mark is a letter, a space and a glyph.
+        let marked = label.text.chars().count() == 3 && label.text.chars().nth(1) == Some(' ');
+        (bounds.inside(at) && marked).then(|| label.text.to_string())
+    });
+    found.into_iter().next()
+}
+
+#[test]
+fn changed_files_and_the_folders_holding_them_carry_a_letter_and_a_glyph_that_follow_the_changes() {
+    let place = place(|root| {
+        write(root, "src/kept.txt", "kept\n");
+        write(root, "src/edited.txt", "before\n");
+        write(root, "plain/still.txt", "still\n");
+    });
+    write(&place.root, "src/edited.txt", "after\n");
+    write(&place.root, "src/new.txt", "new\n");
+    let (mut runner, _) = start(&place, WIDE, 1.);
+    wait(&mut runner, "the tree", |r| {
+        !named(r, "src, holds changes (modified)").is_empty()
+    });
+    assert_eq!(
+        mark_of(&runner, "src, holds changes (modified)").as_deref(),
+        Some("M ●")
+    );
+    // A folder without changes carries nothing.
+    assert!(!named(&runner, "plain").is_empty());
+    assert_eq!(mark_of(&runner, "plain"), None);
+
+    choose(&mut runner, "src, holds changes (modified)");
+    wait(&mut runner, "the files", |r| {
+        !named(r, "edited.txt, modified").is_empty()
+    });
+    assert_eq!(
+        mark_of(&runner, "edited.txt, modified").as_deref(),
+        Some("M ●")
+    );
+    assert_eq!(
+        mark_of(&runner, "new.txt, untracked").as_deref(),
+        Some("? ◌")
+    );
+    assert_eq!(mark_of(&runner, "kept.txt"), None);
+
+    // F5 reads the status again: the edited file is back as committed.
+    commit(&place.root, "everything");
+    shortcut_f5(&mut runner);
+    wait(&mut runner, "no marks", |r| {
+        !named(r, "edited.txt").is_empty() && !named(r, "src").is_empty()
+    });
+}
+
+fn shortcut_f5(runner: &mut TestingRunner) {
+    key(runner, NamedKey::F5);
 }
