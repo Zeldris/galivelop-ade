@@ -4,6 +4,7 @@
 //! view owns it. Nothing here asks whether the workspace is trusted: the caller does, before the calls that change it,
 //! as these run the repository's hooks.
 
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -236,7 +237,13 @@ fn change(git: &GitCli, root: &Path, args: &[&str]) -> Result<(), BranchError> {
 }
 
 /// `git switch` to the local branch `name`; git refuses what would lose changes.
-pub fn switch_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), BranchError> {
+pub fn switch_branch(
+    git: &GitCli,
+    trust: TrustProof,
+    root: &Path,
+    name: &str,
+) -> Result<(), BranchError> {
+    trust.allows(root)?;
     own_branch(git, root, name)?;
     change(git, root, &["switch", "--no-guess", name])
 }
@@ -244,10 +251,12 @@ pub fn switch_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), Branch
 /// Creates the local branch tracking `remote`'s `name` and switches to it.
 pub fn switch_remote_branch(
     git: &GitCli,
+    trust: TrustProof,
     root: &Path,
     remote: &str,
     name: &str,
 ) -> Result<(), BranchError> {
+    trust.allows(root)?;
     let list = list_branches(git, root)?;
     let Some(found) = list
         .remote_only
@@ -278,7 +287,13 @@ fn refuse_merging(git: &GitCli, root: &Path) -> Result<(), BranchError> {
 }
 
 /// Creates the branch `name` at `HEAD`, without switching to it.
-pub fn create_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), BranchError> {
+pub fn create_branch(
+    git: &GitCli,
+    trust: TrustProof,
+    root: &Path,
+    name: &str,
+) -> Result<(), BranchError> {
+    trust.allows(root)?;
     refuse_merging(git, root)?;
     let args = ["check-ref-format", "--branch", name];
     let checked = git.run(root, &args)?;
@@ -305,7 +320,13 @@ pub fn create_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), Branch
 }
 
 /// `git branch -d`: git deletes the branch only when it is merged (into its upstream, else into `HEAD`).
-pub fn delete_branch(git: &GitCli, root: &Path, name: &str) -> Result<(), BranchError> {
+pub fn delete_branch(
+    git: &GitCli,
+    trust: TrustProof,
+    root: &Path,
+    name: &str,
+) -> Result<(), BranchError> {
+    trust.allows(root)?;
     refuse_merging(git, root)?;
     own_branch(git, root, name)?;
     change(git, root, &["branch", "-d", "--", name])

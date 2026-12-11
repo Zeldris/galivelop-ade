@@ -5,6 +5,7 @@
 //! as the ADE runs; without that memory nothing is undone. Nothing here asks whether the workspace is trusted: the
 //! caller does, before the call.
 
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
@@ -91,10 +92,12 @@ impl From<JobError> for MergeError {
 /// `git merge --abort` as the job of `root`.
 pub fn abort_merge(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, MergeError> {
+    trust.allows(root)?;
     if !merging(git, root)? {
         return Err(MergeError::NotMerging);
     }
@@ -135,10 +138,12 @@ pub fn undoable_merge(git: &GitCli, jobs: &Jobs, root: &Path) -> Result<String, 
 /// and it was not pushed. Git's refusal to lose local changes is in the job's result.
 pub fn undo_merge(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     mut handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, MergeError> {
+    trust.allows(root)?;
     undoable_merge(git, jobs, root)?;
     let command = git.network_command(root, &["reset", "--keep", "HEAD^1"])?;
     let (merges, workspace) = (jobs.merges.clone(), root.to_path_buf());

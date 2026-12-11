@@ -114,6 +114,7 @@ pub fn git_error(error: &GitError) -> String {
         GitError::NotAWorkTree { path } => not_a_repository(path),
         GitError::Bare { path } => bare_repository(path),
         GitError::Failed { command, stderr } => format!("{command} failed: {stderr}"),
+        GitError::Untrusted { .. } => error.to_string(),
     }
 }
 
@@ -876,6 +877,9 @@ pub const EXIT_NO: &str = "No, stay";
 // The trust dialog (T8 done-when 10).
 pub const TRUST_DIALOG: &str = "Trust this workspace?";
 pub const TRUST_NOT_TRUSTED: &str = "The agents read these files of the workspace and may run what they name. No session starts here until you trust them.";
+/// What the dialog says of git (Q-284): what runs with git operations and the check, and what the list cannot cover.
+pub const TRUST_GIT: &str = "Git operations and the check also run the repo's hooks and the check's commands (build scripts, tests); those commands cannot be hashed, so trusting the workspace trusts them too. No git operation other than status, branches and diffs runs here until you trust it.";
+pub const TRUST_GATE_OFF: &str = "there is no trust gate, so no git operation runs here";
 pub const TRUST_CHANGED: &str = "These files changed since you trusted this workspace. No session starts here until you trust them again.";
 pub const TRUST_NO_FILES: &str = "No agent file was found in the workspace.";
 pub const TRUST_GONE: &str = "Gone since you trusted it";

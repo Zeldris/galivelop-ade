@@ -24,10 +24,11 @@ use gvade_core::changes::{
 use gvade_core::commit::{self, CommitError};
 use gvade_core::git::GitCli;
 use gvade_core::tokens::{ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, OSCURO, Rgba};
+use gvade_core::trust::TrustProof;
 
 use super::widgets::{action, field, scroll};
 use crate::model::{ChangeKind, ChangesStatus, Model};
-use crate::{strings, theme};
+use crate::{sessions, strings, theme};
 
 /// The height of the output of a failed commit; longer ones scroll.
 const OUTPUT_HEIGHT: f32 = 120.;
@@ -283,11 +284,16 @@ impl Controls {
         let Some((worktree, session)) = model.write().begin_change(&id) else {
             return;
         };
+        let (gate, workspace) = model.read().session_trust(&id);
         // Of the window, not of the button: it ends and is taken in even if the tab is left meanwhile.
         spawn_in_window(async move {
             let kind = act.kind();
-            let result =
-                blocking::unblock(move || act.run(&GitCli::default(), &worktree, &session)).await;
+            // The gate is asked off the UI thread too: it hashes the trusted files.
+            let result = blocking::unblock(move || {
+                let trust = sessions::git_trust(&gate, &workspace, &worktree)?;
+                act.run(&GitCli::default(), trust, &worktree, &session)
+            })
+            .await;
             if let Some(mut model) = model.try_write() {
                 model.finish_change(&id, kind, result);
             }
@@ -301,9 +307,14 @@ impl Controls {
         let Some((worktree, message)) = model.write().begin_commit(&id) else {
             return;
         };
+        let (gate, workspace) = model.read().session_trust(&id);
         spawn_in_window(async move {
             let result = blocking::unblock(move || {
-                match commit::commit(&GitCli::default(), &worktree, &message) {
+                let trust = match sessions::git_trust(&gate, &workspace, &worktree) {
+                    Ok(trust) => trust,
+                    Err(error) => return Err(error.to_string()),
+                };
+                match commit::commit(&GitCli::default(), trust, &worktree, &message) {
                     Ok(_) => Ok(()),
                     // The hook's own words, with nothing before them.
                     Err(CommitError::Refused { output }) => Err(output),
@@ -394,23 +405,31 @@ impl Act {
         }
     }
 
-    fn run(&self, git: &GitCli, worktree: &Path, session: &str) -> Result<(), ActionError> {
+    fn run(
+        &self,
+        git: &GitCli,
+        trust: TrustProof,
+        worktree: &Path,
+        session: &str,
+    ) -> Result<(), ActionError> {
         match self {
-            Self::On(Verb::Accept, file, None) => changes::accept_file(git, worktree, file),
+            Self::On(Verb::Accept, file, None) => changes::accept_file(git, trust, worktree, file),
             Self::On(Verb::Accept, file, Some(hunk)) => {
-                changes::accept_hunk(git, worktree, file, hunk)
+                changes::accept_hunk(git, trust, worktree, file, hunk)
             }
-            Self::On(Verb::TakeBack, file, None) => changes::take_back_file(git, worktree, file),
+            Self::On(Verb::TakeBack, file, None) => {
+                changes::take_back_file(git, trust, worktree, file)
+            }
             Self::On(Verb::TakeBack, file, Some(hunk)) => {
-                changes::take_back_hunk(git, worktree, file, hunk)
+                changes::take_back_hunk(git, trust, worktree, file, hunk)
             }
             Self::On(Verb::Reject, file, None) => {
-                changes::reject_file(git, worktree, session, file).map(drop)
+                changes::reject_file(git, trust, worktree, session, file).map(drop)
             }
             Self::On(Verb::Reject, file, Some(hunk)) => {
-                changes::reject_hunk(git, worktree, session, file, hunk).map(drop)
+                changes::reject_hunk(git, trust, worktree, session, file, hunk).map(drop)
             }
-            Self::Undo => changes::undo_last_reject(git, worktree, session).map(drop),
+            Self::Undo => changes::undo_last_reject(git, trust, worktree, session).map(drop),
         }
     }
 }

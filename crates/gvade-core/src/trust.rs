@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::git::{GitCli, GitError, line, path_from};
+
 mod sources;
 
 /// The schema of the trust file.
@@ -29,6 +31,14 @@ pub const SCHEMA: &str = "gvade.trust/1";
 pub const WORKTREE: &str = "//worktree/";
 
 pub const AGENTS: [&str; 4] = ["claude", "gemini", "opencode", "codex"];
+
+/// The group of a list that holds what git operations and the check run (Q-284): the hooks folder when
+/// `core.hooksPath` points inside the workspace, and the workflow's settings and scripts. Shown in the dialog like an
+/// agent's files, and part of the one list the agents share.
+pub const GIT: &str = "git";
+
+/// The workflow's files the check and the workflow operations run, listed when they exist (a workflow repo).
+pub const WORKFLOW_PATHS: [&str; 2] = [".claude/gw.json", ".claude/gw/scripts"];
 
 /// The repo paths each agent loads, from table Q3. A path is a file or a folder; a folder is hashed over its files.
 /// Settings keys of those files (MCP servers, `extraKnownMarketplaces`, `headersHelper`, hooks) are covered by the
@@ -169,6 +179,120 @@ pub fn list(workspace: &Path, settings: &Settings) -> io::Result<Vec<AgentFiles>
             }
         })
         .collect())
+}
+
+/// What git operations and the check run from `root` that can be hashed: [`WORKFLOW_PATHS`] that exist, the
+/// hooks folder when `core.hooksPath` points inside `root` (relative to it, as git runs hooks from the top level),
+/// and the workspace files that links inside them lead to. Reading `core.hooksPath` runs no program the repo's
+/// config names. A setting that cannot be read, or that names the workspace itself, is listed with a note: it fails
+/// closed, shown and trusted explicitly.
+pub fn git_files(git: &GitCli, root: &Path) -> io::Result<Vec<Hashed>> {
+    let root = fs::canonicalize(root)?;
+    let mut files = Vec::new();
+    let mut paths: Vec<String> = WORKFLOW_PATHS
+        .iter()
+        .map(|path| (*path).to_owned())
+        .collect();
+    match hooks_folder(git, &root) {
+        Hooks::Unset => {}
+        Hooks::Inside(path) => paths.push(path),
+        Hooks::Note(sha256, note) => files.push(Hashed {
+            path: "core.hooksPath".to_owned(),
+            sha256,
+            outside: Vec::new(),
+            note: Some(note),
+        }),
+    }
+    let mut seen = BTreeSet::new();
+    let mut pending: Vec<String> = paths;
+    pending.reverse();
+    while let Some(path) = pending.pop() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let mut more = Vec::new();
+        if let Some(file) = hashed_with(&root, &path, &root.join(&path), &mut more) {
+            files.push(file);
+        }
+        pending.extend(more);
+    }
+    Ok(files)
+}
+
+/// Where `core.hooksPath` leads, for the list.
+enum Hooks {
+    /// Not set, outside the workspace, or not a repository.
+    Unset,
+    /// The folder, relative to the workspace with `/` separators.
+    Inside(String),
+    /// Listed as a marker with what the dialog says of it.
+    Note(String, String),
+}
+
+fn hooks_folder(git: &GitCli, root: &Path) -> Hooks {
+    let output = match git.run(root, &["config", "--path", "--get", "core.hooksPath"]) {
+        Ok(output) => output,
+        Err(GitError::Missing { .. }) => return Hooks::Unset,
+        Err(error) => {
+            return Hooks::Note(
+                "unreadable:git-config".to_owned(),
+                format!("could not be read: core.hooksPath ({error})"),
+            );
+        }
+    };
+    match output.status.code() {
+        Some(0) => {}
+        // 1: the key is not set.
+        Some(1) => return Hooks::Unset,
+        _ if String::from_utf8_lossy(&output.stderr).contains("not a git repository") => {
+            return Hooks::Unset;
+        }
+        _ => {
+            return Hooks::Note(
+                "unreadable:git-config".to_owned(),
+                format!(
+                    "could not be read: core.hooksPath ({})",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            );
+        }
+    }
+    let value = path_from(line(&output.stdout));
+    if value.as_os_str().is_empty() {
+        return Hooks::Unset;
+    }
+    let joined = root.join(&value);
+    let relative = match lexical(&joined).strip_prefix(root) {
+        Ok(relative) => Some(relative.to_owned()),
+        // Through a link from outside, or a form the canonical root does not share (Windows' `\\?\`).
+        Err(_) => fs::canonicalize(&joined)
+            .ok()
+            .and_then(|target| target.strip_prefix(root).ok().map(Path::to_owned)),
+    };
+    match relative {
+        None => Hooks::Unset,
+        Some(relative) if relative.as_os_str().is_empty() => Hooks::Note(
+            format!("hooks-folder:{}", slashes(&value)),
+            "the hooks folder is the workspace itself: its hooks are not checked".to_owned(),
+        ),
+        Some(relative) => Hooks::Inside(slashes(&relative)),
+    }
+}
+
+/// `path` with its `.` and `..` resolved by name, without following links.
+fn lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// The files of a list once each, path to hash: two agents loading the same file share it.
@@ -655,6 +779,41 @@ impl Shown {
         self.error.as_ref()
     }
 
+    /// Why the gate did not let a git operation through, as the refusal says it: nothing trusted, or the files that
+    /// differ from the trusted list and how, then the trust file's error, if any.
+    pub fn reason(&self) -> String {
+        let mut reason = match &self.status {
+            Status::Trusted => "the workspace is trusted".to_owned(),
+            Status::NotTrusted => "the workspace is not trusted".to_owned(),
+            Status::Changed(changes) => {
+                let listed: Vec<String> = changes
+                    .iter()
+                    .map(|(path, change)| {
+                        let how = match change {
+                            Change::New => "new",
+                            Change::Changed => "changed",
+                            Change::Gone => "gone",
+                        };
+                        format!("{path} ({how})")
+                    })
+                    .collect();
+                format!("trusted files changed: {}", listed.join(", "))
+            }
+        };
+        if let Some(error) = &self.error {
+            reason.push_str(&format!("; {error}"));
+        }
+        reason
+    }
+
+    /// The refusal of a git operation the gate did not let through, with [`Self::reason`].
+    pub fn refusal(&self) -> GitError {
+        GitError::Untrusted {
+            path: self.workspace.clone(),
+            reason: self.reason(),
+        }
+    }
+
     /// How `path` differs from the trusted list; `None` when it does not, or when nothing was trusted.
     pub fn change(&self, path: &str) -> Option<Change> {
         match &self.status {
@@ -676,11 +835,69 @@ pub enum Gate {
     Ask(Shown),
 }
 
+/// Proof that the gate found a workspace's list trusted (Q-263): every git operation that can run repo code (hooks,
+/// the check's commands, the workflow's scripts) takes one, and only [`TrustStore::git_gate`] and
+/// [`TrustStore::git_gate_with_worktree`] make one. It is spent by the operation it lets through, so each operation
+/// asks the gate again and a file changed since then asks the person again. It lets through only the checkouts the
+/// gate listed: the workspace and, from [`TrustStore::git_gate_with_worktree`], the session's worktree.
+#[derive(Debug)]
+pub struct TrustProof {
+    workspace: PathBuf,
+    worktree: Option<PathBuf>,
+}
+
+impl TrustProof {
+    /// The workspace's canonical path.
+    pub fn workspace(&self) -> &Path {
+        &self.workspace
+    }
+
+    /// Lets an operation on `root` through when `root` is a checkout the gate listed, before any process starts;
+    /// otherwise the refusal says so.
+    pub fn allows(&self, root: &Path) -> Result<(), GitError> {
+        let canonical = fs::canonicalize(root).ok();
+        let listed = canonical
+            .as_deref()
+            .is_some_and(|root| root == self.workspace || self.worktree.as_deref() == Some(root));
+        if listed {
+            Ok(())
+        } else {
+            Err(GitError::Untrusted {
+                path: root.to_owned(),
+                reason: format!(
+                    "the trust given is for `{}`, not for this checkout",
+                    self.workspace.display()
+                ),
+            })
+        }
+    }
+}
+
+/// What a git operation in a workspace needs.
+#[derive(Debug)]
+pub enum GitGate {
+    /// The list is the trusted one: the proof the operation takes.
+    Trusted(TrustProof),
+    /// Show the list; the operation waits for the person to trust it ([`Shown::refusal`] says why).
+    Ask(Shown),
+}
+
+impl GitGate {
+    /// The proof, or the refusal with the gate's reason.
+    pub fn proof(self) -> Result<TrustProof, GitError> {
+        match self {
+            Self::Trusted(proof) => Ok(proof),
+            Self::Ask(shown) => Err(shown.refusal()),
+        }
+    }
+}
+
 /// The trust file at a given path.
 #[derive(Debug, Clone)]
 pub struct TrustStore {
     path: PathBuf,
     settings: Settings,
+    git: GitCli,
 }
 
 impl TrustStore {
@@ -689,6 +906,7 @@ impl TrustStore {
         Self {
             path: path.into(),
             settings: Settings::default(),
+            git: GitCli::default(),
         }
     }
 
@@ -707,6 +925,12 @@ impl TrustStore {
     /// The home folder whose user settings the gate reads too (see [`Settings::home`]).
     pub fn with_home(mut self, home: PathBuf) -> Self {
         self.settings.home = Some(home);
+        self
+    }
+
+    /// The `git` binary that reads `core.hooksPath` for the list (see [`git_files`]).
+    pub fn with_git(mut self, git: GitCli) -> Self {
+        self.git = git;
         self
     }
 
@@ -782,16 +1006,59 @@ impl TrustStore {
         self.gate_in(workspace, Some(worktree))
     }
 
+    /// [`Self::gate`] for a git operation in `workspace`: the proof the operation takes, or what the dialog shows.
+    pub fn git_gate(&self, workspace: &Path) -> Result<GitGate, TrustError> {
+        self.git_gate_in(workspace, None)
+    }
+
+    /// [`Self::gate_with_worktree`] for a git operation in a session's `worktree` (accept, reject, commit…): its
+    /// proof lets through the workspace and that worktree.
+    pub fn git_gate_with_worktree(
+        &self,
+        workspace: &Path,
+        worktree: &Path,
+    ) -> Result<GitGate, TrustError> {
+        self.git_gate_in(workspace, Some(worktree))
+    }
+
+    fn git_gate_in(
+        &self,
+        workspace: &Path,
+        worktree: Option<&Path>,
+    ) -> Result<GitGate, TrustError> {
+        let (gate, root, tree) = self.listed(workspace, worktree)?;
+        Ok(match gate {
+            Gate::Trusted => GitGate::Trusted(TrustProof {
+                workspace: root,
+                worktree: tree,
+            }),
+            Gate::Ask(shown) => GitGate::Ask(shown),
+        })
+    }
+
     fn gate_in(&self, workspace: &Path, worktree: Option<&Path>) -> Result<Gate, TrustError> {
+        self.listed(workspace, worktree).map(|(gate, ..)| gate)
+    }
+
+    /// The gate, with the canonical paths of the workspace and of the worktree.
+    fn listed(
+        &self,
+        workspace: &Path,
+        worktree: Option<&Path>,
+    ) -> Result<(Gate, PathBuf, Option<PathBuf>), TrustError> {
         let as_workspace = |path: &Path| {
             let path = path.to_owned();
             move |source| TrustError::Workspace { path, source }
         };
         let root = fs::canonicalize(workspace).map_err(as_workspace(workspace))?;
-        let mut current = list(&root, &self.settings).map_err(as_workspace(workspace))?;
+        let mut current = self.current_list(&root).map_err(as_workspace(workspace))?;
+        let mut tree = None;
         if let Some(worktree) = worktree {
-            let tree = fs::canonicalize(worktree).map_err(as_workspace(worktree))?;
-            let listed = list(&tree, &self.settings).map_err(as_workspace(worktree))?;
+            let canonical = fs::canonicalize(worktree).map_err(as_workspace(worktree))?;
+            let listed = self
+                .current_list(&canonical)
+                .map_err(as_workspace(worktree))?;
+            tree = Some(canonical);
             current.extend(listed.into_iter().map(|mut agent| {
                 for file in &mut agent.files {
                     file.path = format!("{WORKTREE}{}", file.path);
@@ -800,15 +1067,29 @@ impl TrustStore {
             }));
         }
         let checked = self.check(&root, &current);
-        Ok(match checked.status {
+        let gate = match checked.status {
             Status::Trusted => Gate::Trusted,
             status => Gate::Ask(Shown {
-                workspace: root,
+                workspace: root.clone(),
                 list: current,
                 status,
                 error: checked.error,
             }),
-        })
+        };
+        Ok((gate, root, tree))
+    }
+
+    /// The agents' list of `root` and, when it holds any, the [`GIT`] group of [`git_files`]: one list for both.
+    fn current_list(&self, root: &Path) -> io::Result<Vec<AgentFiles>> {
+        let mut current = list(root, &self.settings)?;
+        let files = git_files(&self.git, root)?;
+        if !files.is_empty() {
+            current.push(AgentFiles {
+                agent: GIT.to_owned(),
+                files,
+            });
+        }
+        Ok(current)
     }
 
     /// Records the list the dialog showed as the trusted list of its workspace, under the canonical path the gate

@@ -47,7 +47,17 @@ fn diverge(root: &Path, other: &Path) {
 fn bring(root: &Path, jobs: &Jobs, confirmed: Confirmation) -> JobResult {
     let git = GitCli::default();
     let lookup = Lookup::from_env();
-    match bring_in_upstream(&git, jobs, root, &lookup, confirmed, |_| {}).expect("a bring in") {
+    match bring_in_upstream(
+        &git,
+        common::trusted(root),
+        jobs,
+        root,
+        &lookup,
+        confirmed,
+        |_| {},
+    )
+    .expect("a bring in")
+    {
         BringIn::Started(job) => job.wait(),
         BringIn::Diverged { .. } => panic!("diverged"),
     }
@@ -63,15 +73,27 @@ fn merged(root: &Path, other: &Path, jobs: &Jobs) -> String {
 }
 
 fn undo(root: &Path, jobs: &Jobs) -> JobResult {
-    undo_merge(&GitCli::default(), jobs, root, |_| {})
-        .expect("a job")
-        .wait()
+    undo_merge(
+        &GitCli::default(),
+        common::trusted(root),
+        jobs,
+        root,
+        |_| {},
+    )
+    .expect("a job")
+    .wait()
 }
 
 fn undo_error(root: &Path, jobs: &Jobs) -> MergeError {
-    let error = undo_merge(&GitCli::default(), jobs, root, |_| {})
-        .err()
-        .expect("refused");
+    let error = undo_merge(
+        &GitCli::default(),
+        common::trusted(root),
+        jobs,
+        root,
+        |_| {},
+    )
+    .err()
+    .expect("refused");
     let asked = undoable_merge(&GitCli::default(), jobs, root).expect_err("refused");
     assert_eq!(error.to_string(), asked.to_string());
     error
@@ -92,9 +114,15 @@ fn conflict(root: &Path) {
 fn aborting_needs_a_merge_in_progress() {
     let dir = scratch();
     let root = repo(dir.path(), "work");
-    let error = abort_merge(&GitCli::default(), &Jobs::new(), &root, |_| {})
-        .err()
-        .expect("refused");
+    let error = abort_merge(
+        &GitCli::default(),
+        common::trusted(&root),
+        &Jobs::new(),
+        &root,
+        |_| {},
+    )
+    .err()
+    .expect("refused");
     assert!(matches!(error, MergeError::NotMerging), "{error}");
 }
 
@@ -114,9 +142,15 @@ fn a_conflicted_merge_is_aborted_on_a_branch_or_detached() {
         let jobs = Jobs::new();
         let error = undo_error(&root, &jobs);
         assert!(matches!(error, MergeError::MergeInProgress), "{error}");
-        let result = abort_merge(&GitCli::default(), &jobs, &root, |_| {})
-            .expect("a job")
-            .wait();
+        let result = abort_merge(
+            &GitCli::default(),
+            common::trusted(&root),
+            &jobs,
+            &root,
+            |_| {},
+        )
+        .expect("a job")
+        .wait();
         assert!(result.success(), "{:?}", result.last_lines);
         assert_eq!(head(&root), before);
         assert_eq!(
@@ -293,9 +327,16 @@ fn undoing_a_merge_of_the_protected_branch_keeps_what_was_committed_before_it() 
     publish(&other, "theirs.txt", "theirs\n");
     let jobs = Jobs::new();
     let lookup = Lookup::from_env();
-    let result = bring_in_protected(&GitCli::default(), &jobs, &root, &lookup, |_| {})
-        .expect("a job")
-        .wait();
+    let result = bring_in_protected(
+        &GitCli::default(),
+        common::trusted(&root),
+        &jobs,
+        &root,
+        &lookup,
+        |_| {},
+    )
+    .expect("a job")
+    .wait();
     assert!(result.success(), "{:?}", result.last_lines);
     let result = undo(&root, &jobs);
     assert!(result.success(), "{:?}", result.last_lines);

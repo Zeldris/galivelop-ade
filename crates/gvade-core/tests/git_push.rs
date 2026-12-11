@@ -72,9 +72,23 @@ fn upstream(root: &Path) -> String {
 fn run(root: &Path, wip: bool, lookup: &Lookup) -> Result<Job, PushError> {
     let client = GitCli::default();
     if wip {
-        push_wip(&client, &Jobs::new(), root, lookup, |_| {})
+        push_wip(
+            &client,
+            common::trusted(root),
+            &Jobs::new(),
+            root,
+            lookup,
+            |_| {},
+        )
     } else {
-        push(&client, &Jobs::new(), root, lookup, |_| {})
+        push(
+            &client,
+            common::trusted(root),
+            &Jobs::new(),
+            root,
+            lookup,
+            |_| {},
+        )
     }
 }
 
@@ -326,7 +340,15 @@ fn a_second_job_is_refused_naming_the_first() {
             let _ = held.recv();
         })
         .unwrap();
-    let busy = push(&client, &jobs, &root, &Lookup::from_env(), |_| {}).err();
+    let busy = push(
+        &client,
+        common::trusted(&root),
+        &jobs,
+        &root,
+        &Lookup::from_env(),
+        |_| {},
+    )
+    .err();
     drop(release);
     first.wait();
     let error = busy.expect("refused");

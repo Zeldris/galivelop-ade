@@ -73,7 +73,7 @@ fn a_pending_hunk_is_accepted_and_taken_back_without_touching_the_worktree() {
     let notes = file(&root, "notes.txt");
     let second = hunks(&notes)[1].clone();
 
-    changes::accept_hunk(&cli(), &root, &notes, &second).expect("accepted");
+    changes::accept_hunk(&cli(), common::trusted(&root), &root, &notes, &second).expect("accepted");
     let staged = git(&root, &["diff", "--cached"]);
     assert!(staged.contains("+line eighteen"), "{staged}");
     assert!(!staged.contains("line two"), "{staged}");
@@ -83,7 +83,8 @@ fn a_pending_hunk_is_accepted_and_taken_back_without_touching_the_worktree() {
     let states: Vec<_> = hunks(&notes).iter().map(|hunk| hunk.state).collect();
     assert_eq!(states, [HunkState::Accepted, HunkState::Pending]);
     let accepted = hunks(&notes)[0].clone();
-    changes::take_back_hunk(&cli(), &root, &notes, &accepted).expect("taken back");
+    changes::take_back_hunk(&cli(), common::trusted(&root), &root, &notes, &accepted)
+        .expect("taken back");
     assert_eq!(git(&root, &["diff", "--cached"]), "");
     assert_eq!(read(&root, "notes.txt"), edited().into_bytes());
 }
@@ -96,7 +97,8 @@ fn files_are_accepted_and_taken_back_whole_untracked_and_deleted_included() {
     fs::remove_file(root.join("readme.txt")).expect("deleted");
 
     for path in ["notes.txt", "new.txt", "readme.txt"] {
-        changes::accept_file(&cli(), &root, &file(&root, path)).expect("accepted");
+        changes::accept_file(&cli(), common::trusted(&root), &root, &file(&root, path))
+            .expect("accepted");
     }
     assert_eq!(
         git(&root, &["status", "--porcelain"]),
@@ -104,7 +106,8 @@ fn files_are_accepted_and_taken_back_whole_untracked_and_deleted_included() {
     );
 
     for path in ["notes.txt", "new.txt", "readme.txt"] {
-        changes::take_back_file(&cli(), &root, &file(&root, path)).expect("taken back");
+        changes::take_back_file(&cli(), common::trusted(&root), &root, &file(&root, path))
+            .expect("taken back");
     }
     assert_eq!(
         git(&root, &["status", "--porcelain"]),
@@ -118,11 +121,17 @@ fn a_new_file_is_taken_back_in_a_repository_with_no_commit() {
     let scratch = scratch();
     let root = init(scratch.path(), "empty");
     write(&root, "first.txt", "one\n");
-    changes::accept_file(&cli(), &root, &file(&root, "first.txt")).expect("accepted");
+    changes::accept_file(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        &file(&root, "first.txt"),
+    )
+    .expect("accepted");
     assert_eq!(git(&root, &["status", "--porcelain"]), "A  first.txt");
     let added = file(&root, "first.txt");
     assert_eq!(added.status, Status::Added);
-    changes::take_back_file(&cli(), &root, &added).expect("taken back");
+    changes::take_back_file(&cli(), common::trusted(&root), &root, &added).expect("taken back");
     assert_eq!(git(&root, &["status", "--porcelain"]), "?? first.txt");
 }
 
@@ -148,7 +157,15 @@ fn a_rejected_hunk_is_saved_in_the_common_git_dir_and_undone() {
     let notes = file(&linked, "notes.txt");
     let first = hunks(&notes)[0].clone();
 
-    let saved = changes::reject_hunk(&cli(), &linked, SESSION, &notes, &first).expect("rejected");
+    let saved = changes::reject_hunk(
+        &cli(),
+        common::trusted(&linked),
+        &linked,
+        SESSION,
+        &notes,
+        &first,
+    )
+    .expect("rejected");
     // Git names the common directory its own way on Windows (long names, `/`): compare the files, not the text.
     let canonical = |path: &PathBuf| fs::canonicalize(path).expect("an existing patch");
     let found: Vec<_> = rejects(&main.join(".git")).iter().map(canonical).collect();
@@ -170,7 +187,8 @@ fn a_rejected_hunk_is_saved_in_the_common_git_dir_and_undone() {
     let expected = numbered(20).replace("line 18\n", "line eighteen\n");
     assert_eq!(read(&linked, "notes.txt"), expected.into_bytes());
 
-    let undone = changes::undo_last_reject(&cli(), &linked, SESSION).expect("undone");
+    let undone = changes::undo_last_reject(&cli(), common::trusted(&linked), &linked, SESSION)
+        .expect("undone");
     assert_eq!(undone, saved);
     assert_eq!(read(&linked, "notes.txt"), edited().into_bytes());
     assert!(saved.exists(), "the patch stays");
@@ -180,8 +198,14 @@ fn a_rejected_hunk_is_saved_in_the_common_git_dir_and_undone() {
 fn a_rejected_file_goes_back_to_the_index_and_is_undone() {
     let scratch = scratch();
     let root = two_hunks(scratch.path());
-    let saved =
-        changes::reject_file(&cli(), &root, SESSION, &file(&root, "notes.txt")).expect("rejected");
+    let saved = changes::reject_file(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        SESSION,
+        &file(&root, "notes.txt"),
+    )
+    .expect("rejected");
     assert_eq!(git(&root, &["status", "--porcelain"]), "");
     let patch = String::from_utf8(fs::read(&saved).expect("the patch")).expect("UTF-8");
     assert!(
@@ -193,7 +217,7 @@ fn a_rejected_file_goes_back_to_the_index_and_is_undone() {
         "{patch}"
     );
 
-    changes::undo_last_reject(&cli(), &root, SESSION).expect("undone");
+    changes::undo_last_reject(&cli(), common::trusted(&root), &root, SESSION).expect("undone");
     assert_eq!(read(&root, "notes.txt"), edited().into_bytes());
 }
 
@@ -206,7 +230,8 @@ fn a_rejected_untracked_binary_file_is_saved_as_a_binary_new_file_patch_and_undo
     let image = file(&root, "image.bin");
     assert_eq!(image.status, Status::Untracked);
 
-    let saved = changes::reject_file(&cli(), &root, SESSION, &image).expect("rejected");
+    let saved = changes::reject_file(&cli(), common::trusted(&root), &root, SESSION, &image)
+        .expect("rejected");
     assert!(!root.join("image.bin").exists());
     let patch = fs::read(&saved).expect("the patch");
     let text = String::from_utf8_lossy(&patch);
@@ -215,7 +240,7 @@ fn a_rejected_untracked_binary_file_is_saved_as_a_binary_new_file_patch_and_undo
         "{text}"
     );
 
-    changes::undo_last_reject(&cli(), &root, SESSION).expect("undone");
+    changes::undo_last_reject(&cli(), common::trusted(&root), &root, SESSION).expect("undone");
     assert_eq!(read(&root, "image.bin"), content);
 }
 
@@ -225,11 +250,24 @@ fn the_newest_reject_is_the_one_undone() {
     let root = two_hunks(scratch.path());
     write(&root, "a.txt", "a\n");
     write(&root, "b.txt", "b\n");
-    changes::reject_file(&cli(), &root, SESSION, &file(&root, "a.txt")).expect("rejected");
-    let last =
-        changes::reject_file(&cli(), &root, SESSION, &file(&root, "b.txt")).expect("rejected");
+    changes::reject_file(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        SESSION,
+        &file(&root, "a.txt"),
+    )
+    .expect("rejected");
+    let last = changes::reject_file(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        SESSION,
+        &file(&root, "b.txt"),
+    )
+    .expect("rejected");
     assert_eq!(
-        changes::undo_last_reject(&cli(), &root, SESSION).expect("undone"),
+        changes::undo_last_reject(&cli(), common::trusted(&root), &root, SESSION).expect("undone"),
         last
     );
     assert!(root.join("b.txt").exists() && !root.join("a.txt").exists());
@@ -248,11 +286,33 @@ fn an_action_built_from_an_older_diff_is_refused_as_stale_and_changes_nothing() 
         Err(ActionError::Stale { path }) => assert_eq!(path, Path::new("notes.txt")),
         other => panic!("stale, not {other:?}"),
     };
-    stale(changes::accept_file(&cli(), &root, &shown));
-    stale(changes::accept_hunk(&cli(), &root, &shown, &first));
-    stale(changes::reject_file(&cli(), &root, SESSION, &shown).map(drop));
-    stale(changes::reject_hunk(&cli(), &root, SESSION, &shown, &first).map(drop));
-    let error = changes::accept_file(&cli(), &root, &shown).expect_err("stale");
+    stale(changes::accept_file(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        &shown,
+    ));
+    stale(changes::accept_hunk(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        &shown,
+        &first,
+    ));
+    stale(changes::reject_file(&cli(), common::trusted(&root), &root, SESSION, &shown).map(drop));
+    stale(
+        changes::reject_hunk(
+            &cli(),
+            common::trusted(&root),
+            &root,
+            SESSION,
+            &shown,
+            &first,
+        )
+        .map(drop),
+    );
+    let error =
+        changes::accept_file(&cli(), common::trusted(&root), &root, &shown).expect_err("stale");
     assert!(error.to_string().contains("changed since shown"), "{error}");
 
     assert_eq!(git(&root, &["diff", "--cached"]), "");
@@ -269,8 +329,8 @@ fn a_hunk_of_an_untracked_file_is_refused() {
     let hunk = hunks(&new).first().cloned().expect("a hunk");
 
     for result in [
-        changes::accept_hunk(&cli(), &root, &new, &hunk),
-        changes::reject_hunk(&cli(), &root, SESSION, &new, &hunk).map(drop),
+        changes::accept_hunk(&cli(), common::trusted(&root), &root, &new, &hunk),
+        changes::reject_hunk(&cli(), common::trusted(&root), &root, SESSION, &new, &hunk).map(drop),
     ] {
         match result {
             Err(ActionError::UntrackedHunk { path }) => assert_eq!(path, Path::new("new.txt")),
@@ -286,13 +346,27 @@ fn an_accepted_change_is_taken_back_before_it_can_be_rejected() {
     let scratch = scratch();
     let root = two_hunks(scratch.path());
     let shown = file(&root, "notes.txt");
-    changes::accept_hunk(&cli(), &root, &shown, &hunks(&shown)[0]).expect("accepted");
+    changes::accept_hunk(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        &shown,
+        &hunks(&shown)[0],
+    )
+    .expect("accepted");
     let notes = file(&root, "notes.txt");
     let accepted = hunks(&notes)[0].clone();
 
     for result in [
-        changes::reject_file(&cli(), &root, SESSION, &notes),
-        changes::reject_hunk(&cli(), &root, SESSION, &notes, &accepted),
+        changes::reject_file(&cli(), common::trusted(&root), &root, SESSION, &notes),
+        changes::reject_hunk(
+            &cli(),
+            common::trusted(&root),
+            &root,
+            SESSION,
+            &notes,
+            &accepted,
+        ),
     ] {
         match result {
             Err(ActionError::Accepted { path }) => assert_eq!(path, Path::new("notes.txt")),
@@ -316,9 +390,22 @@ fn a_patch_that_cannot_be_saved_stops_the_reject() {
 
     let notes = file(&root, "notes.txt");
     let results = [
-        changes::reject_file(&cli(), &root, SESSION, &notes),
-        changes::reject_hunk(&cli(), &root, SESSION, &notes, &hunks(&notes)[0]),
-        changes::reject_file(&cli(), &root, SESSION, &file(&root, "new.txt")),
+        changes::reject_file(&cli(), common::trusted(&root), &root, SESSION, &notes),
+        changes::reject_hunk(
+            &cli(),
+            common::trusted(&root),
+            &root,
+            SESSION,
+            &notes,
+            &hunks(&notes)[0],
+        ),
+        changes::reject_file(
+            &cli(),
+            common::trusted(&root),
+            &root,
+            SESSION,
+            &file(&root, "new.txt"),
+        ),
     ];
     fs::set_permissions(&rejected, fs::Permissions::from_mode(0o700)).expect("writable again");
     for result in results {
@@ -339,14 +426,22 @@ fn an_undo_that_no_longer_applies_names_the_patch_file() {
     let scratch = scratch();
     let root = two_hunks(scratch.path());
     let notes = file(&root, "notes.txt");
-    let saved =
-        changes::reject_hunk(&cli(), &root, SESSION, &notes, &hunks(&notes)[0]).expect("rejected");
+    let saved = changes::reject_hunk(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        SESSION,
+        &notes,
+        &hunks(&notes)[0],
+    )
+    .expect("rejected");
     let moved_on = numbered(20)
         .replace("line 2\n", "line deux\n")
         .replace("line 18\n", "line eighteen\n");
     write(&root, "notes.txt", &moved_on);
 
-    let error = changes::undo_last_reject(&cli(), &root, SESSION).expect_err("no longer applies");
+    let error = changes::undo_last_reject(&cli(), common::trusted(&root), &root, SESSION)
+        .expect_err("no longer applies");
     match &error {
         ActionError::UndoFailed { patch, .. } => assert_eq!(patch, &saved),
         other => panic!("a failed undo, not {other:?}"),
@@ -363,11 +458,11 @@ fn an_undo_that_no_longer_applies_names_the_patch_file() {
 fn an_undo_with_no_reject_and_a_session_name_with_a_slash_are_refused() {
     let scratch = scratch();
     let root = repo(scratch.path(), "project");
-    match changes::undo_last_reject(&cli(), &root, SESSION) {
+    match changes::undo_last_reject(&cli(), common::trusted(&root), &root, SESSION) {
         Err(ActionError::NothingToUndo { session }) => assert_eq!(session, SESSION),
         other => panic!("nothing to undo, not {other:?}"),
     }
-    match changes::undo_last_reject(&cli(), &root, "../escape") {
+    match changes::undo_last_reject(&cli(), common::trusted(&root), &root, "../escape") {
         Err(ActionError::SessionName { name }) => assert_eq!(name, "../escape"),
         other => panic!("a bad session name, not {other:?}"),
     }
@@ -380,7 +475,14 @@ fn a_hunk_staged_since_it_was_shown_is_not_rejected() {
     let shown = file(&root, "notes.txt");
     git(&root, &["add", "notes.txt"]);
 
-    match changes::reject_hunk(&cli(), &root, SESSION, &shown, &hunks(&shown)[0]) {
+    match changes::reject_hunk(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        SESSION,
+        &shown,
+        &hunks(&shown)[0],
+    ) {
         Err(ActionError::Stale { path }) => assert_eq!(path, Path::new("notes.txt")),
         other => panic!("stale, not {other:?}"),
     }
@@ -401,7 +503,14 @@ fn one_hunk_of_a_staged_rename_is_taken_back_without_undoing_the_rename() {
     let renamed = file(&root, "new.txt");
     assert_eq!(renamed.status, Status::Renamed);
 
-    changes::take_back_hunk(&cli(), &root, &renamed, &hunks(&renamed)[0]).expect("taken back");
+    changes::take_back_hunk(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        &renamed,
+        &hunks(&renamed)[0],
+    )
+    .expect("taken back");
     assert_eq!(
         git(&root, &["status", "--porcelain"]),
         "RM old.txt -> new.txt"
@@ -417,7 +526,8 @@ fn one_hunk_of_a_staged_rename_is_taken_back_without_undoing_the_rename() {
         .into_iter()
         .find(|hunk| hunk.state == HunkState::Accepted)
         .expect("the other hunk, still accepted");
-    changes::take_back_hunk(&cli(), &root, &renamed, &accepted).expect("taken back");
+    changes::take_back_hunk(&cli(), common::trusted(&root), &root, &renamed, &accepted)
+        .expect("taken back");
     let staged = git(&root, &["diff", "--cached", "-M"]);
     assert!(
         staged.contains("rename from old.txt") && !staged.contains("eighteen"),
@@ -431,8 +541,15 @@ fn a_rejected_file_is_undone_whatever_diff_context_the_repository_sets() {
     let scratch = scratch();
     let root = two_hunks(scratch.path());
     git(&root, &["config", "diff.context", "0"]);
-    changes::reject_file(&cli(), &root, SESSION, &file(&root, "notes.txt")).expect("rejected");
-    changes::undo_last_reject(&cli(), &root, SESSION).expect("undone");
+    changes::reject_file(
+        &cli(),
+        common::trusted(&root),
+        &root,
+        SESSION,
+        &file(&root, "notes.txt"),
+    )
+    .expect("rejected");
+    changes::undo_last_reject(&cli(), common::trusted(&root), &root, SESSION).expect("undone");
     assert_eq!(read(&root, "notes.txt"), edited().into_bytes());
 }
 
@@ -447,7 +564,7 @@ fn an_action_reads_again_only_its_own_file() {
     let other = root.join("other.txt");
     fs::set_permissions(&other, fs::Permissions::from_mode(0o000)).expect("unreadable");
 
-    let result = changes::accept_file(&cli(), &root, &shown);
+    let result = changes::accept_file(&cli(), common::trusted(&root), &root, &shown);
     fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).expect("readable again");
     result.expect("accepted without reading other.txt");
     assert_eq!(
@@ -484,7 +601,7 @@ fn a_binary_file_rewritten_to_the_same_size_since_shown_is_stale() {
         .and_then(|out| out.set_modified(later))
         .expect("a newer time");
 
-    match changes::accept_file(&cli(), &root, &shown) {
+    match changes::accept_file(&cli(), common::trusted(&root), &root, &shown) {
         Err(ActionError::Stale { path }) => assert_eq!(path, Path::new("image.bin")),
         other => panic!("stale, not {other:?}"),
     }

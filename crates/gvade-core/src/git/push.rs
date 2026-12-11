@@ -5,6 +5,7 @@
 //! the refspec are always explicit, and the person's settings that could widen them are overridden. Nothing here asks
 //! whether the workspace is trusted: the caller does, before the call.
 
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fmt;
@@ -133,11 +134,13 @@ struct Tracked {
 /// [`auth_failure`](crate::git::network::auth_failure) reads an authentication failure from it.
 pub fn push(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     lookup: &Lookup,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, PushError> {
+    trust.allows(root)?;
     let (branch, protected) = pushable_branch(git, root)?;
     let mut tracked = tracked_upstream(git, root, &branch)?;
     if let (Some(upstream), Some(protected)) = (&tracked, &protected) {
@@ -187,11 +190,13 @@ pub fn push(
 /// subject starts with `WIP:`, and never on the protected branch.
 pub fn push_wip(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     lookup: &Lookup,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, PushError> {
+    trust.allows(root)?;
     if !is_workflow_repo(root) {
         return Err(PushError::NotAWorkflowRepo);
     }

@@ -12,9 +12,16 @@ use gvade_core::job::Jobs;
 
 fn refused(root: &Path, lookup: &Lookup) -> CheckError {
     let jobs = Jobs::new();
-    let error = run_check(&GitCli::default(), &jobs, root, lookup, |_| {})
-        .err()
-        .expect("refused");
+    let error = run_check(
+        &GitCli::default(),
+        common::trusted(root),
+        &jobs,
+        root,
+        lookup,
+        |_| {},
+    )
+    .err()
+    .expect("refused");
     assert_eq!(jobs.running(root), None);
     error
 }
@@ -113,20 +120,34 @@ mod script {
 
     fn checked(root: &Path, jobs: &Jobs) -> JobResult {
         let git = GitCli::default();
-        run_check(&git, jobs, root, &Lookup::from_env(), |_| {})
-            .expect("a job")
-            .wait()
+        run_check(
+            &git,
+            common::trusted(root),
+            jobs,
+            root,
+            &Lookup::from_env(),
+            |_| {},
+        )
+        .expect("a job")
+        .wait()
     }
 
     /// A check that is running its command, which must print `started`.
     fn running(root: &Path, jobs: &Jobs) -> Job {
         let (said, lines) = mpsc::channel();
         let git = GitCli::default();
-        let job = run_check(&git, jobs, root, &Lookup::from_env(), move |event| {
-            if let JobEvent::Line(line) = event {
-                let _ = said.send(line);
-            }
-        })
+        let job = run_check(
+            &git,
+            common::trusted(root),
+            jobs,
+            root,
+            &Lookup::from_env(),
+            move |event| {
+                if let JobEvent::Line(line) = event {
+                    let _ = said.send(line);
+                }
+            },
+        )
         .expect("a job");
         while lines.recv_timeout(WAIT).expect("started") != "started" {}
         job
@@ -146,11 +167,18 @@ mod script {
         let (done, seen) = mpsc::channel();
         let (held, at) = (jobs.clone(), root.clone());
         let git_cli = GitCli::default();
-        let job = run_check(&git_cli, &jobs, &root, &Lookup::from_env(), move |event| {
-            if matches!(event, JobEvent::Done(_)) {
-                let _ = done.send(held.last_check(&at));
-            }
-        })
+        let job = run_check(
+            &git_cli,
+            common::trusted(&root),
+            &jobs,
+            &root,
+            &Lookup::from_env(),
+            move |event| {
+                if matches!(event, JobEvent::Done(_)) {
+                    let _ = done.send(held.last_check(&at));
+                }
+            },
+        )
         .expect("a job");
         let result = job.wait();
         assert!(result.success(), "{:?}", result.last_lines);
@@ -223,9 +251,16 @@ mod script {
         let jobs = Jobs::new();
         let job = running(&root, &jobs);
         let git = GitCli::default();
-        let error = run_check(&git, &jobs, &root, &Lookup::from_env(), |_| {})
-            .err()
-            .expect("refused");
+        let error = run_check(
+            &git,
+            common::trusted(&root),
+            &jobs,
+            &root,
+            &Lookup::from_env(),
+            |_| {},
+        )
+        .err()
+        .expect("refused");
         assert!(
             matches!(&error, CheckError::Job(JobError::Busy { running }) if running == "check"),
             "{error}"

@@ -4,6 +4,7 @@
 //! Nothing here asks whether the workspace is trusted: the caller does, before the call. Each public function is the
 //! whole operation, so that check goes ahead of every process it starts. With a merge in progress all are refused.
 
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
@@ -121,10 +122,12 @@ pub enum BringIn {
 /// [`auth_failure`](crate::git::network::auth_failure) reads an authentication failure from its result.
 pub fn fetch(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, SyncError> {
+    trust.allows(root)?;
     refuse_merging(git, root)?;
     let remote = remote_to_fetch(git, root)?;
     // The flag wins over `fetch.prune` and `remote.<name>.prune`.
@@ -137,18 +140,20 @@ pub fn fetch(
 /// through [`bring_in_protected`] instead, which asks for no confirmation.
 pub fn bring_in_upstream(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     lookup: &Lookup,
     confirmed: Confirmation,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<BringIn, SyncError> {
+    trust.allows(root)?;
     refuse_merging(git, root)?;
     let (branch, upstream) = upstream(git, root)?;
     if is_workflow_repo(root) {
         let protected = protected_branch(root).map_err(SyncError::Settings)?;
         if branch != protected && upstream.name == format!("origin/{protected}") {
-            let job = bring_in_protected(git, jobs, root, lookup, handler)?;
+            let job = bring_in_protected(git, trust, jobs, root, lookup, handler)?;
             return Ok(BringIn::Started(job));
         }
     }
@@ -195,11 +200,13 @@ pub fn bring_in_upstream(
 /// refusals are in the job's result. Without python it is refused, never done with plain git.
 pub fn bring_in_protected(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     lookup: &Lookup,
     handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, SyncError> {
+    trust.allows(root)?;
     if !is_workflow_repo(root) {
         return Err(SyncError::NotAWorkflowRepo);
     }

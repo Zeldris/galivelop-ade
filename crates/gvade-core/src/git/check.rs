@@ -4,6 +4,7 @@
 //! Nothing here asks whether the workspace is trusted: the caller does, before the call. With a merge in progress it
 //! is refused (Q-279).
 
+use crate::trust::TrustProof;
 use std::error::Error;
 use std::fmt;
 use std::path::Path;
@@ -127,11 +128,13 @@ impl Jobs {
 /// job's result by [`another_check`].
 pub fn run_check(
     git: &GitCli,
+    trust: TrustProof,
     jobs: &Jobs,
     root: &Path,
     lookup: &Lookup,
     mut handler: impl FnMut(JobEvent) + Send + 'static,
 ) -> Result<Job, CheckError> {
+    trust.allows(root)?;
     if !is_workflow_repo(root) {
         return Err(CheckError::NotAWorkflowRepo);
     }

@@ -52,6 +52,8 @@ pub enum GitError {
     Bare { path: PathBuf },
     /// `git` ran and failed.
     Failed { command: String, stderr: String },
+    /// The trust gate did not let the operation through (Q-263): no process was started.
+    Untrusted { path: PathBuf, reason: String },
 }
 
 impl fmt::Display for GitError {
@@ -74,6 +76,11 @@ impl fmt::Display for GitError {
                 path.display()
             ),
             Self::Failed { command, stderr } => write!(f, "`{command}` failed: {stderr}"),
+            Self::Untrusted { path, reason } => write!(
+                f,
+                "not run in `{}`: {reason}; git operations and the check wait until the workspace is trusted",
+                path.display()
+            ),
         }
     }
 }
