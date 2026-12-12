@@ -20,6 +20,11 @@ impl Component for TrustDialogView {
         let Some(dialog) = model.read().trust_dialog().cloned() else {
             return rect().into_element();
         };
+        let accept = if model.read().trust_dialog_starts() {
+            strings::TRUST_ACCEPT
+        } else {
+            strings::TRUST_ONLY
+        };
         let a11y_id = use_a11y();
         let mut list = rect().spacing(ESPACIO_8);
         if dialog.agents.is_empty() && dialog.gone.is_empty() {
@@ -100,7 +105,8 @@ impl Component for TrustDialogView {
                 },
                 LETRA_90,
                 OSCURO.tinta,
-            ));
+            ))
+            .child(text(strings::TRUST_GIT, LETRA_90, OSCURO.tinta_2));
         if let Some(warning) = &dialog.warning {
             card = card.child(text(warning, LETRA_90, OSCURO.estado.fallido));
         }
@@ -117,9 +123,7 @@ impl Component for TrustDialogView {
                 rect()
                     .horizontal()
                     .spacing(ESPACIO_8)
-                    .child(action(strings::TRUST_ACCEPT, move || {
-                        model.write().trust_workspace()
-                    }))
+                    .child(action(accept, move || model.write().trust_workspace()))
                     .child(action(strings::CANCEL, move || {
                         model.write().cancel_trust()
                     })),

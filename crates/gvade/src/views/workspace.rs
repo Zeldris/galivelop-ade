@@ -6,8 +6,10 @@ use gvade_core::tokens::{
     BARRA_LATERAL_ANCHO, BARRA_LATERAL_CORTE_ANCHO, ESPACIO_8, ESPACIO_56, LETRA_100, OSCURO, Rgba,
 };
 
+use super::changes::WorkspaceChanges;
 use super::file_view::FileView;
 use super::header::Header;
+use super::job_strip::JobStrip;
 use super::session_pane::{SessionHeader, SessionPane};
 use super::sidebar::Sidebar;
 use super::tree_handle::TreeHandle;
@@ -67,12 +69,23 @@ impl Component for Workspace {
                 .height(Size::fill())
                 .child(TreePane)
         });
-        let view = region(strings::FILE_VIEW, OSCURO.fondo)
-            .expanded()
-            .child(match opened {
-                Some(_) => SessionPane.into_element(),
-                None => FileView.into_element(),
-            });
+        let changes_of = model.read().active().and_then(|open| {
+            (open.changes_requested && matches!(open.status, Status::Ready(_)))
+                .then(|| open.root.clone())
+        });
+        let view =
+            region(strings::FILE_VIEW, OSCURO.fondo)
+                .expanded()
+                .child(match (opened, changes_of) {
+                    (Some(_), _) => SessionPane.into_element(),
+                    // Keyed by the workspace: another one's view reads its own changes, not the last one's.
+                    (None, Some(root)) => rect()
+                        .expanded()
+                        .key(format!("workspace changes {}", root.display()))
+                        .child(WorkspaceChanges { root })
+                        .into_element(),
+                    (None, None) => FileView.into_element(),
+                });
         // The handle lies over the view, so that the tree and its scrollbar keep their whole width. The keys keep the
         // view as it is when the tree beside it comes and goes.
         let view_and_handle =
@@ -101,7 +114,8 @@ impl Component for Workspace {
                         .width(Size::fill())
                         .height(Size::flex(1.))
                         .child(panes),
-                ),
+                )
+                .child(JobStrip),
         )
     }
 }

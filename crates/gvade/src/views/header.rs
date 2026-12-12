@@ -1,5 +1,5 @@
-//! The workspace header (Q-95): the name, the branch or short sha, the workflow mark, the path dimmed and the refresh
-//! button.
+//! The workspace header (Q-95, Q-274): the name, the branch or short sha, the workflow mark, the path dimmed, what git
+//! says of the checkout and the refresh button.
 
 use freya::prelude::*;
 use gvade_core::tokens::{
@@ -7,8 +7,11 @@ use gvade_core::tokens::{
 };
 
 use super::widgets::action;
-use crate::model::{Model, Status};
+use crate::model::{GitAction, Model, Status};
 use crate::{strings, theme};
+
+/// Under this window width Fetch, Bring in and Push fold into one Git menu (T11 done-when 13).
+pub const GIT_MENU_CORTE_ANCHO: f32 = 1200.;
 
 #[derive(PartialEq)]
 pub struct Header;
@@ -35,6 +38,21 @@ impl Component for Header {
                     OSCURO.tinta_2,
                 ))
         });
+        let head_text = super::head_or_status(&open.status);
+        let head = if open.git.as_ref().is_some_and(|git| git.status.is_ok()) {
+            // The branch name opens the branch menu.
+            rect()
+                .max_width(Size::percent(35.))
+                .a11y_focusable(true)
+                .a11y_role(AccessibilityRole::Button)
+                .a11y_alt(strings::BRANCH_MENU)
+                .on_press(move |_| model.write().toggle_branch_menu())
+                .child(line(head_text, LETRA_85, OSCURO.tinta))
+        } else {
+            rect()
+                .max_width(Size::percent(35.))
+                .child(line(head_text, LETRA_85, OSCURO.tinta_2))
+        };
         // Each part has its share of the line, so that a long one cuts itself and pushes nothing out.
         let first = rect()
             .width(Size::fill())
@@ -42,14 +60,7 @@ impl Component for Header {
             .cross_align(Alignment::Center)
             .spacing(ESPACIO_8)
             .child(line(open.name.clone(), LETRA_100, OSCURO.tinta).max_width(Size::percent(45.)))
-            .child(
-                line(
-                    super::head_or_status(&open.status),
-                    LETRA_85,
-                    OSCURO.tinta_2,
-                )
-                .max_width(Size::percent(35.)),
-            )
+            .child(head)
             .maybe_child(mark);
         let words = rect()
             .width(Size::flex(1.))
@@ -58,6 +69,76 @@ impl Component for Header {
             .child(
                 line(open.root.display().to_string(), LETRA_75, OSCURO.texto_3).width(Size::fill()),
             );
+        let state = open.git.as_ref().map(|git| &git.status);
+        let repo = state.and_then(|status| status.as_ref().ok());
+        let unread = state
+            .and_then(|status| status.as_ref().err())
+            .map(|why| line(why.clone(), LETRA_75, OSCURO.tinta_2).max_width(Size::percent(30.)));
+        let merging = repo.filter(|repo| repo.merging).map(|_| {
+            line(
+                strings::MERGE_IN_PROGRESS.to_string(),
+                LETRA_85,
+                OSCURO.tinta,
+            )
+        });
+        let sync = repo
+            .and_then(|repo| repo.upstream.as_ref())
+            .filter(|upstream| !upstream.gone)
+            .map(|upstream| {
+                rect()
+                    .a11y_alt(strings::ahead_behind_spoken(
+                        &upstream.name,
+                        upstream.ahead,
+                        upstream.behind,
+                    ))
+                    .child(line(
+                        strings::ahead_behind(upstream.ahead, upstream.behind),
+                        LETRA_85,
+                        OSCURO.tinta_2,
+                    ))
+            });
+        let trusted = open.git.as_ref().is_some_and(|git| git.trusted);
+        // With a merge in progress only its abort and a commit are allowed (Q-268).
+        let blocked = !trusted || repo.is_some_and(|repo| repo.merging);
+        let button = |text, action_of: GitAction, disabled| {
+            action(text, move || model.write().run_git(action_of.clone())).disabled(disabled)
+        };
+        let abort = repo
+            .filter(|repo| repo.merging)
+            .map(|_| button(strings::ABORT_MERGE, GitAction::AbortMerge, !trusted));
+        let narrow = Platform::get().current_window().root_size.read().width < GIT_MENU_CORTE_ANCHO;
+        let buttons = repo.map(|_| {
+            if narrow {
+                return rect().child(action(strings::GIT_MENU, move || {
+                    model.write().toggle_git_menu()
+                }));
+            }
+            rect()
+                .horizontal()
+                .spacing(ESPACIO_6)
+                .child(button(strings::FETCH, GitAction::Fetch, blocked))
+                .child(button(strings::BRING_IN, GitAction::BringIn, blocked))
+                .child(button(strings::PUSH, GitAction::Push, blocked))
+        });
+        let untrusted = repo.filter(|_| !trusted).map(|_| {
+            rect()
+                .horizontal()
+                .cross_align(Alignment::Center)
+                .spacing(ESPACIO_6)
+                .child(line(
+                    strings::TRUST_FIRST.to_string(),
+                    LETRA_75,
+                    OSCURO.tinta_2,
+                ))
+                .child(action(strings::TRUST_REPO, move || {
+                    model.write().ask_git_trust()
+                }))
+        });
+        let changes = repo.map(|repo| {
+            action(strings::change_count(repo.changes.len()), move || {
+                model.write().request_changes_view()
+            })
+        });
         rect()
             .expanded()
             .horizontal()
@@ -66,6 +147,13 @@ impl Component for Header {
             .padding((0., ESPACIO_12))
             .spacing(ESPACIO_12)
             .child(words)
+            .maybe_child(unread)
+            .maybe_child(merging)
+            .maybe_child(abort)
+            .maybe_child(sync)
+            .maybe_child(untrusted)
+            .maybe_child(buttons)
+            .maybe_child(changes)
             .child(action(strings::REFRESH, move || model.write().refresh()))
     }
 }

@@ -10,6 +10,7 @@ use gvade_core::tokens::{
     ESPACIO_8, ESPACIO_12, ESPACIO_16, LETRA_90, LETRA_100, OBJETIVO_TACTIL, OSCURO,
 };
 
+use super::merge_box::MergeBox;
 use super::widgets::{action, scrollbar};
 use crate::model::Model;
 use crate::{strings, theme};
@@ -93,6 +94,27 @@ impl Component for CleanupView {
                     .named(strings::cleanup_changes_named(&row.name))
                     .disabled(removing),
                 );
+            }
+            // Merging needs the session's branch: a record whose branch is gone has nothing to merge.
+            let merging = model.read().merge_open() == Some(row.id.as_str());
+            let id = row.id.clone();
+            list = list.child(
+                action(
+                    if merging {
+                        strings::CANCEL_MERGE
+                    } else {
+                        strings::MERGE_SESSION
+                    },
+                    move || model.write().toggle_merge_box(&id),
+                )
+                .named(strings::merge_row_named(&row.name))
+                .disabled(removing),
+            );
+            if merging {
+                list = list.child(rect().key(row.id.clone()).child(MergeBox {
+                    id: row.id.clone(),
+                    name: row.name.clone(),
+                }));
             }
             let id = row.id.clone();
             list = list.child(

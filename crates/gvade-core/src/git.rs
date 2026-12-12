@@ -1,5 +1,25 @@
 //! Git through the `git` binary, behind the [`Git`] trait (Q-80): no libgit2, no gix.
 
+/// Branches of a workspace: list, switch, create, delete merged.
+pub mod branches;
+/// The check of a workflow repo, as a job.
+pub mod check;
+/// Refusing what would rewrite the hooks or the workflow's files before running them.
+mod incoming;
+/// Aborting a merge in progress and undoing the ADE's last one, as jobs.
+pub mod merge;
+/// Environment of fetch and push, and reading their authentication failures.
+pub mod network;
+/// Push and push as WIP, as jobs.
+pub mod push;
+/// Merging an ended agent session into its base branch, as a job.
+pub mod session_merge;
+/// Status of a checkout: branch, upstream, changed paths, merge in progress.
+pub mod status;
+/// Fetch and bringing in the upstream or the protected branch, as jobs.
+pub mod sync;
+
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 use std::io;
@@ -16,6 +36,13 @@ pub enum Head {
     Detached(String),
 }
 
+/// Whether the person trusts a workspace (T8). Reading an untrusted one runs none of its code, so there is no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trust {
+    Trusted,
+    Untrusted,
+}
+
 /// Why a git question has no answer.
 #[derive(Debug)]
 pub enum GitError {
@@ -29,7 +56,19 @@ pub enum GitError {
     Bare { path: PathBuf },
     /// `git` ran and failed.
     Failed { command: String, stderr: String },
+    /// The trust gate did not let the operation through (Q-263): no process was started.
+    Untrusted { path: PathBuf, reason: String },
+    /// The operation would write files of the trust list's git group, which git or the workflow then run before
+    /// anyone reads them (Q-289): no process that changes the checkout was started.
+    RunsChanged {
+        path: PathBuf,
+        operation: String,
+        files: Vec<String>,
+    },
 }
+
+/// At most this many paths are named in [`GitError::RunsChanged`]'s message; the rest are counted.
+const NAMED_FILES: usize = 8;
 
 impl fmt::Display for GitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -51,6 +90,32 @@ impl fmt::Display for GitError {
                 path.display()
             ),
             Self::Failed { command, stderr } => write!(f, "`{command}` failed: {stderr}"),
+            Self::Untrusted { path, reason } => write!(
+                f,
+                "not run in `{}`: {reason}; git operations and the check wait until the workspace is trusted",
+                path.display()
+            ),
+            Self::RunsChanged {
+                path,
+                operation,
+                files,
+            } => {
+                let mut named: Vec<String> = files
+                    .iter()
+                    .take(NAMED_FILES)
+                    .map(|file| format!("`{file}`"))
+                    .collect();
+                if files.len() > NAMED_FILES {
+                    named.push(format!("{} more", files.len() - NAMED_FILES));
+                }
+                write!(
+                    f,
+                    "{operation} not run in `{}`: it would change what git or the workflow runs from this checkout \
+                     ({}), and git would run it before it could be read; do that {operation} from a terminal",
+                    path.display(),
+                    named.join(", ")
+                )
+            }
         }
     }
 }
@@ -123,17 +188,19 @@ impl GitCli {
             // The variable wins over any `protocol.<name>.allow` in the repository's config.
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("GIT_ALLOW_PROTOCOL", "")
-            // `core.fsmonitor` names a program: the config of an opened repository must not get it run.
-            .args(["-c", "core.fsmonitor=false", "-C"])
+            .arg("-C")
             .arg(dir)
             .args(args);
         command
     }
 
-    /// The `git` binary without the inherited `GIT_*` paths, with a null standard input and, on Windows, no console
-    /// window; none of the query-only settings of [`Self::command`].
+    /// The `git` binary without the inherited `GIT_*` paths and with `core.fsmonitor` off, with a null standard input
+    /// and, on Windows, no console window; none of the query-only settings of [`Self::command`].
     fn bare_command(&self) -> Command {
         let mut command = Command::new(&self.program);
+        // `core.fsmonitor` names a program, and a config file the tree holds can set it (`include.path`): no call,
+        // hooks' included, gets it run. Git hands `-c` to the git calls of hooks, which keeps it off for them too.
+        command.args(["-c", "core.fsmonitor=false"]);
         for name in REDIRECTING_VARIABLES {
             command.env_remove(name);
         }
@@ -149,8 +216,8 @@ impl GitCli {
     }
 
     /// A call that runs the repository's hooks (`git commit`), with `input` on its standard input, whatever its
-    /// result. The hooks get the person's own environment, as in a terminal: no forced locale, transports, lazy fetch
-    /// or fsmonitor setting (a hook may clone or fetch); only the inherited `GIT_*` paths are removed.
+    /// result. The hooks get the person's own environment, as in a terminal: no forced locale, transports or lazy fetch
+    /// (a hook may clone or fetch); only the inherited `GIT_*` paths are removed and `core.fsmonitor` is off.
     pub(crate) fn run_with_hooks(
         &self,
         dir: &Path,
@@ -185,6 +252,60 @@ impl GitCli {
             let _ = stdin.write_all(input);
         }
         child.wait_with_output().map_err(spawn)
+    }
+
+    /// The `-c` arguments, to go before the subcommand, that keep a call reading the worktree of an untrusted
+    /// workspace (`status`, `diff`) from running the filters its own configuration names. Global and system filters
+    /// (Git LFS) are the person's own programs and stay. Such a call must also not enter submodules
+    /// (`--ignore-submodules=dirty`): their configuration is not looked at here.
+    pub(crate) fn without_repo_filters(&self, root: &Path) -> Result<Vec<String>, GitError> {
+        let args = [
+            "config",
+            "-z",
+            "--show-scope",
+            "--get-regexp",
+            r"^filter\..*\.(clean|process|required)$",
+        ];
+        let output = self.run(root, &args)?;
+        match output.status.code() {
+            // 1: no key matches.
+            Some(0 | 1) => {}
+            _ => return Err(Self::rejected(root, &args, &output)),
+        }
+        let mut names = BTreeSet::new();
+        // Each entry is its scope and then `key`, a newline and the value, both ended by a NUL.
+        let mut fields = output.stdout.split(|byte| *byte == 0);
+        while let (Some(scope), Some(entry)) = (fields.next(), fields.next()) {
+            if scope != b"local" && scope != b"worktree" {
+                continue;
+            }
+            let key = entry.split(|byte| *byte == b'\n').next().unwrap_or(entry);
+            let name = std::str::from_utf8(key)
+                .ok()
+                .and_then(|key| key.strip_prefix("filter.")?.rsplit_once('.'))
+                .map(|(name, _)| name);
+            // `-c` ends the key at the first `=`: such a filter would stay on.
+            match name {
+                Some(name) if !name.contains('=') => names.insert(name.to_owned()),
+                _ => {
+                    return Err(GitError::Failed {
+                        command: "git config".to_owned(),
+                        stderr: format!(
+                            "the filter `{}` cannot be turned off",
+                            String::from_utf8_lossy(key)
+                        ),
+                    });
+                }
+            };
+        }
+        Ok(names
+            .iter()
+            .flat_map(|name| {
+                ["clean=", "process=", "required=false"]
+                    .map(|set| ["-c".to_owned(), format!("filter.{name}.{set}")])
+            })
+            .flatten()
+            .collect())
     }
 
     /// Where the working tree at `root` keeps `name` inside its git directory (`rev-parse --git-path`).

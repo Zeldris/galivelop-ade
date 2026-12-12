@@ -14,6 +14,19 @@ use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::changes::ActionError;
 use gvade_core::git::GitCli;
+use gvade_core::git::branches::{
+    BranchError, BranchList, create_branch, delete_branch, list_branches, switch_branch,
+    switch_remote_branch,
+};
+use gvade_core::git::check::{CheckReport, another_check, run_check};
+use gvade_core::git::merge::{abort_merge, undo_merge, undoable_merge};
+use gvade_core::git::network::auth_failure;
+use gvade_core::git::push::push;
+use gvade_core::git::session_merge::{
+    SessionMergeError, commit_ledger, merge_message, merge_session, settle_merged_session,
+};
+use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
+use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
     remove, remove_forced, status,
@@ -27,7 +40,9 @@ use gvade_core::session::{
 };
 
 use gvade_core::content::{self, Content};
-use gvade_core::git::{Git, Head};
+use gvade_core::git::{Git, Head, Trust};
+use gvade_core::interpreters::Lookup;
+use gvade_core::job::{Job as GitJob, JobError, JobEvent, Jobs};
 use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
@@ -36,7 +51,7 @@ use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
 use gvade_core::workspace::Workspace;
 
-use gvade_core::trust::{Gate, Shown as TrustShown, TrustStore};
+use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustProof, TrustStore};
 
 use crate::sessions::{
     self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
@@ -66,6 +81,240 @@ pub enum Status {
     Unverified(String),
 }
 
+/// What git says of a workspace's checkout (T11); each part, or why it could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitState {
+    pub status: Result<RepoStatus, String>,
+    pub branches: Result<BranchList, String>,
+    /// Whether the trust gate lets git operations run here (Q-263).
+    pub trusted: bool,
+}
+
+/// The mark of each changed file and of each folder holding changes, to draw beside the tree's rows (T11 done-when
+/// 15). Empty when the status could not be read.
+#[derive(Debug, Default)]
+struct TreeMarks {
+    files: HashMap<PathBuf, Mark>,
+    folders: BTreeMap<PathBuf, Mark>,
+}
+
+impl TreeMarks {
+    fn of(git: &GitState) -> Self {
+        let Ok(status) = &git.status else {
+            return Self::default();
+        };
+        Self {
+            files: status
+                .changes
+                .iter()
+                .map(|change| (change.path.clone(), change.mark))
+                .collect(),
+            folders: status.folder_marks(),
+        }
+    }
+}
+
+/// A git operation the header's buttons start (T11 done-when 13).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitAction {
+    Fetch,
+    BringIn,
+    /// Bring in with a merge commit, confirmed after hearing that the branches diverged.
+    MergeDiverged,
+    Push,
+    AbortMerge,
+    /// The branch menu: to a local branch.
+    Switch(String),
+    /// The branch menu: to a branch only a remote has, which becomes a tracking branch.
+    SwitchRemote {
+        remote: String,
+        name: String,
+    },
+    /// The branch menu: a new branch from `HEAD`, switched to.
+    CreateBranch(String),
+    /// The branch menu: `git branch -d`, which refuses what is not merged.
+    DeleteBranch(String),
+    /// The branch menu: the protected branch into this one, in a workflow repo.
+    BringInProtected,
+    /// The job strip: `git reset --keep HEAD^1` over the merge the last merge job made.
+    UndoMerge,
+    /// The workflow band: the repo's `check.sh` as a job (Q-273).
+    Check,
+    /// The cleanup view and an ended session's pane: merge session `id` into the checkout with `message` (Q-269).
+    MergeSession {
+        id: String,
+        message: String,
+    },
+    /// The merge box, after a refusal that the metrics ledger is the only dirty path: commit just the ledger of the
+    /// workspace's checkout so that session `id` can be merged (Q-290). It does not merge.
+    CommitLedger {
+        id: String,
+    },
+}
+
+impl OpenWorkspace {
+    /// The mark of the tree row at `path`: a file's own, or what a folder holds.
+    pub fn tree_mark(&self, path: &Path, kind: Kind) -> Option<Mark> {
+        match kind {
+            Kind::File => self.marks.files.get(path),
+            Kind::Folder => self.marks.folders.get(path),
+        }
+        .copied()
+    }
+}
+
+impl GitAction {
+    /// The name the core gives its job.
+    pub fn job_name(&self) -> &'static str {
+        match self {
+            Self::Fetch => "fetch",
+            Self::BringIn | Self::MergeDiverged => "bring in",
+            Self::Push => "push",
+            Self::AbortMerge => "abort merge",
+            Self::Switch(_) | Self::SwitchRemote { .. } => "switch",
+            Self::CreateBranch(_) => "create branch",
+            Self::DeleteBranch(_) => "delete branch",
+            Self::BringInProtected => "bring in protected",
+            Self::UndoMerge => "undo merge",
+            Self::Check => "check",
+            Self::MergeSession { .. } => "merge session",
+            Self::CommitLedger { .. } => "commit ledger",
+        }
+    }
+}
+
+/// How the last git operation of a workspace, or a refusal, ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitResult {
+    /// `None` for the question of trusting the workspace.
+    pub action: Option<GitAction>,
+    /// Why it failed or was refused; `None` when it succeeded.
+    pub failure: Option<String>,
+    /// A merge job failed after it merged and the merge can still be undone: the job strip offers Undo merge.
+    pub undoable: bool,
+}
+
+/// The most lines of a job's output the model keeps; the oldest go first.
+pub const MAX_OUTPUT_LINES: usize = 2000;
+
+/// The streamed output of a workspace's last git job and the way to cancel it. Clones share it: the thread of the
+/// job writes, the interface reads.
+#[derive(Clone, Default)]
+pub struct GitOutput(Arc<std::sync::Mutex<Stream>>);
+
+#[derive(Default)]
+struct Stream {
+    lines: std::collections::VecDeque<String>,
+    /// How many lines ever came, to tell whether the view shows them all.
+    total: u64,
+    job: Option<GitJob>,
+    /// Cancel was asked before the job was known.
+    cancel: bool,
+}
+
+impl PartialEq for GitOutput {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for GitOutput {}
+
+impl std::fmt::Debug for GitOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GitOutput({} lines)", self.total())
+    }
+}
+
+impl GitOutput {
+    fn stream(&self) -> std::sync::MutexGuard<'_, Stream> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The lines kept, oldest first.
+    pub fn lines(&self) -> Vec<String> {
+        self.stream().lines.iter().cloned().collect()
+    }
+
+    /// How many lines ever came; it grows after the kept lines stop growing.
+    pub fn total(&self) -> u64 {
+        self.stream().total
+    }
+
+    fn push(&self, line: String) {
+        let mut stream = self.stream();
+        stream.total += 1;
+        if stream.lines.len() == MAX_OUTPUT_LINES {
+            stream.lines.pop_front();
+        }
+        stream.lines.push_back(line);
+    }
+
+    /// A handler for the job's events that keeps its lines here.
+    fn handler(&self) -> impl FnMut(JobEvent) + Send + 'static + use<> {
+        let output = self.clone();
+        move |event| {
+            if let JobEvent::Line(line) = event {
+                output.push(line);
+            }
+        }
+    }
+
+    /// The job is known: a Cancel asked before is carried out now.
+    fn attach(&self, job: &GitJob) {
+        let mut stream = self.stream();
+        if stream.cancel {
+            job.cancel();
+        }
+        stream.job = Some(job.clone());
+    }
+
+    fn detach(&self) {
+        self.stream().job = None;
+    }
+
+    fn cancel(&self) {
+        let mut stream = self.stream();
+        stream.cancel = true;
+        if let Some(job) = &stream.job {
+            job.cancel();
+        }
+    }
+}
+
+/// What bring in found when the branch and its upstream both have commits of their own; the yes to merge is bound to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diverged {
+    pub ahead: usize,
+    pub behind: usize,
+    /// The branch that was current.
+    pub branch: String,
+    /// The commit its upstream pointed at.
+    pub upstream: String,
+}
+
+/// The git operation of a workspace: the one running, and what the last one said.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GitActions {
+    pub running: Option<GitAction>,
+    /// The branch menu is open.
+    pub menu_open: bool,
+    /// The Git menu of a narrow header is open.
+    pub git_menu_open: bool,
+    /// Stays until the next operation; a refusal given while one runs is here too.
+    pub result: Option<GitResult>,
+    /// Bring in found the branches diverged: it waits for the person's yes to merge.
+    pub diverged: Option<Diverged>,
+    /// The output of the running operation, or of the last one until the next starts.
+    pub output: GitOutput,
+    /// The job strip shows the output.
+    pub strip_open: bool,
+    /// How many lines of `output` the interface has been told of.
+    shown: u64,
+    /// The number of the running operation; an answer to another is dropped.
+    ticket: u64,
+}
+
 /// The file a workspace shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenFile {
@@ -83,6 +332,13 @@ pub struct OpenWorkspace {
     /// The name of the root folder.
     pub name: String,
     pub status: Status,
+    /// Read with each scan; `None` until the first one answers, and when the repository is not there.
+    pub git: Option<GitState>,
+    /// The marks of the tree's rows (T11 done-when 15), made with each scan from `git`.
+    marks: TreeMarks,
+    pub actions: GitActions,
+    /// The person asked for the workspace's Changes view.
+    pub changes_requested: bool,
     /// Expanded folders, selection and visible rows; empty until first listed.
     pub tree: TreeState,
     /// Why the last listing of the tree failed; the tree is then the one before.
@@ -158,7 +414,7 @@ pub enum FolderReport<'a> {
 pub struct ChangesStatus {
     /// Goes up each time the changes are to be read again (F5, window focus, an action).
     pub epoch: u64,
-    /// A turn runs: working or needs input.
+    /// A turn runs (working or needs input) or, for the workspace's own view, a git job runs in its checkout.
     pub blocked: bool,
     /// An action is on its way.
     pub busy: bool,
@@ -168,7 +424,12 @@ pub struct ChangesStatus {
     pub undo: bool,
     /// Why the last action failed.
     pub error: Option<String>,
+    /// The workspace's own Changes view of a workspace the gate does not let through: it reads but acts on nothing.
+    pub untrusted: bool,
 }
+
+/// The start of the key of a workspace's Changes view (see [`Model::workspace_key`]); no session id has a NUL.
+const WORKSPACE_KEY: &str = "\u{0}workspace ";
 
 /// What an action on the changes does to the Undo button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,6 +481,8 @@ enum Work {
         root: PathBuf,
         ticket: u64,
         file: Option<PathBuf>,
+        /// Says whether git reads the workspace as trusted; filled in as the job is taken.
+        gate: TrustGate,
     },
     /// Writes the answer to a question; it may wait for the workflow's lock.
     Write {
@@ -248,6 +511,30 @@ enum Work {
         ticket: u64,
         request: StartRequest,
         trust: TrustGate,
+    },
+    /// Runs the git operation of a header button, as the job of its workspace.
+    GitRun {
+        root: PathBuf,
+        ticket: u64,
+        action: GitAction,
+        /// For `MergeDiverged`: the branch and upstream commit the person was asked about.
+        agreed: Option<(String, String)>,
+        /// For `MergeSession`: the record and a copy of the state the core settles after the job.
+        merging: Option<Box<MergeTarget>>,
+        gate: TrustGate,
+        jobs: Jobs,
+        output: GitOutput,
+    },
+    /// Reads what the trust dialog shows for a workspace's git operations.
+    GitAsk {
+        root: PathBuf,
+        store: Arc<TrustStore>,
+    },
+    /// Records the list the trust dialog showed.
+    GitRecord {
+        root: PathBuf,
+        shown: Box<TrustShown>,
+        store: Arc<TrustStore>,
     },
     /// Records the list the trust dialog showed, checks again, then starts the session it held back.
     Trust {
@@ -351,6 +638,21 @@ pub struct Cleanup {
 pub struct Outcome(Answer);
 
 enum Answer {
+    GitDone {
+        root: PathBuf,
+        ticket: u64,
+        action: GitAction,
+        done: GitDone,
+    },
+    /// `Ok(None)`: the workspace is already trusted.
+    GitAsked {
+        root: PathBuf,
+        found: Result<Option<Box<TrustShown>>, String>,
+    },
+    GitRecorded {
+        root: PathBuf,
+        result: Result<(), String>,
+    },
     Scan {
         root: PathBuf,
         ticket: u64,
@@ -422,11 +724,28 @@ enum Answer {
     },
 }
 
+/// The session a merge job is about.
+pub struct MergeTarget {
+    record: SessionRecord,
+    state: AppState,
+}
+
+enum GitDone {
+    /// Ran or was refused: why it failed, and whether a merge it made can be undone.
+    Ended(Option<String>, bool),
+    /// A session merge that ran: as `Ended`, and the id of the session whose worktree and branch it left gone.
+    Merged(Option<String>, bool, Option<String>),
+    /// A session merge refused because the metrics ledger is the only dirty path: the refusal's words.
+    LedgerDirty(String),
+    Diverged(Diverged),
+}
+
 struct Scanned {
     workspace: Workspace,
     tree: Result<Tree, String>,
     file: Option<OpenFile>,
     card: Option<WorkflowCard>,
+    git: GitState,
 }
 
 impl Job {
@@ -434,8 +753,48 @@ impl Job {
     pub fn run(self) -> Outcome {
         let git: &dyn Git = &*self.git;
         Outcome(match self.work {
-            Work::Scan { root, ticket, file } => Answer::Scan {
-                found: scan(git, &root, file),
+            Work::GitRun {
+                root,
+                ticket,
+                action,
+                agreed,
+                merging,
+                gate,
+                jobs,
+                output,
+            } => Answer::GitDone {
+                done: git_operation(
+                    action.clone(),
+                    (agreed, merging),
+                    &root,
+                    &gate,
+                    &jobs,
+                    &output,
+                )
+                .unwrap_or_else(|why| GitDone::Ended(Some(why), false)),
+                root,
+                ticket,
+                action,
+            },
+            Work::GitAsk { root, store } => Answer::GitAsked {
+                found: match store.git_gate(&root) {
+                    Ok(GitGate::Trusted(_)) => Ok(None),
+                    Ok(GitGate::Ask(shown)) => Ok(Some(Box::new(shown))),
+                    Err(error) => Err(error.to_string()),
+                },
+                root,
+            },
+            Work::GitRecord { root, shown, store } => Answer::GitRecorded {
+                result: store.record(&shown).map_err(|error| error.to_string()),
+                root,
+            },
+            Work::Scan {
+                root,
+                ticket,
+                file,
+                gate,
+            } => Answer::Scan {
+                found: scan(git, &root, file, &gate),
                 root,
                 ticket,
             },
@@ -583,7 +942,209 @@ impl Job {
     }
 }
 
-fn scan(git: &dyn Git, root: &Path, file: Option<PathBuf>) -> Result<Box<Scanned>, Unopened> {
+/// The status and the branches of the checkout at `root`. A workspace the gate does not let through, or has no gate,
+/// is read as untrusted: none of its code runs (Q-263).
+fn git_state(root: &Path, gate: &TrustGate) -> GitState {
+    let trusted = matches!(
+        gate,
+        TrustGate::Store(store) if matches!(store.git_gate(root), Ok(GitGate::Trusted(_)))
+    );
+    let trust = if trusted {
+        Trust::Trusted
+    } else {
+        Trust::Untrusted
+    };
+    let git = GitCli::default();
+    GitState {
+        trusted,
+        status: repo_status(&git, root, trust).map_err(|error| strings::git_error(&error)),
+        branches: list_branches(&git, root).map_err(|error| strings::git_error(&error)),
+    }
+}
+
+/// The proof an operation on the workspace's own checkout takes, or why there is none.
+fn workspace_trust(gate: &TrustGate, root: &Path) -> Result<TrustProof, String> {
+    match gate {
+        TrustGate::Store(store) => store
+            .git_gate(root)
+            .map_err(|error| error.to_string())?
+            .proof()
+            .map_err(|error| strings::git_error(&error)),
+        TrustGate::Unavailable(reason) => Err(reason.clone()),
+        TrustGate::Off => Err(strings::TRUST_GATE_OFF.to_owned()),
+    }
+}
+
+/// Runs `action` on the checkout at `root` and waits for its job; an error is why it did not start.
+fn git_operation(
+    action: GitAction,
+    (agreed, mut merging): (Option<(String, String)>, Option<Box<MergeTarget>>),
+    root: &Path,
+    gate: &TrustGate,
+    jobs: &Jobs,
+    output: &GitOutput,
+) -> Result<GitDone, String> {
+    let trust = workspace_trust(gate, root)?;
+    let merges = matches!(
+        action,
+        GitAction::BringIn
+            | GitAction::MergeDiverged
+            | GitAction::BringInProtected
+            | GitAction::MergeSession { .. }
+    );
+    // An undo that failed (local edits in the way) leaves the merge in place: still undoable.
+    let action_undoes = action == GitAction::UndoMerge;
+    let git = GitCli::default();
+    let lookup = Lookup::from_env();
+    let job = match action {
+        GitAction::Fetch => {
+            fetch(&git, trust, jobs, root, output.handler()).map_err(|error| error.to_string())?
+        }
+        GitAction::BringIn | GitAction::MergeDiverged => {
+            let confirmed = match agreed {
+                Some((branch, upstream)) if action == GitAction::MergeDiverged => {
+                    Confirmation::Merge { branch, upstream }
+                }
+                _ => Confirmation::None,
+            };
+            let brought = bring_in_upstream(
+                &git,
+                trust,
+                jobs,
+                root,
+                &lookup,
+                confirmed,
+                output.handler(),
+            )
+            .map_err(|error| error.to_string())?;
+            match brought {
+                BringIn::Started(job) => job,
+                BringIn::Diverged {
+                    ahead,
+                    behind,
+                    branch,
+                    upstream,
+                } => {
+                    return Ok(GitDone::Diverged(Diverged {
+                        ahead,
+                        behind,
+                        branch,
+                        upstream,
+                    }));
+                }
+            }
+        }
+        GitAction::Push => push(&git, trust, jobs, root, &lookup, output.handler())
+            .map_err(|error| error.to_string())?,
+        GitAction::AbortMerge => abort_merge(&git, trust, jobs, root, output.handler())
+            .map_err(|error| error.to_string())?,
+        GitAction::BringInProtected => {
+            bring_in_protected(&git, trust, jobs, root, &lookup, output.handler())
+                .map_err(|error| error.to_string())?
+        }
+        GitAction::UndoMerge => undo_merge(&git, trust, jobs, root, output.handler())
+            .map_err(|error| error.to_string())?,
+        GitAction::Check => run_check(&git, trust, jobs, root, &lookup, output.handler())
+            .map_err(|error| error.to_string())?,
+        GitAction::MergeSession { message, .. } => {
+            let Some(target) = merging.as_deref() else {
+                return Err(strings::MERGE_NO_SESSION.to_owned());
+            };
+            match merge_session(
+                &git,
+                trust,
+                jobs,
+                &target.record,
+                &lookup,
+                &message,
+                output.handler(),
+            ) {
+                Ok(job) => job,
+                Err(error @ SessionMergeError::DirtyLedger { .. }) => {
+                    return Ok(GitDone::LedgerDirty(error.to_string()));
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        GitAction::CommitLedger { .. } => {
+            let Some(target) = merging.as_deref() else {
+                return Err(strings::MERGE_NO_SESSION.to_owned());
+            };
+            // It ends before it returns: the new commit is the whole result.
+            let committed = commit_ledger(&git, trust, jobs, &target.record);
+            return Ok(GitDone::Ended(
+                committed.err().map(|error| error.to_string()),
+                false,
+            ));
+        }
+        // The branch operations end before they return: git's own words are the failure.
+        GitAction::Switch(name) => {
+            return Ok(ended(switch_branch(&git, trust, root, &name)));
+        }
+        GitAction::SwitchRemote { remote, name } => {
+            return Ok(ended(switch_remote_branch(
+                &git, trust, root, &remote, &name,
+            )));
+        }
+        GitAction::CreateBranch(name) => {
+            // The core creates it without switching to it.
+            let created = create_branch(&git, trust, root, &name);
+            let switched = match created {
+                Ok(()) => switch_branch(&git, workspace_trust(gate, root)?, root, &name),
+                Err(error) => Err(error),
+            };
+            return Ok(ended(switched));
+        }
+        GitAction::DeleteBranch(name) => {
+            return Ok(ended(delete_branch(&git, trust, root, &name)));
+        }
+    };
+    output.attach(&job);
+    let failure = job_failure(&job);
+    output.detach();
+    // A merge that was made and then failed (its check, say) can be taken back.
+    let undoable =
+        (merges || action_undoes) && failure.is_some() && undoable_merge(&git, jobs, root).is_ok();
+    if let Some(target) = merging.as_deref_mut() {
+        // However the job ended, a record whose worktree and branch are both gone is forgotten.
+        let id = target.record.id.clone();
+        let _ = settle_merged_session(&git, &mut target.state, &target.record);
+        let forgotten = target.state.session(&id).is_none().then_some(id);
+        return Ok(GitDone::Merged(failure, undoable, forgotten));
+    }
+    Ok(GitDone::Ended(failure, undoable))
+}
+
+/// A branch operation's end: its refusal, in git's own words.
+fn ended(done: Result<(), BranchError>) -> GitDone {
+    GitDone::Ended(done.err().map(|error| error.to_string()), false)
+}
+
+/// Waits for `job`; why it failed.
+fn job_failure(job: &GitJob) -> Option<String> {
+    let result = job.wait();
+    if result.success() {
+        return None;
+    }
+    if result.cancelled {
+        return Some(strings::JOB_CANCELLED.to_owned());
+    }
+    // A check that did not run because another holds the lock says whose.
+    if let Some(other) = another_check(&result) {
+        return Some(other.to_string());
+    }
+    Some(match auth_failure(&result) {
+        Some(auth) => auth.to_string(),
+        None => strings::job_failed(&result.last_lines),
+    })
+}
+
+fn scan(
+    git: &dyn Git,
+    root: &Path,
+    file: Option<PathBuf>,
+    gate: &TrustGate,
+) -> Result<Box<Scanned>, Unopened> {
     // The core's restore tells a missing repository from a parent one answering for it.
     let mut alone = AppState::default();
     alone.open_workspace(root.to_path_buf());
@@ -597,7 +1158,9 @@ fn scan(git: &dyn Git, root: &Path, file: Option<PathBuf>) -> Result<Box<Scanned
     let card = workspace
         .uses_workflow
         .then(|| read_card(root, branch_of(&workspace)));
+    let git = git_state(root, gate);
     Ok(Box::new(Scanned {
+        git,
         workspace,
         tree,
         file,
@@ -698,6 +1261,9 @@ pub struct Model {
     opened: Option<OpenedSession>,
     /// The cleanup view, while it is open.
     cleanup: Option<Cleanup>,
+    /// The session whose merge box the cleanup view shows.
+    merge_open: Option<String>,
+    ledger_offer: Option<String>,
     /// The session being removed: one removal at a time, whatever happens to the view.
     removing: Option<String>,
     /// Whether a stale lock is being undone: one at a time.
@@ -712,6 +1278,10 @@ pub struct Model {
     trust: TrustGate,
     /// The start held back by the trust dialog, while it is open.
     trust_ask: Option<TrustAsk>,
+    /// The trust dialog opened from the header: its workspace and the list shown.
+    git_ask: Option<(PathBuf, Box<TrustShown>, TrustDialog)>,
+    /// The git jobs, one per workspace; they outlive a close of it.
+    git_jobs: Jobs,
     /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
     exit_discard: Option<u64>,
     changes_epoch: u64,
@@ -924,6 +1494,8 @@ impl Model {
             exit_ready: false,
             trust: TrustGate::Off,
             trust_ask: None,
+            git_ask: None,
+            git_jobs: Jobs::new(),
             exit_discard: None,
             sessions: BTreeMap::new(),
             presences: BTreeMap::new(),
@@ -948,6 +1520,8 @@ impl Model {
             agents: offered(),
             new_session: None,
             cleanup: None,
+            merge_open: None,
+            ledger_offer: None,
             removing: None,
             unlocking: false,
             opened: None,
@@ -1029,12 +1603,41 @@ impl Model {
 
     /// The jobs queued since the last call, to be taken after any action.
     pub fn take_jobs(&mut self) -> Vec<Job> {
-        std::mem::take(&mut self.jobs)
+        let mut jobs = std::mem::take(&mut self.jobs);
+        // Filled in here: the scans queued while loading precede the app setting its gate.
+        for job in &mut jobs {
+            if let Work::Scan { gate, .. } = &mut job.work {
+                *gate = self.trust.clone();
+            }
+        }
+        jobs
     }
 
     /// Takes in the answer of a job.
     pub fn apply(&mut self, outcome: Outcome) {
         match outcome.0 {
+            Answer::GitDone {
+                root,
+                ticket,
+                action,
+                done,
+            } => self.git_done(&root, ticket, action, done),
+            Answer::GitAsked { root, found } => match found {
+                Ok(Some(shown)) => {
+                    if self.sessions.contains_key(&root) {
+                        let dialog = TrustDialog::of(&shown);
+                        self.git_ask = Some((root, shown, dialog));
+                    }
+                }
+                Ok(None) => self.refresh_workspace(&root),
+                Err(why) => self.git_refused(&root, None, why),
+            },
+            Answer::GitRecorded { root, result } => {
+                if let Err(why) = result {
+                    self.git_refused(&root, None, why);
+                }
+                self.refresh_workspace(&root);
+            }
             Answer::Scan {
                 root,
                 ticket,
@@ -1440,14 +2043,312 @@ impl Model {
     /// Looks again at the active workspace (F5 and window focus). While a scan of it is on its way, however often this
     /// is asked, one more follows the answer.
     pub fn refresh(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            self.changes_epoch += 1;
+            return;
+        };
+        self.refresh_workspace(&root);
+    }
+
+    /// [`Self::refresh`] for the open workspace at `root`: its git state, tree and open file are read again. Every
+    /// job that changes a checkout ends by calling this.
+    pub fn refresh_workspace(&mut self, root: &Path) {
         self.changes_epoch += 1;
+        match self.sessions.get_mut(root) {
+            Some(session) if session.loading => session.again = true,
+            _ => self.queue_scan(root),
+        }
+    }
+
+    /// Starts `action` on the active workspace; a second one while one runs is refused, saying which.
+    pub fn run_git(&mut self, action: GitAction) {
+        self.start_git(action, None);
+    }
+
+    fn start_git(&mut self, action: GitAction, agreed: Option<(String, String)>) {
         let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
             return;
         };
-        match self.sessions.get_mut(&root) {
-            Some(session) if session.loading => session.again = true,
-            _ => self.queue_scan(&root),
+        let Some(session) = self.sessions.get_mut(&root) else {
+            return;
+        };
+        session.actions.diverged = None;
+        if let Some(running) = session.actions.running.as_ref() {
+            let running = running.job_name().to_owned();
+            let why = JobError::Busy { running }.to_string();
+            self.git_refused(&root, Some(action), why);
+            return;
         }
+        // An accept, reject, undo or commit in the same checkout is on its way: a job would race it (finding B2d).
+        if self.acting.contains(&Self::workspace_key(&root)) {
+            self.git_refused(&root, Some(action), strings::GIT_WAITS_CHANGES.to_owned());
+            return;
+        }
+        let merging = match &action {
+            GitAction::MergeSession { id, .. } | GitAction::CommitLedger { id } => {
+                match self
+                    .state
+                    .session(id)
+                    .filter(|one| one.workspace_root == root)
+                {
+                    Some(record) => Some(Box::new(MergeTarget {
+                        record: record.clone(),
+                        state: self.state.clone(),
+                    })),
+                    None => {
+                        self.git_refused(&root, Some(action), strings::MERGE_NO_SESSION.to_owned());
+                        return;
+                    }
+                }
+            }
+            _ => None,
+        };
+        if matches!(action, GitAction::MergeSession { .. }) {
+            self.ledger_offer = None;
+        }
+        let Some(session) = self.sessions.get_mut(&root) else {
+            return;
+        };
+        self.tickets += 1;
+        let output = GitOutput::default();
+        session.actions = GitActions {
+            running: Some(action.clone()),
+            strip_open: session.actions.strip_open,
+            output: output.clone(),
+            ticket: self.tickets,
+            ..GitActions::default()
+        };
+        let work = Work::GitRun {
+            root,
+            ticket: self.tickets,
+            action,
+            agreed,
+            merging,
+            gate: self.trust.clone(),
+            jobs: self.git_jobs.clone(),
+            output,
+        };
+        self.queue(work);
+    }
+
+    /// The last check of the active workspace that said how it went, with the commit it ran on (Q-273).
+    pub fn last_check(&self) -> Option<CheckReport> {
+        self.git_jobs.last_check(&self.active()?.root)
+    }
+
+    /// Opens or folds the job strip of the active workspace.
+    pub fn toggle_job_strip(&mut self) {
+        if let Some(session) = self.ready() {
+            session.actions.strip_open = !session.actions.strip_open;
+        }
+    }
+
+    /// Cancels the git job the active workspace runs: its process group is killed and its result says so.
+    pub fn cancel_git(&mut self) {
+        if let Some(open) = self.active().filter(|open| open.actions.running.is_some()) {
+            open.actions.output.cancel();
+        }
+    }
+
+    /// Whether a running job wrote lines the interface has not been told of.
+    pub fn git_output_changed(&self) -> bool {
+        self.sessions
+            .values()
+            .any(|open| open.actions.output.total() != open.actions.shown)
+    }
+
+    /// Tells the interface of the lines written since; says whether there were any.
+    pub fn pump_git_output(&mut self) -> bool {
+        let mut changed = false;
+        for open in self.sessions.values_mut() {
+            let total = open.actions.output.total();
+            if total != open.actions.shown {
+                open.actions.shown = total;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Opens or closes the branch menu of the active workspace.
+    pub fn toggle_branch_menu(&mut self) {
+        if let Some(session) = self.ready() {
+            session.actions.menu_open = !session.actions.menu_open;
+        }
+    }
+
+    /// Opens or closes the Git menu of the active workspace.
+    pub fn toggle_git_menu(&mut self) {
+        if let Some(session) = self.ready() {
+            session.actions.git_menu_open = !session.actions.git_menu_open;
+        }
+    }
+
+    /// The person said yes to merging what diverged.
+    pub fn confirm_merge(&mut self) {
+        let agreed = self
+            .active()
+            .and_then(|open| open.actions.diverged.as_ref())
+            .map(|found| (found.branch.clone(), found.upstream.clone()));
+        if agreed.is_some() {
+            self.start_git(GitAction::MergeDiverged, agreed);
+        }
+    }
+
+    /// The person said no: nothing is merged.
+    pub fn cancel_merge(&mut self) {
+        if let Some(session) = self.ready() {
+            session.actions.diverged = None;
+        }
+    }
+
+    /// Opens the trust dialog for the active workspace's git operations.
+    pub fn ask_git_trust(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        match self.trust.clone() {
+            TrustGate::Store(store) => self.queue(Work::GitAsk { root, store }),
+            TrustGate::Unavailable(reason) => self.git_refused(&root, None, reason),
+            TrustGate::Off => {
+                self.git_refused(&root, None, strings::TRUST_GATE_OFF.to_owned());
+            }
+        }
+    }
+
+    fn git_refused(&mut self, root: &Path, action: Option<GitAction>, why: String) {
+        if let Some(session) = self.sessions.get_mut(root) {
+            session.actions.result = Some(GitResult {
+                action,
+                failure: Some(why),
+                undoable: false,
+            });
+        }
+    }
+
+    fn git_done(&mut self, root: &Path, ticket: u64, action: GitAction, done: GitDone) {
+        if let Some(session) = self.sessions.get_mut(root)
+            && session.actions.ticket == ticket
+        {
+            session.actions.running = None;
+            match done {
+                GitDone::LedgerDirty(why) => {
+                    if let GitAction::MergeSession { id, .. } = &action {
+                        self.ledger_offer = Some(id.clone());
+                    }
+                    session.actions.result = Some(GitResult {
+                        action: Some(action),
+                        failure: Some(why),
+                        undoable: false,
+                    });
+                }
+                GitDone::Ended(failure, undoable) => {
+                    if failure.is_none() && matches!(action, GitAction::CommitLedger { .. }) {
+                        // Merge is pressed again by the person: the offer is spent.
+                        self.ledger_offer = None;
+                    }
+                    session.actions.result = Some(GitResult {
+                        action: Some(action),
+                        failure,
+                        undoable,
+                    });
+                }
+                GitDone::Diverged(found) => {
+                    session.actions.result = None;
+                    session.actions.diverged = Some(found);
+                }
+                GitDone::Merged(failure, undoable, forgotten) => {
+                    // The box closes once the merge is in; a refusal stays in it for the person to read.
+                    if failure.is_none() {
+                        self.merge_open = None;
+                    }
+                    session.actions.result = Some(GitResult {
+                        action: Some(action),
+                        failure,
+                        undoable,
+                    });
+                    if forgotten.is_some_and(|id| self.state.forget_missing_session(&id)) {
+                        self.save();
+                        self.drop_stale_pane();
+                    }
+                    if self.cleanup.as_ref().is_some_and(|view| view.root == root) {
+                        self.load_cleanup();
+                    }
+                }
+            }
+        }
+        self.refresh_workspace(root);
+    }
+
+    /// Opens the merge box of session `id` in the cleanup view, or closes it when it is the one open.
+    pub fn toggle_merge_box(&mut self, id: &str) {
+        self.merge_open = (self.merge_open.as_deref() != Some(id)).then(|| id.to_owned());
+        self.ledger_offer = None;
+    }
+
+    /// The session whose merge the core refused because the metrics ledger is the only dirty path: its box offers to
+    /// commit the ledger.
+    pub fn ledger_offer(&self) -> Option<&str> {
+        self.ledger_offer.as_deref()
+    }
+
+    /// Commits the metrics ledger of the active workspace so that session `id` can be merged, as a git job. It does
+    /// not merge: the person presses Merge again.
+    pub fn commit_ledger(&mut self, id: &str) {
+        self.run_git(GitAction::CommitLedger { id: id.to_owned() });
+    }
+
+    /// The session whose merge box the cleanup view shows.
+    pub fn merge_open(&self) -> Option<&str> {
+        self.merge_open.as_deref()
+    }
+
+    /// The message a merge box of session `id` starts with.
+    pub fn merge_prefill(&self, id: &str) -> String {
+        self.state
+            .session(id)
+            .map(|record| merge_message(&record.workspace_root, &record.branch))
+            .unwrap_or_default()
+    }
+
+    /// Merges session `id` into its workspace's checkout with `message`, as a git job.
+    pub fn merge_session(&mut self, id: &str, message: String) {
+        let id = id.to_owned();
+        self.run_git(GitAction::MergeSession { id, message });
+    }
+
+    /// Records that the person asked for the active workspace's Changes view.
+    pub fn request_changes_view(&mut self) {
+        if let Some(session) = self.ready() {
+            session.changes_requested = true;
+        }
+        self.changes_epoch += 1;
+    }
+
+    /// Leaves the workspace's Changes view for the file view.
+    pub fn close_changes_view(&mut self) {
+        if let Some(session) = self.ready() {
+            session.changes_requested = false;
+        }
+    }
+
+    /// The key under which the Changes view of the workspace at `root` keeps its status, commit box and undo, apart
+    /// from every session's id.
+    pub fn workspace_key(root: &Path) -> String {
+        format!("{WORKSPACE_KEY}{}", root.display())
+    }
+
+    /// The workspace a [`Self::workspace_key`] names.
+    fn workspace_of(id: &str) -> Option<PathBuf> {
+        id.strip_prefix(WORKSPACE_KEY).map(PathBuf::from)
+    }
+
+    /// Whether a git job (pull, merge, check, switch…) runs in the workspace at `root`: its checkout's changes are
+    /// not acted on then.
+    fn job_runs(&self, root: &Path) -> bool {
+        self.sessions
+            .get(root)
+            .is_some_and(|open| open.actions.running.is_some())
     }
 
     /// Whether a turn runs in session `id` (working or needs input): its changes are not acted on then.
@@ -1459,6 +2360,22 @@ impl Model {
 
     /// What the Changes tab of session `id` needs to know besides the changes (T9 done-when 12-13).
     pub fn changes_status(&self, id: &str) -> ChangesStatus {
+        if let Some(root) = Self::workspace_of(id) {
+            let trusted = self
+                .sessions
+                .get(&root)
+                .and_then(|open| open.git.as_ref())
+                .is_some_and(|git| git.trusted);
+            return ChangesStatus {
+                epoch: self.changes_epoch,
+                blocked: self.job_runs(&root),
+                busy: self.acting.contains(id),
+                removing: false,
+                undo: self.undoable.get(id) == Some(&false),
+                error: self.change_errors.get(id).cloned(),
+                untrusted: !trusted,
+            };
+        }
         let ended = self
             .state
             .session(id)
@@ -1471,6 +2388,7 @@ impl Model {
             // A reject made while the session ran is forgotten when it ends.
             undo: self.undoable.get(id) == Some(&ended),
             error: self.change_errors.get(id).cloned(),
+            untrusted: false,
         }
     }
 
@@ -1478,6 +2396,15 @@ impl Model {
     /// while another action of the session or the removal of its worktree is on its way, or when there is no such
     /// session.
     pub fn begin_change(&mut self, id: &str) -> Option<(PathBuf, String)> {
+        if let Some(root) = Self::workspace_of(id) {
+            // The workspace's own checkout: no turn runs in it and nothing removes it, but a git job may.
+            if self.acting.contains(id) || self.job_runs(&root) {
+                return None;
+            }
+            self.acting.insert(id.to_owned());
+            self.change_errors.remove(id);
+            return Some((root, String::new()));
+        }
         let removing = self.removing.as_deref() == Some(id);
         if self.turn_runs(id) || self.acting.contains(id) || removing {
             return None;
@@ -1489,11 +2416,29 @@ impl Model {
         Some(target)
     }
 
+    /// The trust gate and the workspace of session `id`, for the proof a git operation in its worktree needs
+    /// ([`sessions::git_trust`]); the workspace is empty for an unknown session, which the gate then refuses.
+    pub fn session_trust(&self, id: &str) -> (TrustGate, PathBuf) {
+        if let Some(root) = Self::workspace_of(id) {
+            return (self.trust.clone(), root);
+        }
+        let workspace = self
+            .state
+            .session(id)
+            .map(|record| record.workspace_root.clone())
+            .unwrap_or_default();
+        (self.trust.clone(), workspace)
+    }
+
     /// Takes in the end of the action claimed by [`Model::begin_change`]. The tab reads the changes again whatever
     /// happened; a change that was out of date says nothing, any other failure is shown.
     pub fn finish_change(&mut self, id: &str, kind: ChangeKind, result: Result<(), ActionError>) {
         self.acting.remove(id);
         self.changes_epoch += 1;
+        if let Some(root) = Self::workspace_of(id) {
+            // The header's count and the tree's marks follow the checkout.
+            self.refresh_workspace(&root);
+        }
         match result {
             Ok(()) if kind == ChangeKind::Reject => {
                 let ended = self
@@ -1551,6 +2496,9 @@ impl Model {
     pub fn finish_commit(&mut self, id: &str, result: Result<(), String>) {
         self.acting.remove(id);
         self.changes_epoch += 1;
+        if let Some(root) = Self::workspace_of(id) {
+            self.refresh_workspace(&root);
+        }
         let draft = self.commit_boxes.entry(id.to_owned()).or_default();
         draft.committing = false;
         match result {
@@ -1606,7 +2554,11 @@ impl Model {
         let rows = session.tree.rows();
         match session.tree.selected_index().map(|row| rows[row].kind) {
             Some(Kind::Folder) => session.tree.toggle(path),
-            Some(Kind::File) => session.show(read(&session.root, path.to_path_buf())),
+            Some(Kind::File) => {
+                // A file asked for is shown where the Changes view was.
+                session.changes_requested = false;
+                session.show(read(&session.root, path.to_path_buf()));
+            }
             None => {}
         }
     }
@@ -1656,12 +2608,16 @@ impl Model {
             root: root.to_path_buf(),
             name: name.to_string_lossy().into_owned(),
             status,
+            git: None,
+            marks: TreeMarks::default(),
+            changes_requested: false,
             tree: TreeState::default(),
             tree_error: None,
             file: None,
             file_revision: 0,
             card: None,
             band_open: false,
+            actions: GitActions::default(),
             answering: BTreeMap::new(),
             card_ticket: 0,
             loading: false,
@@ -1692,6 +2648,7 @@ impl Model {
             root: root.to_path_buf(),
             ticket: self.tickets,
             file,
+            gate: TrustGate::Off,
         });
     }
 
@@ -1763,6 +2720,8 @@ impl Model {
                     session.take_card(scanned.card);
                 }
                 session.status = Status::Ready(scanned.workspace);
+                session.marks = TreeMarks::of(&scanned.git);
+                session.git = Some(scanned.git);
                 match scanned.tree {
                     Ok(tree) => {
                         session.tree.refresh(tree);
@@ -1777,8 +2736,16 @@ impl Model {
                     session.show(file);
                 }
             }
-            Err(Unopened::Missing) => session.status = Status::Missing,
-            Err(Unopened::Unverified { reason }) => session.status = Status::Unverified(reason),
+            Err(Unopened::Missing) => {
+                session.status = Status::Missing;
+                session.git = None;
+                session.marks = TreeMarks::default();
+            }
+            Err(Unopened::Unverified { reason }) => {
+                session.status = Status::Unverified(reason);
+                session.git = None;
+                session.marks = TreeMarks::default();
+            }
         }
         if again {
             self.queue_scan(root);
@@ -1809,13 +2776,24 @@ impl Model {
 
     /// The trust dialog, while a start waits for the person to trust its workspace.
     pub fn trust_dialog(&self) -> Option<&TrustDialog> {
-        self.trust_ask.as_ref().map(|ask| &ask.dialog)
+        let start = self.trust_ask.as_ref().map(|ask| &ask.dialog);
+        start.or(self.git_ask.as_ref().map(|(_, _, dialog)| dialog))
+    }
+
+    /// Whether accepting the trust dialog also starts the session it held back.
+    pub fn trust_dialog_starts(&self) -> bool {
+        self.trust_ask.is_some()
     }
 
     /// Trusts exactly the list the dialog showed, then checks again and starts the session it held back (or asks
     /// again, when a file changed meanwhile).
     pub fn trust_workspace(&mut self) {
         let Some(ask) = self.trust_ask.take() else {
+            if let Some((root, shown, _)) = self.git_ask.take()
+                && let TrustGate::Store(store) = self.trust.clone()
+            {
+                self.queue(Work::GitRecord { root, shown, store });
+            }
             return;
         };
         let open = self.sessions.contains_key(ask.prepared.root());
@@ -1845,6 +2823,8 @@ impl Model {
                 prepared: ask.prepared,
                 reason: strings::TRUST_CANCELLED.to_owned(),
             });
+        } else {
+            self.git_ask = None;
         }
     }
 
@@ -1965,6 +2945,7 @@ impl Model {
 
     /// Closes the cleanup view.
     pub fn close_cleanup(&mut self) {
+        self.merge_open = None;
         self.cleanup = None;
     }
 
@@ -2223,6 +3204,12 @@ impl Model {
     /// Drops the dialog when the workspace it is for is not the one shown.
     fn drop_stale_dialog(&mut self) {
         let shown = self.state.active_workspace();
+        // The merge confirmation of a workspace that is not shown is forgotten, never shown again stale.
+        for (root, session) in &mut self.sessions {
+            if shown != Some(root.as_path()) {
+                session.actions.diverged = None;
+            }
+        }
         if self
             .cleanup
             .as_ref()

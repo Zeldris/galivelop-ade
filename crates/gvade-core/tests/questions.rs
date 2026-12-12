@@ -1,4 +1,5 @@
 //! Answering a workflow question (T37, done-when 1-5).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

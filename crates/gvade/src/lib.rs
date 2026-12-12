@@ -85,6 +85,12 @@ fn use_session_ticks(mut model: State<Model>, exit: Option<ExitGate>) {
                         return;
                     }
                 }
+                // The lines a git job streamed since the last tick.
+                if model.peek().git_output_changed() {
+                    model
+                        .into_writable()
+                        .write_if(|mut model| model.pump_git_output());
+                }
                 // Peeking does not subscribe: only a tick that finds sessions writes.
                 if model.peek().has_live_sessions() {
                     // Notifies only when the pump changed something.
@@ -139,6 +145,16 @@ pub fn app_with(
     picker: FolderPicker,
 ) -> impl Fn() -> Element + 'static {
     app_in(git, state_file, picker, false, None, None, TrustGate::Off)
+}
+
+/// [`app_with`] with the trust gate it is given.
+pub fn app_trusting(
+    git: SharedGit,
+    state_file: Option<StateFile>,
+    picker: FolderPicker,
+    trust: TrustGate,
+) -> impl Fn() -> Element + 'static {
+    app_in(git, state_file, picker, false, None, None, trust)
 }
 
 /// [`app_with`] offering `agents` in the new-session dialog instead of those found on the `PATH`.
@@ -214,6 +230,30 @@ fn app_in(
                 (model.read().screen() == Screen::Workspace
                     && model.read().new_session().is_some())
                 .then_some(views::new_session::NewSessionDialog),
+            )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model
+                        .read()
+                        .active()
+                        .is_some_and(|open| open.actions.menu_open))
+                .then_some(views::git_actions::BranchMenu),
+            )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model
+                        .read()
+                        .active()
+                        .is_some_and(|open| open.actions.git_menu_open))
+                .then_some(views::git_actions::GitMenu),
+            )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model
+                        .read()
+                        .active()
+                        .is_some_and(|open| open.actions.diverged.is_some()))
+                .then_some(views::git_actions::MergeConfirm),
             )
             // Over the new-session dialog: the start it holds back waits for the person's trust.
             .maybe_child(

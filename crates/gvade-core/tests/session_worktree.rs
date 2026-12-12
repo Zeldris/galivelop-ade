@@ -1,4 +1,5 @@
 //! Done-when 3 and 4 of T7: the worktree, its base, the exclude entry, the notices and the copied files.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

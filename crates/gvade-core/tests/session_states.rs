@@ -1,4 +1,5 @@
 //! Done-when 7 of T7: the state of a session follows its agent's events; what is not known stays unknown.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use gvade_core::agent::acp::{
     ContentChunk, RequestPermissionRequest, SessionUpdate, StopReason, ToolCallUpdate,

@@ -7,7 +7,6 @@
 //! thread.
 
 use std::collections::BTreeMap;
-#[cfg(any(windows, test))]
 use std::ffi::OsString;
 use std::fs;
 use std::io::{Read, Write};
@@ -549,7 +548,6 @@ fn bash_program() -> Result<PathBuf, String> {
 
 /// Git Bash: `variable` (`CLAUDE_CODE_GIT_BASH_PATH`) when set, if it names a file; else `bin\bash.exe` of the Git
 /// install holding the first `git.exe` of `path` (`<git>\cmd`, `<git>\bin` or `<git>\mingw64\bin`).
-#[cfg(any(windows, test))]
 fn git_bash(variable: Option<OsString>, path: &[PathBuf]) -> Option<PathBuf> {
     if let Some(bash) = variable.filter(|v| !v.is_empty()).map(PathBuf::from) {
         return bash.is_file().then_some(bash);
@@ -559,6 +557,14 @@ fn git_bash(variable: Option<OsString>, path: &[PathBuf]) -> Option<PathBuf> {
         .take(3)
         .map(|dir| dir.join("bin").join("bash.exe"))
         .find(|bash| bash.is_file())
+}
+
+impl Guards {
+    /// The Git Bash the guards run under on Windows, for the crate's other users of `bash` (the interpreters of
+    /// the workflow's scripts): `variable` is `CLAUDE_CODE_GIT_BASH_PATH`, `path` the folders of `PATH`.
+    pub(crate) fn find_git_bash(variable: Option<OsString>, path: &[PathBuf]) -> Option<PathBuf> {
+        git_bash(variable, path)
+    }
 }
 
 /// Kills the hook's whole process group (it was started as its leader), then the hook itself if it still runs.

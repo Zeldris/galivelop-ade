@@ -1,5 +1,7 @@
 //! The controls of the brand: a chamfered button, a square field with a still cursor and a square scrollbar.
 
+use std::borrow::Cow;
+
 use freya::elements::paragraph::ParagraphCursorExt;
 use freya::prelude::*;
 use freya::text_edit::{EditableConfig, EditableEvent, EditorLine, TextEditor, use_editable};
@@ -12,7 +14,7 @@ use crate::theme;
 
 #[derive(PartialEq)]
 pub struct Action {
-    text: &'static str,
+    text: Cow<'static, str>,
     on_press: EventHandler<()>,
     wide: bool,
     name: Option<String>,
@@ -20,9 +22,9 @@ pub struct Action {
 }
 
 /// A button reading `text`.
-pub fn action(text: &'static str, mut on_press: impl FnMut() + 'static) -> Action {
+pub fn action(text: impl Into<Cow<'static, str>>, mut on_press: impl FnMut() + 'static) -> Action {
     Action {
-        text,
+        text: text.into(),
         on_press: EventHandler::new(move |()| on_press()),
         wide: false,
         name: None,
@@ -68,7 +70,7 @@ impl Component for Action {
             (ESPACIO_16, 1)
         };
         let text = label()
-            .text(self.text)
+            .text(self.text.clone())
             .max_lines(lines)
             .text_align(TextAlign::Center)
             .font_size(LETRA_100)

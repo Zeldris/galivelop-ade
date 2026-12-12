@@ -1,5 +1,6 @@
 //! The actions of the Changes tab (T9 done-when 12-13): each button and key on files and hunks, Undo, the wait while
 //! a turn runs, and the refresh when a turn ends, on F5 and on window focus, with nothing stale left after it.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 #[path = "../../gvade-core/tests/common/mod.rs"]
 mod common;
@@ -13,6 +14,7 @@ use common::*;
 use freya::prelude::*;
 use freya_testing::prelude::*;
 use gvade::model::Model;
+use gvade::sessions::TrustGate;
 use gvade::strings;
 use gvade::views::session_pane::SessionPane;
 use gvade_core::agent::acp::{self, SessionId};
@@ -22,6 +24,7 @@ use gvade_core::agent::{Agent, AgentError, AgentEvent, Spend};
 use gvade_core::git::GitCli;
 use gvade_core::session::{LiveSession, SessionRecord, create_session};
 use gvade_core::state::StateFile;
+use gvade_core::trust::{GitGate, TrustStore};
 use gvade_core::workspace::Workspace;
 use tempfile::TempDir;
 
@@ -61,6 +64,7 @@ const HUNK_2: &str = "pending hunk @@ -17,";
 
 struct Fixture {
     model: Model,
+    workspace: PathBuf,
     worktree: PathBuf,
     events: Sender<AgentEvent>,
     dir: TempDir,
@@ -102,14 +106,30 @@ fn fixture(state_file: Option<StateFile>, dir: TempDir) -> Fixture {
         state: None,
         agent_session_id: None,
     };
+    model.set_trust(trusted_gate(dir.path(), &record.workspace_root, &worktree));
+    let workspace = record.workspace_root.clone();
     model.add_live_session(record, live);
     model.open_session("one");
     Fixture {
         model,
+        workspace,
         worktree,
         events,
         dir,
     }
+}
+
+/// A real trust store under `dir` with `workspace` and its session `worktree` trusted: git operations
+/// (Q-263) run only through the gate, never with it off.
+fn trusted_gate(dir: &Path, workspace: &Path, worktree: &Path) -> TrustGate {
+    let store = TrustStore::at(dir.join("config").join("trust.json")).with_home(dir.join("home"));
+    if let GitGate::Ask(shown) = store
+        .git_gate_with_worktree(workspace, worktree)
+        .expect("a gate")
+    {
+        store.record(&shown).expect("records the trust");
+    }
+    TrustGate::Store(Arc::new(store))
 }
 
 /// A button of the test harness that does to the model what the app does on its own.
@@ -124,6 +144,7 @@ fn probe(name: &'static str, mut act: impl FnMut() + 'static) -> Element {
 
 struct Pane {
     runner: TestingRunner,
+    workspace: PathBuf,
     worktree: PathBuf,
     events: Sender<AgentEvent>,
     _dir: TempDir,
@@ -132,6 +153,7 @@ struct Pane {
 fn pane() -> Pane {
     let Fixture {
         model,
+        workspace,
         worktree,
         events,
         dir,
@@ -165,6 +187,7 @@ fn pane() -> Pane {
     runner.sync_and_update();
     let mut pane = Pane {
         runner,
+        workspace,
         worktree,
         events,
         _dir: dir,
@@ -206,6 +229,13 @@ fn disabled(runner: &TestingRunner, name: &str) -> bool {
     found(runner, name)
         .unwrap_or_else(|| panic!("{name:?} missing"))
         .2
+}
+
+/// Whether a label holds `part` anywhere in its text.
+fn mentions(runner: &TestingRunner, part: &str) -> bool {
+    runner
+        .find(|_, element| Label::try_downcast(element).filter(|label| label.text.contains(part)))
+        .is_some()
 }
 
 fn shows(runner: &TestingRunner, text: &str) -> bool {
@@ -476,6 +506,43 @@ fn an_action_that_fails_says_why() {
 }
 
 #[test]
+fn an_action_after_a_trusted_file_changed_is_refused_with_why() {
+    let mut pane = pane();
+    let (runner, worktree) = (&mut pane.runner, &pane.worktree);
+    // A workflow file appears in the session worktree after the trust was given (Q-284).
+    write(worktree, ".claude/gw/scripts/check.sh", "true\n");
+    press(runner, "Accept a.txt");
+    wait(runner, "the refusal", |r| says(r, "Not done: "));
+    assert!(
+        mentions(runner, "//worktree/.claude/gw/scripts (new)"),
+        "the gate's reason is shown"
+    );
+    assert_eq!(staged(worktree), "", "git never ran");
+}
+
+#[test]
+fn a_commit_after_a_trusted_file_changed_is_refused() {
+    let mut pane = pane();
+    workflow_task(&pane.worktree, "T9");
+    let (runner, worktree) = (&mut pane.runner, &pane.worktree);
+    let before = last_message(worktree);
+    press(runner, "probe refresh");
+    wait(runner, "the prefill", |r| typed(r) == "T9: ");
+    // Accepting is refused too, so the file is staged by hand: only the commit's own gate stops it.
+    git(worktree, &["add", "a.txt"]);
+    press(runner, "probe refresh");
+    wait(runner, "accepted", |r| {
+        shows(r, &strings::accepted_files(1))
+    });
+    write_message(runner, "box");
+    press(runner, strings::COMMIT_NAME);
+    wait(runner, "the refusal", |r| {
+        mentions(r, "//worktree/.claude/gw.json (new)")
+    });
+    assert_eq!(last_message(worktree), before, "nothing committed");
+}
+
+#[test]
 fn undo_is_gone_once_the_session_ends() {
     let mut pane = pane();
     let runner = &mut pane.runner;
@@ -643,8 +710,10 @@ fn accept_a(runner: &mut TestingRunner) {
 #[test]
 fn the_commit_box_commits_the_accepted_files_and_prefills_again() {
     let mut pane = pane();
+    workflow_task(&pane.worktree, "T9");
+    // The workflow files are on the trust list (Q-284): the person trusts the changed list again.
+    trusted_gate(pane._dir.path(), &pane.workspace, &pane.worktree);
     let (runner, worktree) = (&mut pane.runner, &pane.worktree);
-    workflow_task(worktree, "T9");
     press(runner, "probe refresh");
     wait(runner, "the prefill", |r| typed(r) == "T9: ");
     assert!(shows(runner, &strings::accepted_files(0)));

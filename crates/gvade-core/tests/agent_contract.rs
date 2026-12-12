@@ -1,5 +1,6 @@
 //! The contract of the `Agent` trait, one sequence run over both adapters, each against its own fake agent: this
 //! binary run again, its mode naming the adapter and the case (`claude:old`, `acp:malformed`).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod harness;
 

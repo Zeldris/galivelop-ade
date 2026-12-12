@@ -1,4 +1,5 @@
 //! The workflow card (T5, done-when 1-6).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

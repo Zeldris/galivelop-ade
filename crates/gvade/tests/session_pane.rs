@@ -228,3 +228,88 @@ fn a_pump_with_nothing_new_changes_nothing_and_one_with_an_event_does() {
     assert!(model.pump_sessions(), "an event changes the transcript");
     assert!(!model.pump_sessions(), "and then it is quiet again");
 }
+
+/// The window's keys as the app wires them, over `model`: a line says whether the pane and each menu are open.
+fn keyed(model: Model) -> freya_testing::prelude::TestingRunner {
+    use freya::prelude::*;
+    use gvade::views::dialog::FolderPicker;
+    use gvade::views::keyboard;
+    let model = std::cell::RefCell::new(Some(model));
+    let (mut runner, ()) = freya_testing::prelude::TestingRunner::new(
+        move || {
+            let taken = model.borrow_mut().take();
+            let shared = use_state(|| taken.expect("the model is taken once"));
+            let hidden = use_state(|| false);
+            let picker = FolderPicker::new(|_| Box::pin(async { None }));
+            let read = shared.read();
+            let open = read.active().expect("a workspace");
+            let line = format!(
+                "pane {} branch {} git {}",
+                read.opened_session().is_some(),
+                open.actions.menu_open,
+                open.actions.git_menu_open
+            );
+            drop(read);
+            rect()
+                .expanded()
+                .on_global_key_down(move |event: Event<KeyboardEventData>| {
+                    if let Some(wanted) = keyboard::shortcut(&event.key, event.modifiers) {
+                        keyboard::run(wanted, shared, &picker, hidden);
+                    }
+                })
+                .child(label().text(line))
+                .into_element()
+        },
+        (800., 600.).into(),
+        |_| {},
+        1.,
+    );
+    runner.sync_and_update();
+    runner.sync_and_update();
+    runner
+}
+
+fn says(runner: &freya_testing::prelude::TestingRunner, text: &str) -> bool {
+    use freya::prelude::*;
+    runner
+        .find(|_, element| Label::try_downcast(element).filter(|label| label.text == text))
+        .is_some()
+}
+
+#[test]
+fn escape_with_a_menu_open_closes_only_the_menu_and_not_the_pane() {
+    use freya::prelude::{Key, NamedKey};
+    for git_menu in [false, true] {
+        let (mut model, _events, _dir) = with_session();
+        model.open_session("one");
+        settle(&mut model);
+        if git_menu {
+            model.toggle_git_menu();
+        } else {
+            model.toggle_branch_menu();
+        }
+        let mut runner = keyed(model);
+        let open = format!("pane true branch {} git {}", !git_menu, git_menu);
+        assert!(says(&runner, &open), "start");
+        runner.press_key(Key::Named(NamedKey::Escape));
+        runner.sync_and_update();
+        // The menu's own Escape is not wired in this harness: the window's key alone must leave the pane.
+        assert!(
+            says(&runner, &open),
+            "the menu is not closed by the pane's Escape"
+        );
+    }
+}
+
+#[test]
+fn escape_without_a_menu_closes_the_pane() {
+    use freya::prelude::{Key, NamedKey};
+    let (mut model, _events, _dir) = with_session();
+    model.open_session("one");
+    settle(&mut model);
+    let mut runner = keyed(model);
+    assert!(says(&runner, "pane true branch false git false"));
+    runner.press_key(Key::Named(NamedKey::Escape));
+    runner.sync_and_update();
+    assert!(says(&runner, "pane false branch false git false"));
+}

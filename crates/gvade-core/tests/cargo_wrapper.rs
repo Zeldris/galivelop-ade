@@ -1,5 +1,6 @@
 //! `tools/cargo.sh`: a test run gets its own `TMPDIR` under `~/.cache` and removes it on exit, because `/tmp` has a
 //! per-user quota shared with other sessions (T7, publication retro P1). The script is not used on Windows.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 #![cfg(unix)]
 
 use std::fs;

@@ -5,6 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use freya::prelude::*;
+use gvade_core::git::status::Mark;
 use gvade_core::tokens::{
     ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_16, LETRA_80, LETRA_90, OBJETIVO_TACTIL, OSCURO, Rgba,
 };
@@ -261,10 +262,11 @@ impl Component for Row {
             Some((
                 row.clone(),
                 session.tree.selected_index() == Some(self.index),
+                session.tree_mark(&row.path, row.kind),
             ))
         });
         let height = Size::px(OBJETIVO_TACTIL);
-        let Some((row, selected)) = shown else {
+        let Some((row, selected, changed)) = shown else {
             return rect().width(Size::fill()).height(height);
         };
         let mark = match row.kind {
@@ -279,7 +281,11 @@ impl Component for Row {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_role(AccessibilityRole::Button)
-            .a11y_alt(row.name.clone())
+            .a11y_alt(strings::tree_row_name(
+                &row.name,
+                changed,
+                row.kind == Kind::Folder,
+            ))
             .width(Size::fill())
             .height(height)
             .horizontal()
@@ -335,7 +341,20 @@ impl Component for Row {
                     .text_overflow(TextOverflow::Ellipsis)
                     .font_size(LETRA_90)
                     .color(theme::color(OSCURO.tinta)),
-            );
+            )
+            .maybe_child(changed.map(|mark| {
+                // The letter and the glyph say it; the colour only stresses a conflict.
+                let ink = if mark == Mark::Conflicted {
+                    OSCURO.peligro
+                } else {
+                    OSCURO.tinta_2
+                };
+                label()
+                    .text(format!("{} {}", mark.letter(), strings::mark_glyph(mark)))
+                    .max_lines(1)
+                    .font_size(LETRA_80)
+                    .color(theme::color(ink))
+            }));
         let line = if selected {
             line.background(theme::color(OSCURO.superficie_2))
         } else {

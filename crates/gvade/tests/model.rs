@@ -1,4 +1,5 @@
 //! The application model behind the views, over real `git` in temporary folders.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 // The same repositories as the core's tests.
 #[path = "../../gvade-core/tests/common/mod.rs"]

@@ -1,5 +1,6 @@
 //! T8 done-when 4 (Q-208): the `PreToolUse` hooks of a workspace's `.claude/settings.json` run on an ACP agent's
 //! mapped request as Claude runs them, with scratch hook commands in a temporary workspace.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use std::fs;
 use std::path::PathBuf;

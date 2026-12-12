@@ -44,6 +44,12 @@ fn place() -> Place {
     Place { dir, state_file }
 }
 
+/// Writes a file and commits it, so that its row carries no mark and keeps its plain name (T11 done-when 15).
+fn write(root: &Path, file: &str, content: &str) {
+    common::write(root, file, content);
+    commit(root, "write");
+}
+
 impl Place {
     fn repo(&self, name: &str) -> PathBuf {
         let root = repo(self.dir.path(), name);

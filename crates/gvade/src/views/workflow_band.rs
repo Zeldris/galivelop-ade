@@ -7,12 +7,13 @@ use std::path::PathBuf;
 
 use freya::prelude::*;
 use gvade_core::tokens::{
-    ESPACIO_1, ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, OBJETIVO_TACTIL, OSCURO, Rgba,
+    ESPACIO_1, ESPACIO_4, ESPACIO_8, ESPACIO_12, ESPACIO_24, LETRA_75, LETRA_85, OBJETIVO_TACTIL,
+    OSCURO, Rgba,
 };
 use gvade_core::workflow::{Question, WorkflowCard};
 
 use super::widgets::{action, field as text_field, scrollbar};
-use crate::model::{Model, Status};
+use crate::model::{GitAction, Model, Status};
 use crate::{strings, theme};
 
 /// Whether the active workspace shows the band: it is ready, uses the workflow and has read its card.
@@ -39,6 +40,9 @@ pub fn summary(card: &WorkflowCard) -> String {
     parts.join(" \u{b7} ")
 }
 
+/// The height of the line that says how the last check went, or why Run check is off.
+const RESULT_HEIGHT: f32 = ESPACIO_24;
+
 #[derive(PartialEq)]
 pub struct WorkflowBand;
 
@@ -63,6 +67,25 @@ impl Component for WorkflowBand {
                 .collect(),
             card: card.clone(),
         };
+        // Run check (Q-273): the T8 gate and one git job at a time, as the header's buttons.
+        let trusted = open.git.as_ref().is_some_and(|git| git.trusted);
+        let running = open.actions.running.is_some();
+        let reason = if !trusted {
+            Some(strings::TRUST_FIRST.to_owned())
+        } else if running {
+            Some(strings::GIT_JOB_RUNNING.to_owned())
+        } else {
+            None
+        };
+        let last = read
+            .last_check()
+            .map(|report| strings::last_check(&report.commit, &report.line));
+        let blocked = reason.is_some();
+        let checked = [last, reason]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" \u{b7} ");
         let window = Platform::get().current_window();
         let height = window.root_size.read().height;
 
@@ -93,10 +116,35 @@ impl Component for WorkflowBand {
                     .on_press(move |_| model.write().toggle_band())
                     .child(text_line(text, LETRA_85, OSCURO.tinta).width(Size::fill())),
             )
+            .child(
+                action(strings::RUN_CHECK, move || {
+                    model.write().run_git(GitAction::Check)
+                })
+                .disabled(blocked),
+            )
             .child(action(toggle, move || model.write().toggle_band()));
+        let checked_shown = !checked.is_empty();
+        let result = checked_shown.then(|| {
+            rect()
+                .a11y_alt(checked.clone())
+                .width(Size::fill())
+                .height(Size::px(RESULT_HEIGHT))
+                .padding((0., ESPACIO_12))
+                .main_align(Alignment::Center)
+                .child(
+                    label()
+                        .text(checked)
+                        .width(Size::fill())
+                        .max_lines(1)
+                        .text_overflow(TextOverflow::Ellipsis)
+                        .font_size(LETRA_75)
+                        .color(theme::color(OSCURO.tinta_2)),
+                )
+        });
 
         // The line is always there: the details have what the half of the window leaves.
-        let room = (height / 2. - OBJETIVO_TACTIL).max(0.);
+        let taken = OBJETIVO_TACTIL + if checked_shown { RESULT_HEIGHT } else { 0. };
+        let room = (height / 2. - taken).max(0.);
         let details = band_open.then(|| {
             rect().a11y_alt(strings::BAND_DETAILS).child(
                 // brand: allowed, Freya's scroll with a scrollbar of our own, as tall as its content up to the room
@@ -116,6 +164,7 @@ impl Component for WorkflowBand {
                     .alignment(BorderAlignment::Inner),
             )
             .child(line)
+            .maybe_child(result)
             .maybe_child(details)
     }
 }

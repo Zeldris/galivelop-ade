@@ -4,6 +4,7 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## Pending
 
+- T11 (A3c review, minor): `another_check` in `crates/gvade-core/src/git/check.rs` does not recognise `check.sh`'s other exit-3 line ("another check is replacing a stale lock"), so that refusal comes back as a plain failed job (done-when 10). Also: `merge_made` reads HEAD after the job slot is freed.
 - T7: before opening a PR, run `clippy` for the Windows target too (`bash tools/cargo.sh clippy -p gvade-core --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`): an unused `mut` outside Unix reached PR #10's Windows run.
 - Public docs review, minor: `CHANGELOG.md` has a `0.0.0 (untagged)` heading with no link target; add one when `v0.0.0` or `v0.1.0` is tagged.
 - Public docs review, minor: `CHANGELOG.md` lists T8 as added while `docs/roadmap.md` on `version/0.1.0` still shows it `pending`; fix the roadmap row there.
@@ -275,3 +276,127 @@ What is still open; the log only points here. Add and remove items in this file.
 ## Workflow (for the workflow repo)
 
 - T8 E3 (tools): `merge-branch.sh` refuses when the hooks rewrite `docs/metrics/ledger.jsonl` between the ledger commit and the merge; E3 was merged by hand; again at the PR #4 Windows fix (an uncommitted ledger blocked the merge). Fix: let merge-branch commit or carry the ledger itself.
+
+## T11 A2 (git jobs): minor findings and observations
+
+- Cancel is SIGKILL on the whole group, so a cancelled merge can leave `.git/index.lock`; SIGTERM first would avoid it.
+- A job leads a background process group: with a `core.sshCommand` without BatchMode and the ADE started from a terminal, ssh can stop on SIGTTIN and the job hangs until cancelled. Jobs also outlive an ADE that crashes.
+- Windows: the job object and suspended start are only type-checked and the runner tests are `cfg(unix)`; a `cmd /c` test with a grandchild alive after `cancel` would cover them in CI.
+- Unix: a cancel in the 1 s grace after the child is reaped could `kill(-pgid)` a reused group (`job.rs`).
+- A panic in a line handler drops the pipe and git dies of SIGPIPE as an ordinary failure; `Jobs::start` does not say it replaces the caller's creation flags and process group.
+- `strip_ansi` ignores the C1 CSI byte and an escape split by the 16 KiB cut; "Host key verification failed." is shown as a raw git error.
+- `tests/git_job.rs` leaves a `sleep 8` behind.
+
+## T11 A3a (fetch and bring in): observations of the review
+- `bring_in_protected` runs `merge-main.py`, which calls the `git` on `PATH`, not `GitCli`'s program; they differ only with `GitCli::with_program(<path>)`.
+- `bring_in_protected` still merges when HEAD is the protected branch itself: with only the ledger dirty, `merge-main.py` commits it locally on that branch, which can never be pushed (done-when 7).
+- `fetch` with a URL or path in `branch.<b>.remote`, or a tracked ref outside the remote's refspec, leaves `@{u}` and ahead/behind stale with no error.
+- An unborn branch with an upstream configured is reported as having no upstream.
+- For A3c: both merges are jobs named "bring in" and nothing records HEAD before them; Undo merge needs HEAD before and after from the caller.
+
+## T11 A3a fixes and Q-286: minor findings and observations of the review
+
+- `workflow::protected_branch` accepts any non-empty string; the schema's `check-ref-format` pattern (leading `-`, spaces, `..`, `@{`, trailing `/` or `.`) is not checked.
+- It reads the raw `gw.json`: a person's profile that overrides `protectedBranch` makes the ADE and `merge-main.py` disagree.
+- The redirect to `merge-main.py` runs after the upstream lookup, so a branch tracking `origin/<protected>` never fetched is refused as gone or without upstream.
+- A broken `gw.json` refuses bringing in for every branch (fails closed); done-when 6 does not say so.
+- `merge-main.py` warns a non-protected branch tracking `origin/<protected>` to `--unset-upstream`, which the ADE shows although it is its way in: handle in B1/B2.
+- For A3d: `bring_in_upstream` can start repo code (`merge-main.py`), not only hooks; it needs the trust gate.
+- A local upstream on the protected branch (`branch.<b>.remote = .`) still merges with plain git.
+- A person's `pull.twohead=ours` also sets `git merge`'s default strategy, so a confirmed bring in may drop what the upstream brings (read from git's behaviour, not tested).
+
+## T11 A3b (push): minor findings and observations of the review
+
+- `GIT_CONFIG_*` overrides of a push are inherited by `pre-push` and its check, so its tests may see other git settings than CI.
+- The comparison with the protected branch ignores case for ASCII only.
+- The protected branch is read from the `gw.json` of the working tree.
+- A workflow repo is told by `gw.json` alone: without `push.sh` the job fails with exit 127.
+- The redirect for an upstream that differs from the protected branch only in case has no test.
+- For the workflow repo: `push.sh` and `pre-push` read the WIP subject without `--no-show-signature`.
+
+## T11 A3d (trust gate): minor findings and limits
+
+- Bring in protected: a push between the ADE's check of `origin/<protected>` and `merge-main.py`'s own fetch is merged unchecked.
+- Switch: the ref can still move between `still_at` and `git switch` (a switch by sha would detach HEAD).
+- `Scope::Workspace` also compares the agent files, so a switch that changes `AGENTS.md` or `CLAUDE.md` asks for trust again.
+- The merge message passed with `-m` loses the `merge.log` summary.
+- A trust proof does not expire between the check and the operation.
+- macOS NFD/NFC path forms are not compared; with git < 2.38 bring in compares HEAD with the target (possible false refusals).
+- Rewritten module comments in `commit.rs`, `check.rs` and `merge.rs` pass 120 columns.
+
+## T11 A4a (merge a session): minor findings of the review
+
+- `session_merge.rs`: the Q-289 check and "nothing to merge" look at the sha resolved first, but `merge-branch.sh` merges the branch by name; a ref moved in between merges an unchecked tip (needs local write access to refs).
+- B2: `mergeable` does not run `refuse_changed_runs`, so Merge may show as available and then be refused (Q-289).
+- `merge-branch.sh` usually leaves worktree and branch of a Claude session: the Stop hook leaves the worktree's `docs/metrics/ledger.jsonl` uncommitted and `git worktree remove` refuses; no test covers a dirty worktree.
+
+## T11 A4b (workspace changes): minor findings of the review
+
+- `changes.rs`: on Windows `core.hooksPath=/dev/null` resolves under `<drive>:\dev\null`; not writable by the repo, but not a null path.
+- `changes.rs`: the untrusted read refreshes the index and takes `index.lock` (no `--no-optional-locks`), so it can get in the way of git in a terminal; not shown failing.
+- B1/B2: pass `Trust::Untrusted` and `Checkout::Workspace` for an untrusted workspace, and re-read after the trust gate (`unchanged` re-reads trusted, so an untrusted `FileChange` can come back `Stale`).
+
+## T11 A4c (ledger-only merge): minor findings of the review
+
+- `session_merge.rs`: `commit_ledger` checks `jobs.running` once and registers no job, so a check or push can start while the commit's hooks run. B2 closes it (run it as a job of the workspace).
+- `workflow.rs` `ledger_rules`: an absolute `metrics.ledger` is read as relative and committed; `merge-main.py` refuses it.
+- `session_merge.rs`: the ledger path is a pathspec after `--`, so magic and globs still apply (`--literal-pathspecs`); a deleted or type-changed ledger is committed, which `stage-ledger` never does.
+- `session_merge.rs` `head_refs`: `git log` without `--no-show-signature` (not shown failing; same in `merge-main.py`).
+- `tests/git_session_merge.rs`: the hook test runs `commit-msg` only, not the real `pre-commit`.
+
+## T11 B1a (header git state): minor findings of the review
+
+- `crates/gvade/tests/git_views.rs`: no test reads a trusted workspace (`TrustGate::Store`), so a scan that stopped filling the gate would silently read as untrusted. B1b adds it.
+- `model.rs` `git_state`: `list_branches` runs on every scan and nothing reads it until B1b's branch menu, which also shows its error.
+- `views/header.rs`: a status error is the whole `git_error` text at 30 % width, so the useful part may be cut off; a gone upstream hides ↑↓ without saying so.
+
+## T11 B1b1 (header git actions): minor findings of the review
+
+- `views/keyboard.rs`: the merge confirmation is not in the modal guard, so Esc also runs `CloseSessionPane` and Ctrl+Tab or close workspace act behind it; add `diverged.is_some()` to the guard.
+- `tests/git_actions.rs`: no header test shows an auth failure (`gh auth login` text through an ssh `origin` with a failing `core.sshCommand`) nor the protected-branch refusal ("pull request") in a workflow repo.
+- `tests/git_actions.rs`: the untrusted refusal is asserted with `why.contains("trust")`, which `TRUST_GATE_OFF` also passes; assert the gate's own refusal text.
+- `tests/git_actions.rs`: the merge-in-progress test only presses disabled buttons; no model test asserts the "merge in progress" reason if `run_git(Fetch|BringIn|Push)` gets through.
+- T11 B2a, `gvade-core` job runner: after Cancel, a git hook's `sleep 60` survived 60 s in the job strip test (UI showed "cancelled" in ~105 ms); the hook's pgid may be the test's own process group, so the group kill may not reach the hook's child. Not investigated; check `job.rs` kills the whole tree the job spawns, then raise the test's 4 s sleep guard.
+- T11 B2a: "Undo merge" shows when BringIn, MergeDiverged or BringInProtected failed and `undoable_merge` is ok; the record does not say so. B2c's session merge must feed the same flag.
+
+## T11 B1b2-B2b (block review): minor findings, not fixed
+
+- `model.rs` create-and-switch reads `workspace_trust` twice; if the second read fails after `create_branch` the strip says all failed though the branch exists and a retry says "already exists". Reuse the first proof or say the branch was created.
+- `views/header.rs`: `a11y_alt(BRANCH_MENU)` hides the current branch from screen readers; label it "Branches: <head>".
+- `tests/job_strip.rs` `the_model_keeps_only_the_last_lines_of_a_long_output`: `#[cfg(not(unix))] return;` passes silently on Windows; use `cfg_attr(not(unix), ignore)`.
+- Run check is not disabled during a merge in progress (the core refuses with `MergeInProgress`, shown only as a failed job).
+- `views/job_strip.rs`: `seen` is per component, not per workspace.
+- The header's Fetch, Bring in and Push buttons are not disabled while a job runs, unlike the menu items.
+- The branch menu's name field keeps its text when the menu is reopened.
+
+## T11 B2c-B2d (block review): minor findings, not fixed
+
+- (a) `model.rs` `workspace_key` uses `root.display()` and `workspace_of` rebuilds with `PathBuf::from`: non-UTF-8 paths on Unix lose bytes (`begin_change` on a wrong path; `changes_status` shows untrusted).
+- (b) `views/cleanup.rs` ~98: a comment says a record whose branch is gone has nothing to merge, but the Merge toggle shows for every row (the core refuses anyway).
+- (c) `model.rs` ~2061: each session merge clones the whole `AppState` only so `settle_merged_session` can say "forgotten".
+- (d) Strings `MERGE_SESSION` and `MERGE_YES` are both "Merge".
+- (e) `merge_box`: Enter in the message field starts the merge; only Shift+Enter adds a body line; the record does not say Enter merges.
+- (f) `merge_session` does not check `acting` for the session's own id: a Changes action in that session's worktree can overlap its merge.
+- (g) The header and git buttons stay enabled while a Changes action runs (refused with the reason, not greyed).
+- (h) POSSIBLE BUG for the trust code: with a relative `core.hooksPath=.git/test-hooks`, a workspace accept is refused with "trusted files changed: //worktree/.git/test-hooks (new)" even right after trusting; `sessions::git_trust` seems to label workspace-checkout paths `//worktree/...` that the recorded trust does not match.
+- (i) The cleanup row's Merge toggle and the not-allowed reason: the reason shows only after pressing Merge (design note).
+
+## T11 retro decisions (2026-12-12)
+
+- T11 follow-up (R1): check `job.rs` kills the whole process group a job spawns (a git hook's `sleep 60` survived Cancel), then raise the job strip test's 4 s guard.
+- Task T42 (R2, sweep, id to confirm with `handoff.py next-id`): clear the four `session_merge.rs` minors (A4a, A4c, B2c) and the `another_check` exit-3 gap in `check.rs`.
+- For Galivelop-workflow (R4): call-cap warning at 30 worker calls; `gw-reviewer` as the only review agent; the 9 open `merge-main.py` minors.
+
+## T11 block review of the merge box ledger commit (6c1de81, 079da24): minor findings, not fixed
+
+- T11 `model.rs:1266`: `ledger_offer` is one global `Option<String>` without a doc comment; it is cleared only by a successful CommitLedger, a new MergeSession or `toggle_merge_box`. If the person commits the ledger from a terminal, the box keeps offering it and every press fails with `NoLedgerChange`; the offer also survives closing the workspace or forgetting the session. Clear it on `NoLedgerChange` and when the workspace or session goes away.
+- T11 `tests/session_merge.rs` (`another_dirty_path_does_not_offer_the_ledger_commit`): waits for "Merge failed" without checking why; an unrelated refusal (trust, missing session, Busy) also passes. Assert the plain Dirty text first. Also: `the_ledger_commit_is_disabled_once_the_workspace_is_untrusted` does not tell the cases apart (the core refuses anyway), and the fit test does not check overlap with the Merge or trust buttons.
+- T11 `model.rs:1067-1077`: `CommitLedger` runs the repo's commit hooks in the worker without attaching the output to a job, so the strip shows no output and Cancel does nothing; same gap in the branch actions. Hide Cancel for jobless actions or run the commit as a `GitJob`.
+- T11 observations: `session_merge.rs:152` doc line ~140 columns; `pane_alone` now also opens the workspace (changes the older fit tests' setup); the merge-test timeout went from 10 s to 60 s with no timing logged (a real hang costs a minute per wait); `strings::commit_ledger_named` has no doc comment.
+
+## T11 Windows runtime: tests gated to unix, run pending
+
+CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's failed there for `check.sh`; they are now `cfg(unix)` and **not tested on Windows** (the person or a Windows run checks them):
+
+- `crates/gvade/tests/workflow_check.rs` (whole file): the workflow's `check.sh` cannot create its lock under `.git/gw` on Windows ("make its folder writable: chmod u+w"), so Run check and its job strip have no Windows evidence. Whether `check.sh` should work from Git Bash on Windows is a question for Galivelop-workflow.
+- `workspace_changes.rs`, `show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters`, failed on Windows (and once under load on Linux) because `press_starting` looked for its row once; it now waits up to 10 s. Not gated: if Windows still fails it, gate it then.

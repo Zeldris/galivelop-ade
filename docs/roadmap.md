@@ -41,9 +41,9 @@ the basics of GitHub.
 | T6 | ACP client core and the Claude Code adapter (`stream-json` to ACP) ([ADR 0001](adr/0001-acp-as-the-agent-model.md), [ADR 0003](adr/0003-claude-access.md), [record](tasks/T6.md)) | done (2026-12-05) |
 | T7 | Agent sessions: one worktree and branch each, created and cleaned by the ADE, cleanup view ([ADR 0005](adr/0005-one-session-one-worktree.md)). Settles the T6 wave-close observation in `docs/records/pending.md`: the two adapters behave differently behind `Agent` (Q-162) | done (2026-12-07) |
 | T8 | Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent action ([ADR 0004](adr/0004-guard-parity.md)); the trust gate for repos, since headless agents load a repo's hooks, MCP servers and instructions without asking (Q-146). Settles the T6 wave-close note in `docs/records/pending.md`: a `TodoWrite` asks permission for a tool call never announced (Q-162) ([record](tasks/T8.md)) | done (2026-12-08) |
-| T9 | Diff view of a session's changes, with accept, reject and commit ([record](tasks/T9.md)) | in progress |
+| T9 | Diff view of a session's changes, with accept, reject and commit ([record](tasks/T9.md)) | done (2026-12-10) |
 | T10 | Terminal pane with the GVTerm palette | pending |
-| T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts | pending |
+| T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts ([ADR 0007](adr/0007-git-through-the-workflow.md), [record](tasks/T11.md)) | in progress |
 | T12 | GitHub login (reuse `gh`, else device flow; token in the system keyring), pull requests (list, create, view) and CI status | pending |
 | T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | pending |
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |

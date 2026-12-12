@@ -1,9 +1,11 @@
 //! Every interface string, in English, in this module alone (Q-89), ready for translation. What git, the system or
 //! the core's state file say about a failure goes through as they say it.
 
+use crate::model::{GitAction, GitResult};
 use std::path::Path;
 
 use gvade_core::content::ReadError;
+use gvade_core::git::status::Mark;
 use gvade_core::git::{GitError, Head};
 use gvade_core::questions::AnswerError;
 use gvade_core::repos::{BrokenRepo, ReposError};
@@ -114,6 +116,7 @@ pub fn git_error(error: &GitError) -> String {
         GitError::NotAWorkTree { path } => not_a_repository(path),
         GitError::Bare { path } => bare_repository(path),
         GitError::Failed { command, stderr } => format!("{command} failed: {stderr}"),
+        GitError::Untrusted { .. } | GitError::RunsChanged { .. } => error.to_string(),
     }
 }
 
@@ -215,6 +218,165 @@ pub const CLOSE_WORKSPACE: &str = "Close workspace";
 pub const CLOSE_SIGN: &str = "\u{d7}";
 /// The button of the workspace header that scans it again.
 pub const REFRESH: &str = "Refresh";
+/// The header's note of a merge waiting to be committed or aborted.
+pub const MERGE_IN_PROGRESS: &str = "merge in progress";
+
+pub const FETCH: &str = "Fetch";
+pub const BRING_IN: &str = "Bring in";
+pub const PUSH: &str = "Push";
+pub const ABORT_MERGE: &str = "Abort merge";
+/// The header's button that holds Fetch, Bring in and Push when the window is narrow, and the menu's own name.
+pub const GIT_MENU: &str = "Git";
+pub const GIT_MENU_DIALOG: &str = "Git menu";
+/// Why the git buttons of an untrusted workspace take nothing.
+pub const TRUST_FIRST: &str = "trust this repo first";
+/// The header's button that opens the trust dialog.
+pub const TRUST_REPO: &str = "Trust\u{2026}";
+/// The trust dialog's yes when no session waits for it.
+pub const TRUST_ONLY: &str = "Trust";
+/// The workflow band's button that runs the repo's check as a job.
+pub const RUN_CHECK: &str = "Run check";
+/// Why the band's Run check takes nothing while a git job runs.
+pub const GIT_JOB_RUNNING: &str = "another git job is running";
+/// The band's line for the last check that ran: its commit and its closing line.
+pub fn last_check(commit: &str, line: &str) -> String {
+    format!("Last check on {commit}: {line}")
+}
+pub const UNDO_MERGE: &str = "Undo merge";
+pub const JOB_CANCELLED: &str = "cancelled";
+pub const JOB_STRIP: &str = "Git job";
+pub const JOB_OUTPUT: &str = "Git job output";
+pub const SHOW_OUTPUT: &str = "Show output";
+pub const HIDE_OUTPUT: &str = "Hide output";
+pub const CANCEL_JOB: &str = "Cancel job";
+pub const NO_OUTPUT: &str = "No output yet.";
+pub const MERGE_DIALOG: &str = "Merge the upstream?";
+/// The header's branch menu: the group titles, the items and the field.
+pub const BRANCH_MENU: &str = "Branches";
+/// The menu's own name, apart from the header button that opens it.
+pub const BRANCH_MENU_DIALOG: &str = "Branch menu";
+pub const BRANCHES_LOCAL: &str = "Local";
+pub const BRANCHES_REMOTE: &str = "Remote only";
+pub const BRANCHES_SESSIONS: &str = "Sessions and worktrees";
+pub const BRANCH_NAME_FIELD: &str = "New branch name";
+pub const SWITCH: &str = "Switch";
+pub const CREATE_BRANCH: &str = "Create and switch";
+pub const DELETE_BRANCH: &str = "Delete merged";
+pub const BRING_IN_PROTECTED: &str = "Bring in the protected branch";
+/// The menu's note on a session or worktree branch: the cleanup view owns it.
+pub const SESSION_BRANCH_NOTE: &str = "managed in the cleanup view";
+
+pub fn switch_to(name: &str) -> String {
+    format!("Switch to {name}")
+}
+
+pub fn delete_named(name: &str) -> String {
+    format!("Delete {name}")
+}
+
+pub const MERGE_YES: &str = "Merge";
+
+/// Merging an ended session (T11 done-when 17): the button, the box and the notes.
+pub const MERGE_SESSION: &str = "Merge";
+pub const CANCEL_MERGE: &str = "Cancel merge";
+pub const MERGE_MESSAGE: &str = "Merge message";
+/// The merge box's action when the metrics ledger is the only uncommitted path; the person presses Merge afterwards.
+pub const COMMIT_LEDGER: &str = "Commit the ledger";
+pub const MERGE_BOX: &str = "Merge the session";
+/// Why a merge could not find the session it was asked for.
+pub const MERGE_NO_SESSION: &str = "the session is not in this workspace";
+
+pub fn merge_row_named(name: &str) -> String {
+    format!("Merge {name}")
+}
+
+pub fn merge_now_named(name: &str) -> String {
+    format!("Confirm merge of {name}")
+}
+
+pub fn commit_ledger_named(name: &str) -> String {
+    format!("Commit the metrics ledger before merging {name}")
+}
+
+pub fn merge_box_named(name: &str) -> String {
+    format!("Merge session {name}")
+}
+
+/// What the confirmation of a diverged bring in says.
+pub fn merge_diverged(ahead: usize, behind: usize) -> String {
+    format!(
+        "The branch and its upstream diverged: {ahead} ahead and {behind} behind. Bringing it in makes a merge commit."
+    )
+}
+
+fn git_action(action: Option<&GitAction>) -> &'static str {
+    match action {
+        Some(GitAction::Fetch) => FETCH,
+        Some(GitAction::BringIn | GitAction::MergeDiverged) => BRING_IN,
+        Some(GitAction::Push) => PUSH,
+        Some(GitAction::AbortMerge) => ABORT_MERGE,
+        Some(GitAction::Switch(_) | GitAction::SwitchRemote { .. }) => SWITCH,
+        Some(GitAction::CreateBranch(_)) => CREATE_BRANCH,
+        Some(GitAction::DeleteBranch(_)) => DELETE_BRANCH,
+        Some(GitAction::BringInProtected) => BRING_IN_PROTECTED,
+        Some(GitAction::UndoMerge) => UNDO_MERGE,
+        Some(GitAction::Check) => RUN_CHECK,
+        Some(GitAction::MergeSession { .. }) => MERGE_SESSION,
+        Some(GitAction::CommitLedger { .. }) => COMMIT_LEDGER,
+        None => "Trust",
+    }
+}
+
+pub fn git_running(action: &GitAction) -> String {
+    format!("{} running\u{2026}", git_action(Some(action)))
+}
+
+pub fn git_result(result: &GitResult) -> String {
+    let name = git_action(result.action.as_ref());
+    match &result.failure {
+        None => format!("{name} done"),
+        Some(why) => format!("{name} failed: {why}"),
+    }
+}
+
+/// Why a git job failed, from the last lines it printed, hints apart.
+pub fn job_failed(lines: &[String]) -> String {
+    let mut said: Vec<&str> = lines
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty() && !line.starts_with("hint:"))
+        .collect();
+    let first = said.len().saturating_sub(4);
+    said.drain(..first);
+    if said.is_empty() {
+        "git said nothing".to_owned()
+    } else {
+        said.join(" \u{b7} ")
+    }
+}
+
+/// The header's button that opens the workspace's changes.
+pub fn change_count(count: usize) -> String {
+    match count {
+        1 => "1 change".to_owned(),
+        _ => format!("{count} changes"),
+    }
+}
+
+/// The workspace Changes view's button back to the file view, and the region's name (T11 done-when 13).
+pub const CLOSE_CHANGES: &str = "Back to the file";
+pub const WORKSPACE_CHANGES: &str = "Workspace changes";
+
+/// The commits to push and to bring in.
+pub fn ahead_behind(ahead: usize, behind: usize) -> String {
+    format!("\u{2191}{ahead} \u{2193}{behind}")
+}
+
+/// [`ahead_behind`] in words, for assistive technology.
+pub fn ahead_behind_spoken(upstream: &str, ahead: usize, behind: usize) -> String {
+    format!("{ahead} ahead and {behind} behind {upstream}")
+}
+
 /// A workspace still being scanned.
 pub const LOADING: &str = "loading";
 /// A workspace `git` could not check.
@@ -270,6 +432,39 @@ pub fn ago(time: RelativeTime) -> String {
 pub const FOLDER_OPEN_MARK: &str = "▾";
 pub const FOLDER_CLOSED_MARK: &str = "▸";
 pub const NO_FILES: &str = "No files";
+
+/// The glyph beside a changed row's letter, so that the mark never rests on colour alone (T11 done-when 15).
+pub fn mark_glyph(mark: Mark) -> &'static str {
+    match mark {
+        Mark::Modified => "●",
+        Mark::Added => "+",
+        Mark::Deleted => "−",
+        Mark::Renamed => "→",
+        Mark::Untracked => "◌",
+        Mark::Conflicted => "!",
+    }
+}
+
+/// What a screen reader says of a mark.
+pub fn mark_word(mark: Mark) -> &'static str {
+    match mark {
+        Mark::Modified => "modified",
+        Mark::Added => "added",
+        Mark::Deleted => "deleted",
+        Mark::Renamed => "renamed",
+        Mark::Untracked => "untracked",
+        Mark::Conflicted => "conflicted",
+    }
+}
+
+/// The name of a tree row for assistive technology: a folder says what it holds, a file how it changed.
+pub fn tree_row_name(name: &str, mark: Option<Mark>, folder: bool) -> String {
+    match (mark, folder) {
+        (None, _) => name.to_owned(),
+        (Some(mark), false) => format!("{name}, {}", mark_word(mark)),
+        (Some(mark), true) => format!("{name}, holds changes ({})", mark_word(mark)),
+    }
+}
 pub const NOTHING_OPEN: &str = "Choose a file in the tree to see it here.";
 pub const TRUNCATED: &str = "This file is too large: only its beginning is shown.";
 pub const LOSSY: &str = "This file is not valid UTF-8: some characters are replaced.";
@@ -876,6 +1071,9 @@ pub const EXIT_NO: &str = "No, stay";
 // The trust dialog (T8 done-when 10).
 pub const TRUST_DIALOG: &str = "Trust this workspace?";
 pub const TRUST_NOT_TRUSTED: &str = "The agents read these files of the workspace and may run what they name. No session starts here until you trust them.";
+/// What the dialog says of git (Q-284): what runs with git operations and the check, and what the list cannot cover.
+pub const TRUST_GIT: &str = "Git operations and the check also run the repo's hooks and the check's commands (build scripts, tests); those commands cannot be hashed, so trusting the workspace trusts them too. No git operation other than status, branches and diffs runs here until you trust it.";
+pub const TRUST_GATE_OFF: &str = "there is no trust gate, so no git operation runs here";
 pub const TRUST_CHANGED: &str = "These files changed since you trusted this workspace. No session starts here until you trust them again.";
 pub const TRUST_NO_FILES: &str = "No agent file was found in the workspace.";
 pub const TRUST_GONE: &str = "Gone since you trusted it";
@@ -957,6 +1155,11 @@ pub const UNDO_REJECT: &str = "Undo reject";
 pub const CHANGES_REMOVING: &str =
     "Accept, reject, undo and commit wait: the session's worktree is being removed";
 pub const CHANGES_BLOCKED: &str = "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)";
+pub const CHANGES_BLOCKED_BY_JOB: &str =
+    "Accept, reject, undo and commit wait: a git job is running in this workspace";
+/// Why a git job is refused while an action on the workspace's changes runs in the same checkout.
+pub const GIT_WAITS_CHANGES: &str =
+    "An accept, reject, undo or commit is running in this workspace; try again when it ends";
 
 /// The commit box of the Changes tab (T9 done-when 13).
 pub const COMMIT_BOX: &str = "Commit box";

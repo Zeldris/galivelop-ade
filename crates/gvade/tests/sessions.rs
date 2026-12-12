@@ -1,5 +1,6 @@
 //! The sessions in the interface (T7 done-when 12 and the wiring of chunk C): ended on start, started off the UI
 //! thread, listed in the sidebar and counted in the window title; headless, over real `git` in temporary folders.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 #[path = "../../gvade-core/tests/common/mod.rs"]
 mod common;

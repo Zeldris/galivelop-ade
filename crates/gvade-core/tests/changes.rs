@@ -1,4 +1,5 @@
 //! A session's changes read from real repositories: uncommitted hunks, accepted or pending, and session commits.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 
@@ -9,14 +10,14 @@ use common::*;
 use gvade_core::changes::{
     self, BaseFallback, Body, ChangesError, FileChange, HunkState, LineKind, Source, Status,
 };
-use gvade_core::git::GitCli;
+use gvade_core::git::{GitCli, Trust};
 
 fn cli() -> GitCli {
     GitCli::default()
 }
 
 fn uncommitted(root: &Path) -> Vec<FileChange> {
-    changes::uncommitted(&cli(), root).expect("the changes")
+    changes::uncommitted(&cli(), root, Trust::Trusted).expect("the changes")
 }
 
 fn file<'a>(files: &'a [FileChange], path: &str) -> &'a FileChange {
@@ -253,9 +254,15 @@ fn a_file_past_the_limit_has_counts_until_loaded_whole() {
     };
     assert_eq!((added, removed), (6000, 0));
 
-    let whole = changes::load_whole(&cli(), &root, Source::Uncommitted, Path::new("big.txt"))
-        .expect("read")
-        .expect("still changed");
+    let whole = changes::load_whole(
+        &cli(),
+        &root,
+        Source::Uncommitted,
+        Path::new("big.txt"),
+        Trust::Trusted,
+    )
+    .expect("read")
+    .expect("still changed");
     assert_eq!(hunks(&whole)[0].lines.len(), 6000);
 }
 
@@ -269,7 +276,8 @@ fn session_commits_come_oldest_first_with_their_diffs() {
     write(&root, "b.txt", "b\n");
     commit(&root, "two");
 
-    let commits = changes::session_commits(&cli(), &root, &base, Some("main")).expect("commits");
+    let commits = changes::session_commits(&cli(), &root, &base, Some("main"), Trust::Trusted)
+        .expect("commits");
     assert_eq!(commits.from, base);
     assert_eq!(commits.fallback, None);
     let subjects: Vec<_> = commits.commits.iter().map(|c| c.subject.as_str()).collect();
@@ -293,18 +301,21 @@ fn a_base_off_the_history_falls_back_to_the_merge_base() {
     write(&root, "main.txt", "m\n");
     commit(&root, "kept");
 
-    let commits = changes::session_commits(&cli(), &root, &base, Some("side")).expect("commits");
+    let commits = changes::session_commits(&cli(), &root, &base, Some("side"), Trust::Trusted)
+        .expect("commits");
     assert_eq!(commits.fallback, Some(BaseFallback::NotAncestor));
     assert_eq!(commits.from, fork);
     let subjects: Vec<_> = commits.commits.iter().map(|c| c.subject.as_str()).collect();
     assert_eq!(subjects, ["kept"]);
 
     let gone = "0123456789abcdef0123456789abcdef01234567";
-    let commits = changes::session_commits(&cli(), &root, gone, Some("side")).expect("commits");
+    let commits = changes::session_commits(&cli(), &root, gone, Some("side"), Trust::Trusted)
+        .expect("commits");
     assert_eq!(commits.fallback, Some(BaseFallback::Gone));
     assert_eq!(commits.from, fork);
 
-    let error = changes::session_commits(&cli(), &root, gone, None).expect_err("no base");
+    let error =
+        changes::session_commits(&cli(), &root, gone, None, Trust::Trusted).expect_err("no base");
     assert!(
         matches!(&error, ChangesError::NoBase { base } if base == gone),
         "{error}"
@@ -321,7 +332,7 @@ fn an_external_diff_or_textconv_in_the_config_never_runs() {
     git(&root, &["config", "diff.conv.textconv", "false"]);
     write(&root, "readme.txt", "changed\n");
 
-    let files = changes::uncommitted(&cli(), &root);
+    let files = changes::uncommitted(&cli(), &root, Trust::Trusted);
     let files = files.unwrap_or_else(|error| panic!("git ran a configured program: {error}"));
     let lines = &hunks(file(&files, "readme.txt"))[0].lines;
     assert_eq!(lines[0].text, "hello");
@@ -367,7 +378,7 @@ fn a_conflicted_path_is_listed_without_hunks() {
     let scratch = scratch();
     let root = conflicted_repo(scratch.path());
 
-    let files = changes::uncommitted(&cli(), &root);
+    let files = changes::uncommitted(&cli(), &root, Trust::Trusted);
     let files = files.unwrap_or_else(|error| panic!("a conflict hides the changes: {error}"));
     let conflicted = file(&files, "c.txt");
     assert_eq!(conflicted.status, Status::Conflicted);
@@ -380,7 +391,7 @@ fn an_unmerged_path_line_stays_out_of_the_previous_hunk() {
     let scratch = scratch();
     let root = conflicted_repo(scratch.path());
 
-    let files = changes::uncommitted(&cli(), &root).expect("the changes");
+    let files = changes::uncommitted(&cli(), &root, Trust::Trusted).expect("the changes");
     let hunk = &hunks(file(&files, "a.txt"))[0];
     assert!(
         hunk.lines
@@ -406,7 +417,7 @@ fn a_submodule_diff_configured_as_log_still_pairs() {
     write(&root, "readme.txt", "changed\n");
     git(&root, &["config", "diff.submodule", "log"]);
 
-    let files = changes::uncommitted(&cli(), &root);
+    let files = changes::uncommitted(&cli(), &root, Trust::Trusted);
     let files = files.unwrap_or_else(|error| panic!("the submodule broke pairing: {error}"));
     let readme = hunks(file(&files, "readme.txt"));
     assert!(
@@ -436,7 +447,7 @@ fn a_clean_filter_runs_when_the_worktree_is_read() {
     git(&root, &["config", "filter.mark.clean", &clean]);
     write(&root, "readme.txt", "changed\n");
 
-    changes::uncommitted(&cli(), &root).expect("the changes");
+    changes::uncommitted(&cli(), &root, Trust::Trusted).expect("the changes");
     assert!(marker.exists(), "the clean filter did not run");
 }
 
@@ -513,8 +524,14 @@ fn a_big_untracked_file_has_counts_until_loaded_whole() {
         matches!(file(&files, "big.txt").body, Body::TooLarge { .. }),
         "{files:#?}"
     );
-    let whole = changes::load_whole(&cli(), &root, Source::Uncommitted, Path::new("big.txt"))
-        .expect("read")
-        .expect("still there");
+    let whole = changes::load_whole(
+        &cli(),
+        &root,
+        Source::Uncommitted,
+        Path::new("big.txt"),
+        Trust::Trusted,
+    )
+    .expect("read")
+    .expect("still there");
     assert_eq!(hunks(&whole)[0].lines.len(), 6000);
 }
