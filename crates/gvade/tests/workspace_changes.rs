@@ -317,28 +317,35 @@ fn the_view_fits_960_by_600_at_both_scales() {
 
 /// Presses the one element whose name starts with `prefix` (a file row, whose name ends with its counts).
 fn press_starting(window: &mut Window, prefix: &str) {
-    let found = window.runner.find_many(|node, element| {
-        element
-            .accessibility()
-            .builder
-            .label()
-            .filter(|label| label.starts_with(prefix))
-            .map(|_| {
-                let area = node.layout().area;
-                (
-                    f64::from((area.min_x() + area.max_x()) / 2.),
-                    f64::from((area.min_y() + area.max_y()) / 2.),
-                )
-            })
-    });
+    // The rows draw a moment after the view opens; under load the first look can be early.
+    let started = Instant::now();
+    let found = loop {
+        let found = window.runner.find_many(|node, element| {
+            element
+                .accessibility()
+                .builder
+                .label()
+                .filter(|label| label.starts_with(prefix))
+                .map(|_| {
+                    let area = node.layout().area;
+                    (
+                        f64::from((area.min_x() + area.max_x()) / 2.),
+                        f64::from((area.min_y() + area.max_y()) / 2.),
+                    )
+                })
+        });
+        if found.len() == 1 || started.elapsed() > Duration::from_secs(10) {
+            break found;
+        }
+        window.runner.poll_n(Duration::from_millis(5), 1);
+        window.runner.sync_and_update();
+    };
     assert_eq!(found.len(), 1, "{prefix:?}: {found:?}");
     window.runner.move_cursor(found[0]);
     window.runner.click_cursor(found[0]);
     window.settle();
 }
 
-// The repository's clean filter is a `sh` line: unix only; the Windows run is pending (docs/records/pending.md).
-#[cfg(unix)]
 #[test]
 fn show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters() {
     let place = place();

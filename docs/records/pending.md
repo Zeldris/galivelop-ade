@@ -396,7 +396,7 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## T11 Windows runtime: tests gated to unix, run pending
 
-CI of PR #7 (6e5cde2) ran the Windows tests for the first time and six of T11's failed there; they are now `cfg(unix)` and **not tested on Windows** (the person or a Windows run checks them):
+CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's failed there for `check.sh`; they are now `cfg(unix)` and **not tested on Windows** (the person or a Windows run checks them):
 
 - `crates/gvade/tests/workflow_check.rs` (whole file): the workflow's `check.sh` cannot create its lock under `.git/gw` on Windows ("make its folder writable: chmod u+w"), so Run check and its job strip have no Windows evidence. Whether `check.sh` should work from Git Bash on Windows is a question for Galivelop-workflow.
-- `crates/gvade/tests/workspace_changes.rs`, `show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters`: its clean filter is a `sh` line (`touch '…'; cat`); on Windows the file was not listed as modified. The trust gate itself is covered on unix.
+- `workspace_changes.rs`, `show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters`, failed on Windows (and once under load on Linux) because `press_starting` looked for its row once; it now waits up to 10 s. Not gated: if Windows still fails it, gate it then.
