@@ -149,7 +149,7 @@ impl Window {
             .next()
     }
 
-    /// Runs the interface until a label holds `part`, for at most ten seconds.
+    /// Runs the interface until a label holds `part`, for at most a minute (a merge runs the project check, and the tests share the machine).
     fn wait(&mut self, part: &str) -> String {
         let started = Instant::now();
         loop {
@@ -158,7 +158,7 @@ impl Window {
                 return found;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
+                started.elapsed() < Duration::from_secs(60),
                 "timed out waiting for {part:?}: {:?}",
                 self.runner
                     .find_many(|_, element| Label::try_downcast(element)
@@ -522,7 +522,7 @@ mod script {
         // The list is read again once the job is over.
         let started = Instant::now();
         while present(&window, &strings::merge_row_named("s1")) {
-            assert!(started.elapsed() < Duration::from_secs(10), "still listed");
+            assert!(started.elapsed() < Duration::from_secs(60), "still listed");
             window.settle();
         }
         assert!(place.root.join("session.txt").exists());
