@@ -10,9 +10,9 @@
 |---|---|
 | **Branch** | `t11-git`, cut from `origin/version/0.1.0` plus the T9 log commits. `t9-diff`, `t8-approvals` and `t7-sessions` can be deleted |
 | **Phase / task** | `0.1` (shell). T4-T9 and T37 done and in `version/0.1.0`. **T11 in progress** (git basics): design round 1 answered (Q-261…Q-273, all as recommended), round 2 answered (Q-274…Q-283, all as recommended); record `docs/tasks/T11.md`, ADR 0007 and three glossary terms written; Q-284 answered as recommended and the record confirmed by the person. Compaction budget: 3 (2 used) |
-| **Last stable point** | `version/0.1.0` at `84cdb3c` (PR #6, T9, merged 2026-12-10 with the person's confirmation), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Last stable point** | `version/0.1.0` at `69ff213` (PR #7, T11, merged 2026-12-12 with the person's confirmation), CI green on Linux and Windows. `main` at `34a8c6d`. `spike/t1-footprint` and its worktree kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T11 code chunks (A1-B2d) done and reviewed (minors in `docs/records/pending.md`); `gw-opt-tokens` done and applied (P1-P3, P5; P4 is the person's, MCP in the client); retro `docs/records/retro-2026-12-12-t11.md` approved and applied (R1, R2, R4 in `pending.md`); next `reviewed.sh`, then the PR into `version/0.1.0`. Open: Q-291 (commit during a merge) waits; `P-zw43bv` open in `gw`; T8 minor for T41 (`rule::resolve`); flaky T7 Windows test in `docs/records/pending.md`. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8, T9 |
+| **Next step** | T11 merged (PR #7, `69ff213`, into `version/0.1.0`, CI green on Linux and Windows). Next: sweep task T42 (R2: four `session_merge.rs` minors, `another_check` exit-3 gap; id still to confirm), R1 (job.rs kills the whole process group; raise the job-strip 4 s guard), R4 for Galivelop-workflow; Windows runs of `workflow_check.rs` pending (`pending.md`). Open: Q-291; the person owes the "Pending outside the tests" checks of T4-T6, T37, T8, T9, T11 and P4 (MCP). |
 | **Check** | PR #6 CI green on `d5a9754` (check, versions, windows), 2026-12-10 |
 
 ## For the next release
