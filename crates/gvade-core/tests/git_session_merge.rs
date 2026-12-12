@@ -2,13 +2,12 @@
 
 mod common;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
 use common::{commit, git, repo, scratch, try_git, write};
-use gvade_core::git::merge::{MergeError, abort_merge, undoable_merge};
+use gvade_core::git::merge::{abort_merge, undoable_merge};
 use gvade_core::git::session_merge::{
     Left, SessionMergeError, merge_message, merge_session, mergeable, settle_merged_session,
 };
@@ -385,9 +384,11 @@ fn another_job_of_the_workspace_refuses_the_merge() {
 /// The real `merge-branch.sh`, whose python is `python3`, which Windows may not have.
 #[cfg(unix)]
 mod script {
+    use std::fs;
     use std::sync::mpsc;
     use std::time::Duration;
 
+    use gvade_core::git::merge::MergeError;
     use gvade_core::job::JobEvent;
 
     use super::*;
