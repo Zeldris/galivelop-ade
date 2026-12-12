@@ -380,3 +380,9 @@ What is still open; the log only points here. Add and remove items in this file.
 - (g) The header and git buttons stay enabled while a Changes action runs (refused with the reason, not greyed).
 - (h) POSSIBLE BUG for the trust code: with a relative `core.hooksPath=.git/test-hooks`, a workspace accept is refused with "trusted files changed: //worktree/.git/test-hooks (new)" even right after trusting; `sessions::git_trust` seems to label workspace-checkout paths `//worktree/...` that the recorded trust does not match.
 - (i) The cleanup row's Merge toggle and the not-allowed reason: the reason shows only after pressing Merge (design note).
+
+## T11 retro decisions (2026-12-12)
+
+- T11 follow-up (R1): check `job.rs` kills the whole process group a job spawns (a git hook's `sleep 60` survived Cancel), then raise the job strip test's 4 s guard.
+- Task T42 (R2, sweep, id to confirm with `handoff.py next-id`): clear the four `session_merge.rs` minors (A4a, A4c, B2c) and the `another_check` exit-3 gap in `check.rs`.
+- For Galivelop-workflow (R4): call-cap warning at 30 worker calls; `gw-reviewer` as the only review agent; the 9 open `merge-main.py` minors.
