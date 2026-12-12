@@ -2,6 +2,7 @@
 
 mod common;
 
+#[cfg(unix)]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
