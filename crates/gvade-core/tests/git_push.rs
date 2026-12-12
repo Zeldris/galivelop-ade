@@ -1,4 +1,5 @@
 //! Push and push as WIP, against a bare `origin` (T11, done-when 7).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

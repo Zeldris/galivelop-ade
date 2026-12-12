@@ -1,6 +1,7 @@
 //! The workspace's Changes view (T11 done-when 11, 13 and 18), headless, over real `git` in temporary folders: the
 //! header's count opens it where the file view is, it commits and rejects on the workspace checkout, and an untrusted
 //! workspace reads but acts on nothing.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 #[path = "../../gvade-core/tests/common/mod.rs"]
 mod common;

@@ -1,4 +1,5 @@
 //! Listing the repositories of a repos folder.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

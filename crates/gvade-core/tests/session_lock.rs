@@ -1,4 +1,5 @@
 //! Done-when 5 of T7: the lock of a running session's worktree, and stale locks offered, never undone alone.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

@@ -1,4 +1,5 @@
 //! Committing what is accepted in a session's worktree, and the prefilled message, on real repositories.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

@@ -1,4 +1,5 @@
 //! Reading files of a workspace (T4, done-when 7).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

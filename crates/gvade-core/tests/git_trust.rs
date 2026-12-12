@@ -1,5 +1,6 @@
 //! T11 done-when 12 (Q-263, Q-284): git operations other than status, branches and diffs need T8's gate, whose one
 //! list also holds the hooks folder `core.hooksPath` names inside the workspace and the workflow's files.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

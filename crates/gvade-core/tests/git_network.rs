@@ -1,4 +1,5 @@
 //! Environment of fetch and push, and their authentication failures.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use std::ffi::OsStr;
 use std::path::Path;

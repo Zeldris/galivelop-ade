@@ -1,4 +1,5 @@
 //! The file tree and its moves (T4, done-when 6).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

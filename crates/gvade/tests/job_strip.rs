@@ -1,4 +1,5 @@
 //! The job strip (T11 done-when 14 and 8), headless, over real `git` in temporary folders with a bare `origin`.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 // The same repositories as the core's tests.
 #[path = "../../gvade-core/tests/common/mod.rs"]

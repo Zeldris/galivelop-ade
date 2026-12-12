@@ -1,5 +1,6 @@
 //! Merging an ended session from the cleanup view and from its pane (T11 done-when 17, 18), headless, over real
 //! `git` and, in a workflow repo, the real `merge-branch.sh`.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 // The same repositories as the core's tests.
 #[path = "../../gvade-core/tests/common/mod.rs"]

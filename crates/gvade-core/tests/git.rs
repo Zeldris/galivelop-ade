@@ -1,4 +1,5 @@
 //! The subprocess implementation of `Git` against real repositories.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

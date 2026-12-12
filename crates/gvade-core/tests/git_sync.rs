@@ -1,4 +1,5 @@
 //! Fetch and bringing in, against a bare `origin` (T11, done-when 6).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

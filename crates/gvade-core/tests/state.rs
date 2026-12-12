@@ -1,4 +1,5 @@
 //! The app state file (`gvade.recent/2`, reading `/1`).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

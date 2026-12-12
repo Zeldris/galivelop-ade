@@ -1,4 +1,5 @@
 //! Accept, take back, reject and undo of a session's changes on real repositories, and the reason of each refusal.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

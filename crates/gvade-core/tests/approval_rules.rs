@@ -1,4 +1,5 @@
 //! T8 chunk A: the approval rules, their sources, the mapping of ACP requests and the personal-rule append.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use std::fs;
 use std::path::{Path, PathBuf};

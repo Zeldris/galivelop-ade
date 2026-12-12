@@ -1,5 +1,6 @@
 //! The actions of the Changes tab (T9 done-when 12-13): each button and key on files and hunks, Undo, the wait while
 //! a turn runs, and the refresh when a turn ends, on F5 and on window focus, with nothing stale left after it.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 #[path = "../../gvade-core/tests/common/mod.rs"]
 mod common;

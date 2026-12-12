@@ -1,5 +1,6 @@
 //! A checkout whose only change is the metrics ledger: refused naming it, and the ledger committed alone before a
 //! session is merged (T11, done-when 9, Q-290).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

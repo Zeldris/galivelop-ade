@@ -1,4 +1,5 @@
 //! The child process and JSON-RPC layers against a fake child: this binary run again.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod harness;
 

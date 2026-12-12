@@ -1,5 +1,6 @@
 //! The git state of the workspace in the header, headless, over real `git` in temporary folders (T11 done-when 13 and
 //! the refresh of 15). The window's focus event is played by writing the state that event writes.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 // The same repositories as the core's tests.
 #[path = "../../gvade-core/tests/common/mod.rs"]

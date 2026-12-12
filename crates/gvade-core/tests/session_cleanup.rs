@@ -1,4 +1,5 @@
 //! Done-when 9 of T7: what an ended session leaves behind, removing it, and worktrees nobody recorded.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

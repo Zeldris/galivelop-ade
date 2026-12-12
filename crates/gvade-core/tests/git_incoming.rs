@@ -1,6 +1,7 @@
 //! Q-289: an operation that would write files of the trust list's git group (the hooks folder inside the tree, the
 //! workflow's settings and scripts) is refused before it touches the tree, since git runs `post-checkout`,
 //! `post-merge` and `reference-transaction` from the folder it has just rewritten.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 #![cfg(unix)]
 
 mod common;

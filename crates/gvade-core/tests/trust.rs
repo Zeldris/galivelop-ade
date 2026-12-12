@@ -1,5 +1,6 @@
 //! The trust gate over temporary workspaces: the list per agent, folder hashes, the store, the comparison and the
 //! gate that joins them.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,4 +1,5 @@
 //! A session's changes read from real repositories: uncommitted hunks, accepted or pending, and session commits.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

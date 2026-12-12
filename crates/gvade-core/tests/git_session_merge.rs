@@ -1,4 +1,5 @@
 //! Merging an ended agent session into its base branch (T11, done-when 9).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

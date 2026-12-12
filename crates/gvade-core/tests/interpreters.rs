@@ -1,4 +1,5 @@
 //! Finding bash and python on a path made by the test.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use std::fs;
 use std::path::{Path, PathBuf};

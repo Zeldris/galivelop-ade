@@ -1,4 +1,5 @@
 //! The job runner: one job per workspace, lines, cancel of the whole process group.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use std::process::Command;
 

@@ -1,4 +1,5 @@
 //! Aborting a merge and undoing the ADE's last one (T11, done-when 8).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

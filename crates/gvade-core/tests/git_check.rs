@@ -1,4 +1,5 @@
 //! The check of a workflow repo as a job (T11, done-when 10).
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 mod common;
 

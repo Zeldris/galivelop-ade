@@ -1,6 +1,7 @@
 //! T8 E3 (Q-232): a workspace settings file whose content differs from what the trust dialog recorded is not read
 //! for approval rules, with a "not checked" notice and allow rules off, until it is trusted again; the personal file
 //! is always read.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use std::fs;
 use std::path::{Path, PathBuf};
