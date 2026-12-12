@@ -5,24 +5,40 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::SystemTime;
 
 use common::{commit, git, repo, scratch, write};
+use gvade_core::git::GitError;
+use gvade_core::trust::{Gate, GitGate, Shown, TrustProof, TrustStore, flatten};
+
+// What only the unix-only tests use: on Windows these would be unused imports, which clippy rejects.
+#[cfg(unix)]
 use gvade_core::changes::{self, Body, Checkout};
+#[cfg(unix)]
 use gvade_core::commit as committing;
+#[cfg(unix)]
 use gvade_core::git::branches::{
     create_branch, delete_branch, switch_branch, switch_remote_branch,
 };
+#[cfg(unix)]
 use gvade_core::git::check::run_check;
+#[cfg(unix)]
 use gvade_core::git::merge::{abort_merge, undo_merge};
+#[cfg(unix)]
 use gvade_core::git::push::{push, push_wip};
+#[cfg(unix)]
 use gvade_core::git::session_merge::merge_session;
+#[cfg(unix)]
 use gvade_core::git::sync::{Confirmation, bring_in_protected, bring_in_upstream, fetch};
-use gvade_core::git::{GitCli, GitError, Trust};
+#[cfg(unix)]
+use gvade_core::git::{GitCli, Trust};
+#[cfg(unix)]
 use gvade_core::interpreters::Lookup;
+#[cfg(unix)]
 use gvade_core::job::Jobs;
+#[cfg(unix)]
 use gvade_core::session::SessionRecord;
-use gvade_core::trust::{Gate, GitGate, Shown, TrustProof, TrustStore, flatten};
 
 /// A trust file in `dir` reading no home settings of the machine.
 fn store(dir: &Path) -> TrustStore {
