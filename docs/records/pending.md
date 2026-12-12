@@ -393,3 +393,10 @@ What is still open; the log only points here. Add and remove items in this file.
 - T11 `tests/session_merge.rs` (`another_dirty_path_does_not_offer_the_ledger_commit`): waits for "Merge failed" without checking why; an unrelated refusal (trust, missing session, Busy) also passes. Assert the plain Dirty text first. Also: `the_ledger_commit_is_disabled_once_the_workspace_is_untrusted` does not tell the cases apart (the core refuses anyway), and the fit test does not check overlap with the Merge or trust buttons.
 - T11 `model.rs:1067-1077`: `CommitLedger` runs the repo's commit hooks in the worker without attaching the output to a job, so the strip shows no output and Cancel does nothing; same gap in the branch actions. Hide Cancel for jobless actions or run the commit as a `GitJob`.
 - T11 observations: `session_merge.rs:152` doc line ~140 columns; `pane_alone` now also opens the workspace (changes the older fit tests' setup); the merge-test timeout went from 10 s to 60 s with no timing logged (a real hang costs a minute per wait); `strings::commit_ledger_named` has no doc comment.
+
+## T11 Windows runtime: tests gated to unix, run pending
+
+CI of PR #7 (6e5cde2) ran the Windows tests for the first time and six of T11's failed there; they are now `cfg(unix)` and **not tested on Windows** (the person or a Windows run checks them):
+
+- `crates/gvade/tests/workflow_check.rs` (whole file): the workflow's `check.sh` cannot create its lock under `.git/gw` on Windows ("make its folder writable: chmod u+w"), so Run check and its job strip have no Windows evidence. Whether `check.sh` should work from Git Bash on Windows is a question for Galivelop-workflow.
+- `crates/gvade/tests/workspace_changes.rs`, `show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters`: its clean filter is a `sh` line (`touch '…'; cat`); on Windows the file was not listed as modified. The trust gate itself is covered on unix.

@@ -337,6 +337,8 @@ fn press_starting(window: &mut Window, prefix: &str) {
     window.settle();
 }
 
+// The repository's clean filter is a `sh` line: unix only; the Windows run is pending (docs/records/pending.md).
+#[cfg(unix)]
 #[test]
 fn show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters() {
     let place = place();
