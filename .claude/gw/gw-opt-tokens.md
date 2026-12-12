@@ -27,6 +27,9 @@ the workflow once; from then on it belongs to the project.
   and `handoff.md` 7 (about 280k dragged): the rules exist (`--wait` in the background, records by section); keep them.
 - Fixed startup 18-33k tokens per call; unused MCP connectors are disconnected by the person in the client (Q-72).
 
+- T11: `model.rs` read 10 times and `docs/tasks/T11.md` 9 times in the main session (~350k dragged): briefs inline
+  their done-when group and the record is read by section (`grep -n '^#'`, then `sed -n`).
+
 ## Settings in force
 
 - Auto-compaction window: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in `.claude/settings.json`, 150000 since the phase 0.0
@@ -57,3 +60,6 @@ the workflow once; from then on it belongs to the project.
 - 2026-12-10, T9 (5 sessions on `t9-diff`, design to phase 1): main 287 calls, 25.5M input, average context 80-93k,
   ceilings 105-117k, 2 compactions (budget 2); subagents 564 calls, 34.0M; total 59.6M. Workers 18-71 calls. Retro
   `docs/records/retro-2026-12-10-t9.md`.
+- 2026-12-12, T11 (last session on `t11-git`, `10e22be8`): main 136 calls, 11.7M input, average context 86k, ceilings
+  ~107k, 2 compactions; subagents 465 calls, 31.3M (73 % of 43M); fixed startup 23.4k per call (27 % of main input).
+  Workers 31-88 calls; two opus `general-purpose` reviews instead of `gw-reviewer`. Retro in `docs/records/`.
