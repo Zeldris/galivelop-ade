@@ -386,3 +386,10 @@ What is still open; the log only points here. Add and remove items in this file.
 - T11 follow-up (R1): check `job.rs` kills the whole process group a job spawns (a git hook's `sleep 60` survived Cancel), then raise the job strip test's 4 s guard.
 - Task T42 (R2, sweep, id to confirm with `handoff.py next-id`): clear the four `session_merge.rs` minors (A4a, A4c, B2c) and the `another_check` exit-3 gap in `check.rs`.
 - For Galivelop-workflow (R4): call-cap warning at 30 worker calls; `gw-reviewer` as the only review agent; the 9 open `merge-main.py` minors.
+
+## T11 block review of the merge box ledger commit (6c1de81, 079da24): minor findings, not fixed
+
+- T11 `model.rs:1266`: `ledger_offer` is one global `Option<String>` without a doc comment; it is cleared only by a successful CommitLedger, a new MergeSession or `toggle_merge_box`. If the person commits the ledger from a terminal, the box keeps offering it and every press fails with `NoLedgerChange`; the offer also survives closing the workspace or forgetting the session. Clear it on `NoLedgerChange` and when the workspace or session goes away.
+- T11 `tests/session_merge.rs` (`another_dirty_path_does_not_offer_the_ledger_commit`): waits for "Merge failed" without checking why; an unrelated refusal (trust, missing session, Busy) also passes. Assert the plain Dirty text first. Also: `the_ledger_commit_is_disabled_once_the_workspace_is_untrusted` does not tell the cases apart (the core refuses anyway), and the fit test does not check overlap with the Merge or trust buttons.
+- T11 `model.rs:1067-1077`: `CommitLedger` runs the repo's commit hooks in the worker without attaching the output to a job, so the strip shows no output and Cancel does nothing; same gap in the branch actions. Hide Cancel for jobless actions or run the commit as a `GitJob`.
+- T11 observations: `session_merge.rs:152` doc line ~140 columns; `pane_alone` now also opens the workspace (changes the older fit tests' setup); the merge-test timeout went from 10 s to 60 s with no timing logged (a real hang costs a minute per wait); `strings::commit_ledger_named` has no doc comment.
