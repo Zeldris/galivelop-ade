@@ -97,6 +97,7 @@ impl Place {
         git(&clone, &["push", "--quiet", "origin", "main"]);
     }
 
+    #[cfg_attr(not(unix), allow(dead_code))]
     fn sha(&self, at: &Path, name: &str) -> String {
         git(at, &["rev-parse", name])
     }
@@ -317,6 +318,7 @@ fn the_result_stays_until_the_next_job_starts() {
     window.wait("Fetch done");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_model_keeps_only_the_last_lines_of_a_long_output() {
     let place = place();
@@ -334,8 +336,6 @@ fn the_model_keeps_only_the_last_lines_of_a_long_output() {
             &["config", "core.hooksPath", ".git/test-hooks"],
         );
     }
-    #[cfg(not(unix))]
-    return;
     place.trust();
     let mut model = Model::load(git_cli(), Some(place.state_file.clone()));
     model.set_trust(TrustGate::Store(place.store.clone()));
@@ -352,6 +352,7 @@ fn the_model_keeps_only_the_last_lines_of_a_long_output() {
 }
 
 /// The area of the label that reads exactly `text`.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn label_area(window: &Window, text: &str) -> Option<(f32, f32)> {
     window.runner.find(|node, element| {
         Label::try_downcast(element)
