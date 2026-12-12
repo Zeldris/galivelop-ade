@@ -22,6 +22,7 @@ const CONFIG_SCRIPT: &str = ".claude/gw/scripts/config.py";
 const CHECK_SCRIPT: &str = ".claude/gw/scripts/check.sh";
 
 /// How `check-green.sh` starts to say that it did not take the lock, before `<pid>, sha <sha>); …`.
+const REPLACING_STALE: &str = "CHECK FAILED: not run, another check is replacing a stale lock";
 const ANOTHER_RUNS: &str = "CHECK FAILED: not run, another check is running (pid ";
 
 /// The exit code of `check.sh` when the lock is taken.
@@ -41,18 +42,22 @@ pub struct CheckReport {
 /// `check.sh` did not run: another check holds the repository's lock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnotherCheck {
-    pub pid: u32,
+    /// The pid of that check; `None` when it is only replacing a stale lock and no owner is named.
+    pub pid: Option<u32>,
     /// The commit that check runs on, or `unknown`.
     pub commit: String,
 }
 
 impl fmt::Display for AnotherCheck {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "another check is running (pid {}, commit {})",
-            self.pid, self.commit
-        )
+        match self.pid {
+            Some(pid) => write!(
+                f,
+                "another check is running (pid {pid}, commit {})",
+                self.commit
+            ),
+            None => f.write_str("another check is replacing a stale lock"),
+        }
     }
 }
 
@@ -178,10 +183,16 @@ pub fn another_check(result: &JobResult) -> Option<AnotherCheck> {
         return None;
     }
     result.last_lines.iter().rev().find_map(|line| {
+        if line.starts_with(REPLACING_STALE) {
+            return Some(AnotherCheck {
+                pid: None,
+                commit: "unknown".to_owned(),
+            });
+        }
         let (pid, rest) = line.strip_prefix(ANOTHER_RUNS)?.split_once(", sha ")?;
         let (commit, _) = rest.split_once(')')?;
         Some(AnotherCheck {
-            pid: pid.parse().ok()?,
+            pid: Some(pid.parse().ok()?),
             commit: commit.to_owned(),
         })
     })

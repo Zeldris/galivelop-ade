@@ -4,7 +4,7 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## Pending
 
-- T11 (A3c review, minor): `another_check` in `crates/gvade-core/src/git/check.rs` does not recognise `check.sh`'s other exit-3 line ("another check is replacing a stale lock"), so that refusal comes back as a plain failed job (done-when 10). Also: `merge_made` reads HEAD after the job slot is freed.
+- T11 (A3c review, minor): `merge_made` reads HEAD after the job slot is freed.
 - T7: before opening a PR, run `clippy` for the Windows target too (`bash tools/cargo.sh clippy -p gvade-core --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`): an unused `mut` outside Unix reached PR #10's Windows run.
 - Public docs review, minor: `CHANGELOG.md` has a `0.0.0 (untagged)` heading with no link target; add one when `v0.0.0` or `v0.1.0` is tagged.
 - Public docs review, minor: `CHANGELOG.md` lists T8 as added while `docs/roadmap.md` on `version/0.1.0` still shows it `pending`; fix the roadmap row there.
@@ -326,7 +326,6 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## T11 A4a (merge a session): minor findings of the review
 
-- `session_merge.rs`: the Q-289 check and "nothing to merge" look at the sha resolved first, but `merge-branch.sh` merges the branch by name; a ref moved in between merges an unchecked tip (needs local write access to refs).
 - B2: `mergeable` does not run `refuse_changed_runs`, so Merge may show as available and then be refused (Q-289).
 - `merge-branch.sh` usually leaves worktree and branch of a Claude session: the Stop hook leaves the worktree's `docs/metrics/ledger.jsonl` uncommitted and `git worktree remove` refuses; no test covers a dirty worktree.
 
@@ -340,8 +339,8 @@ What is still open; the log only points here. Add and remove items in this file.
 
 - `session_merge.rs`: `commit_ledger` checks `jobs.running` once and registers no job, so a check or push can start while the commit's hooks run. B2 closes it (run it as a job of the workspace).
 - `workflow.rs` `ledger_rules`: an absolute `metrics.ledger` is read as relative and committed; `merge-main.py` refuses it.
-- `session_merge.rs`: the ledger path is a pathspec after `--`, so magic and globs still apply (`--literal-pathspecs`); a deleted or type-changed ledger is committed, which `stage-ledger` never does.
-- `session_merge.rs` `head_refs`: `git log` without `--no-show-signature` (not shown failing; same in `merge-main.py`).
+- `session_merge.rs`: a type-changed ledger is still committed (`Mark` has no type-change; `stage-ledger` never commits it). The deleted case and `--literal-pathspecs` are done (T42).
+- `merge-main.py` `git log` without `--no-show-signature` (the Rust `head_refs` is done, T42).
 - `tests/git_session_merge.rs`: the hook test runs `commit-msg` only, not the real `pre-commit`.
 
 ## T11 B1a (header git state): minor findings of the review

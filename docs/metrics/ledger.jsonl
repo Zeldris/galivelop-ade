@@ -2022,3 +2022,10 @@
 {"agent":"main","branch":"t11-git","cacheRead":84969,"cacheWrite":1093,"date":"2026-12-12","input":2,"model":"claude-sonnet-5-5","output":113,"recorded":"2026-12-12T10:46:01Z","refs":[],"session":"7e97a9d2"}
 {"agent":"main","branch":"t11-git","cacheRead":435597,"cacheWrite":2871,"date":"2026-12-12","input":12,"model":"claude-sonnet-5-5","output":2001,"recorded":"2026-12-12T10:54:14Z","refs":[],"session":"7e97a9d2"}
 {"agent":"main","branch":"t11-git","cacheRead":88933,"cacheWrite":1019,"date":"2026-12-12","input":2,"model":"claude-sonnet-5-5","output":264,"recorded":"2026-12-12T10:54:18Z","refs":[],"session":"7e97a9d2"}
+{"agent":"main","branch":"t11-git","cacheRead":1808877,"cacheWrite":20614,"date":"2026-12-12","input":38,"model":"claude-sonnet-5-5","output":7814,"recorded":"2026-12-12T11:27:54Z","refs":[],"session":"7e97a9d2"}
+{"agent":"main","branch":"t11-git","cacheRead":110566,"cacheWrite":896,"date":"2026-12-12","input":2,"model":"claude-sonnet-5-5","output":202,"recorded":"2026-12-12T11:27:57Z","refs":[],"session":"7e97a9d2"}
+{"agent":"main","branch":"t11-git","cacheRead":223493,"cacheWrite":793,"date":"2026-12-12","input":6,"model":"claude-sonnet-5-5","output":696,"recorded":"2026-12-12T11:40:39Z","refs":[],"session":"7e97a9d2"}
+{"agent":"main","branch":"t11-git","cacheRead":225030,"cacheWrite":752,"date":"2026-12-12","input":6,"model":"claude-sonnet-5-5","output":1070,"recorded":"2026-12-12T12:03:00Z","refs":[],"session":"7e97a9d2"}
+{"agent":"main","branch":"t11-git","cacheRead":226971,"cacheWrite":1697,"date":"2026-12-12","input":4,"model":"claude-sonnet-5-5","output":248,"recorded":"2026-12-12T12:03:02Z","refs":[],"session":"7e97a9d2"}
+{"agent":"gw-worker","branch":"t42-sweep","cacheRead":12800,"cacheWrite":14395,"date":"2026-12-12","input":4,"model":"claude-sonnet-5-5","output":359,"recorded":"2026-12-12T12:30:00Z","refs":[],"session":"6137b0e6"}
+{"agent":"main","branch":"t42-sweep","cacheRead":288553,"cacheWrite":29484,"date":"2026-12-12","input":12,"model":"claude-sonnet-5-5","output":3454,"recorded":"2026-12-12T12:30:00Z","refs":[],"session":"6137b0e6"}

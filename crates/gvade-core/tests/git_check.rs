@@ -235,7 +235,7 @@ mod script {
         let result = checked(&root, &theirs);
         let other = another_check(&result).expect("a refusal");
         assert_eq!(other.commit, commit);
-        let pid = other.pid;
+        let pid = other.pid.expect("a pid");
         assert_eq!(
             other.to_string(),
             format!("another check is running (pid {pid}, commit {commit})")
@@ -243,6 +243,22 @@ mod script {
         assert_eq!(theirs.last_check(&root), before);
         first.cancel();
         first.wait();
+    }
+
+    #[test]
+    fn a_check_replacing_a_stale_lock_is_named_as_another_check() {
+        let dir = scratch();
+        let root = project(dir.path(), "true");
+        set_check(&root, "true");
+        let mut result = checked(&root, &Jobs::new());
+        result.last_lines = vec![
+            "CHECK FAILED: not run, another check is replacing a stale lock (owner unknown); run this again in a moment."
+                .to_owned(),
+        ];
+        result.status = Some(std::os::unix::process::ExitStatusExt::from_raw(3 << 8));
+        let other = another_check(&result).expect("a refusal");
+        assert_eq!(other.pid, None);
+        assert_eq!(other.to_string(), "another check is replacing a stale lock");
     }
 
     #[test]
