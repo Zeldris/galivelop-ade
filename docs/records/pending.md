@@ -382,7 +382,6 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## T11 retro decisions (2026-12-12)
 
-- T11 follow-up (R1): check `job.rs` kills the whole process group a job spawns (a git hook's `sleep 60` survived Cancel), then raise the job strip test's 4 s guard.
 - Task T42 (R2, sweep, id to confirm with `handoff.py next-id`): clear the four `session_merge.rs` minors (A4a, A4c, B2c) and the `another_check` exit-3 gap in `check.rs`.
 - For Galivelop-workflow (R4): call-cap warning at 30 worker calls; `gw-reviewer` as the only review agent; the 9 open `merge-main.py` minors.
 
