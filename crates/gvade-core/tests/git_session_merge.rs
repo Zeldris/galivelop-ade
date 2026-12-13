@@ -508,6 +508,26 @@ mod script {
     }
 
     #[test]
+    fn a_deleted_ledger_is_not_offered_for_a_commit() {
+        let dir = scratch();
+        let (root, record) = project(dir.path(), "echo checked");
+        write(&root, "docs/metrics/ledger.jsonl", "{}\n");
+        commit(&root, "ledger");
+        fs::remove_file(root.join("docs/metrics/ledger.jsonl")).expect("removed");
+        let error = commit_ledger(
+            &GitCli::default(),
+            common::trusted(&root),
+            &Jobs::new(),
+            &record,
+        )
+        .expect_err("refused");
+        assert!(
+            matches!(error, SessionMergeError::Dirty { files: 1 }),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn a_cancelled_merge_keeps_the_session() {
         let dir = scratch();
         let (root, record) = project(dir.path(), "echo started >&2; touch ../held; sleep 60");

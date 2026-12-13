@@ -53,6 +53,8 @@ pub enum SessionMergeError {
     BranchGone { branch: String },
     /// The base branch holds every commit of the session's branch.
     NothingToMerge { branch: String },
+    /// The branch moved after it was checked: merging it by name would merge a tip nobody looked at.
+    BranchMoved { branch: String },
     /// The merge message is blank.
     EmptyMessage,
     /// The workflow's script cannot run.
@@ -100,6 +102,12 @@ impl fmt::Display for SessionMergeError {
             Self::BranchGone { branch } => write!(f, "the branch `{branch}` does not exist"),
             Self::NothingToMerge { branch } => {
                 write!(f, "there is nothing to merge: `{branch}` is already in")
+            }
+            Self::BranchMoved { branch } => {
+                write!(
+                    f,
+                    "the branch `{branch}` moved while the merge was prepared: try again"
+                )
             }
             Self::EmptyMessage => f.write_str("the merge message is empty"),
             Self::Interpreter(error) => error.fmt(f),
@@ -209,7 +217,8 @@ fn ledger_alone(root: &Path, changes: &[Change]) -> Option<String> {
     let [change] = changes else {
         return None;
     };
-    if change.old_path.is_some() || change.mark == Mark::Conflicted {
+    // A deleted ledger is not committed: `stage-ledger` never does.
+    if change.old_path.is_some() || matches!(change.mark, Mark::Conflicted | Mark::Deleted) {
         return None;
     }
     let rules = ledger_rules(root)?;
@@ -256,7 +265,13 @@ pub fn merge_session(
     let (base, sha) = to_merge(git, record, Trust::Trusted)?;
     refuse_changed_runs(git, root, "merge", Target::Merge(&sha))?;
     let command = if is_workflow_repo(root) {
-        script(git, root, lookup, &record.branch, message)?
+        let command = script(git, root, lookup, &record.branch, message)?;
+        // The script merges the branch by name: refuse if it is no longer the commit that was checked.
+        let branch = record.branch.clone();
+        if branch_tip(git, root, &branch)?.as_deref() != Some(sha.as_str()) {
+            return Err(SessionMergeError::BranchMoved { branch });
+        }
+        command
     } else {
         // As bringing in the upstream does: `mergeoptions` and `merge.autostash` of the person's configuration
         // could leave `HEAD` where it was, drop what comes in or hide a conflict.
@@ -350,11 +365,19 @@ pub fn commit_ledger(
         return Err(SessionMergeError::LedgerNeedsRefs { path });
     }
     let message = ledger_message(&rules, &ids, &record.branch);
-    run_for_ledger(git, root, &["add", "--", &path], "")?;
+    run_for_ledger(git, root, &["--literal-pathspecs", "add", "--", &path], "")?;
     run_for_ledger(
         git,
         root,
-        &["commit", "--quiet", "-F", "-", "--", &path],
+        &[
+            "--literal-pathspecs",
+            "commit",
+            "--quiet",
+            "-F",
+            "-",
+            "--",
+            &path,
+        ],
         &message,
     )?;
     let sha = git.read(root, &["rev-parse", "--verify", "HEAD"])?;
@@ -384,6 +407,7 @@ fn head_refs(git: &GitCli, root: &Path) -> Result<Vec<String>, GitError> {
         root,
         &[
             "log",
+            "--no-show-signature",
             "--first-parent",
             "--no-merges",
             "--format=%(trailers:key=Refs,valueonly)%x00",
