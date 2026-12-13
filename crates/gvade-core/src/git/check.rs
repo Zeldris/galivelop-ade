@@ -21,8 +21,9 @@ const CONFIG_SCRIPT: &str = ".claude/gw/scripts/config.py";
 /// Relative to the workspace root, with the slashes that bash reads on every platform.
 const CHECK_SCRIPT: &str = ".claude/gw/scripts/check.sh";
 
-/// How `check-green.sh` starts to say that it did not take the lock, before `<pid>, sha <sha>); …`.
+/// How `check-green.sh` starts to say that it found a stale lock and another check is replacing it.
 const REPLACING_STALE: &str = "CHECK FAILED: not run, another check is replacing a stale lock";
+/// How `check-green.sh` starts to say that it did not take the lock, before `<pid>, sha <sha>); …`.
 const ANOTHER_RUNS: &str = "CHECK FAILED: not run, another check is running (pid ";
 
 /// The exit code of `check.sh` when the lock is taken.
