@@ -1,21 +1,30 @@
-//! The empty terminal panel (T10), headless: it toggles, its height clamps and is kept in the state file.
+//! The terminal panel (T10), headless: it toggles, its height clamps and is kept in the state file, and each place
+//! has its own terminal in the brand colours.
 
 // The same repositories as the core's tests.
 #[path = "../../gvade-core/tests/common/mod.rs"]
 mod common;
 
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::*;
+use freya::engine::prelude::{Image, SkColor, raster_n32_premul};
 use freya::prelude::*;
+use freya::terminal::{TerminalBackend, TerminalError, TerminalHandle, TerminalOutput};
 use freya_testing::prelude::*;
 use gvade::model::{Model, SharedGit};
 use gvade::strings;
-use gvade::views::terminal_panel::{MAX_SHARE, MIN_HEIGHT, START_HEIGHT};
+use gvade::views::terminal_panel::{MAX_SHARE, MIN_HEIGHT, SCROLLBACK, START_HEIGHT, open, styled};
+use gvade::views::workspace::Workspace as WorkspaceView;
 use gvade_core::git::GitCli;
-use gvade_core::state::StateFile;
-use gvade_core::tokens::ESPACIO_56;
+use gvade_core::session::SessionRecord;
+use gvade_core::state::{AppState, StateFile};
+use gvade_core::terminal::Place;
+use gvade_core::tokens::{CLARO, ESPACIO_56, OSCURO, Rgba};
 use gvade_core::workspace::Workspace;
 use tempfile::TempDir;
 
@@ -156,4 +165,232 @@ fn the_height_clamps_at_both_ends_and_survives_a_restart() {
     assert_eq!(bounds(&again, strings::TERMINAL_PANEL), None);
     press_button(&mut again);
     assert!((height(&again) - kept).abs() < 0.5, "{}", height(&again));
+}
+
+/// The labels inside the panel that read `text`.
+fn titled(runner: &TestingRunner, text: &str) -> bool {
+    let panel = bounds(runner, strings::TERMINAL_PANEL).expect("panel");
+    runner
+        .find(|node, element| {
+            let area = node.layout().area;
+            Label::try_downcast(element)
+                .filter(|label| label.text == text && area.min_y() >= panel.1 - 0.5)
+                .filter(|_| area.max_y() <= panel.3 + 0.5)
+        })
+        .is_some()
+}
+
+/// The workspace screen over the model it hands back, which the test drives.
+fn driven(state_file: &StateFile) -> (TestingRunner, State<Model>) {
+    let shared = Rc::new(Cell::new(None));
+    let (handed, state_file) = (shared.clone(), state_file.clone());
+    let app = move || {
+        let model = gvade::use_model(&git_cli(), Some(&state_file));
+        handed.set(Some(model));
+        let tree_width = use_state(|| 240.);
+        let tree_hidden = use_state(|| false);
+        WorkspaceView {
+            tree_width,
+            tree_hidden,
+        }
+        .into_element()
+    };
+    let (mut runner, ()) = TestingRunner::new(app, SIZE.into(), |_| {}, 1.);
+    settle(&mut runner);
+    (runner, shared.get().expect("model"))
+}
+
+fn shown_terminal(model: State<Model>) -> (Place, TerminalHandle) {
+    let model = model.peek();
+    let (place, _) = model.terminal_place().expect("a place");
+    let started = model.terminal(&place).expect("started").clone();
+    (place, started.expect("runs"))
+}
+
+/// A workspace `alpha` with a session `work`, and a workspace `beta`, with `alpha` active.
+fn two_places() -> (TempDir, StateFile, PathBuf, PathBuf) {
+    let dir = scratch();
+    let root = |name| {
+        Workspace::open(&GitCli::default(), &repo(dir.path(), name))
+            .expect("opens")
+            .root
+    };
+    let (alpha, beta) = (root("alpha"), root("beta"));
+    let worktree = dir.path().join("work");
+    std::fs::create_dir(&worktree).expect("made");
+    let mut state = AppState::default();
+    state.open_workspace(beta.clone());
+    state.open_workspace(alpha.clone());
+    state.add_session(SessionRecord {
+        id: "one".to_owned(),
+        name: "work".to_owned(),
+        agent: "fake".to_owned(),
+        workspace_root: alpha.clone(),
+        worktree,
+        branch: "claude/work".to_owned(),
+        base_commit: "0".repeat(40),
+        base_branch: None,
+        created: std::time::UNIX_EPOCH,
+        ended: None,
+        state: None,
+        agent_session_id: None,
+    });
+    let state_file = StateFile::at(dir.path().join("config").join("recent.json"));
+    state_file.save(&state).expect("saved");
+    (dir, state_file, alpha, beta)
+}
+
+// A real shell, with the Unix `printf` and `sleep`.
+#[cfg(unix)]
+#[test]
+fn each_place_keeps_its_own_running_terminal_and_the_title_names_it() {
+    let (_dir, state_file, alpha, beta) = two_places();
+    let (mut runner, mut model) = driven(&state_file);
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    let (place, first) = shown_terminal(model);
+    assert_eq!(place, Place::Workspace(alpha.clone()));
+    assert!(titled(&runner, "alpha"));
+
+    model.write().open_session("one");
+    settle(&mut runner);
+    let (place, session) = shown_terminal(model);
+    assert!(matches!(place, Place::Session(_)), "{place:?}");
+    assert!(titled(&runner, "work"));
+    assert!(session != first);
+
+    model.write().switch(&beta);
+    settle(&mut runner);
+    assert!(titled(&runner, "beta"));
+    let (_, other) = shown_terminal(model);
+    assert!(other != first && other != session);
+
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    model.write().switch(&alpha);
+    settle(&mut runner);
+    // Closed and switched back: the shell and its reader are still running. The command sets the window title,
+    // which the echo of what is typed cannot do, and sleeps so that no prompt sets another.
+    first
+        .write(b"printf '\\033]0;alive-%s\\007' yes; sleep 30\r")
+        .expect("written");
+    let started = Instant::now();
+    while first.title().as_deref() != Some("alive-yes") {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "no answer: {:?}",
+            first.title()
+        );
+        runner.poll_n(Duration::from_millis(5), 1);
+    }
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    assert!(shown_terminal(model).1 == first);
+}
+
+#[test]
+fn a_folder_that_is_gone_says_why_and_no_place_is_handled() {
+    let (_dir, state_file, alpha, beta) = two_places();
+    std::fs::remove_dir_all(&alpha).expect("removed");
+    let (mut runner, mut model) = driven(&state_file);
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    let why = model
+        .peek()
+        .terminal(&Place::Workspace(alpha.clone()))
+        .and_then(|started| started.as_ref().err().cloned())
+        .expect("failed");
+    assert!(why.contains("does not exist"), "{why}");
+    assert!(titled(
+        &runner,
+        &format!("{} {why}", strings::TERMINAL_FAILED)
+    ));
+
+    model.write().close(&alpha);
+    model.write().close(&beta);
+    settle(&mut runner);
+    assert!(model.peek().terminal_place().is_none());
+    assert!(titled(&runner, strings::NO_TERMINAL_PLACE));
+}
+
+/// A program that writes `output` once and then stays.
+struct Script {
+    output: Vec<u8>,
+    kept: Option<TerminalOutput>,
+}
+
+impl TerminalBackend for Script {
+    fn start(&mut self, output: TerminalOutput) -> Result<(), TerminalError> {
+        output.write(self.output.clone())?;
+        self.kept = Some(output);
+        Ok(())
+    }
+
+    fn write(&mut self, _data: &[u8]) -> Result<(), TerminalError> {
+        Ok(())
+    }
+
+    fn resize(&mut self, _rows: u16, _cols: u16) {}
+}
+
+/// Mounts the styled terminal of a [`Script`] writing `output`; hands back the terminal and its cell size.
+fn scripted(
+    output: Vec<u8>,
+    brand: gvade_core::tokens::Terminal,
+) -> (TestingRunner, TerminalHandle, (f32, f32)) {
+    let handle = Rc::new(RefCell::new(None));
+    let cell = Rc::new(Cell::new((0., 0.)));
+    let (handed, measured) = (handle.clone(), cell.clone());
+    let app = move || {
+        let terminal = use_hook(|| {
+            let script = Script {
+                output: output.clone(),
+                kept: None,
+            };
+            let terminal = open(script).expect("starts");
+            *handed.borrow_mut() = Some(terminal.clone());
+            terminal
+        });
+        let measured = measured.clone();
+        styled(terminal, brand)
+            .on_measured(move |size| measured.set(size))
+            .into_element()
+    };
+    let (mut runner, ()) = TestingRunner::new(app, SIZE.into(), |_| {}, 1.);
+    settle(&mut runner);
+    let terminal = handle.borrow().clone().expect("mounted");
+    (runner, terminal, cell.get())
+}
+
+fn pixel(runner: &mut TestingRunner, at: (f32, f32)) -> SkColor {
+    let image = Image::from_encoded(runner.render()).expect("decodes");
+    let mut surface = raster_n32_premul((SIZE.0 as i32, SIZE.1 as i32)).expect("surface");
+    surface.canvas().draw_image(&image, (0, 0), None);
+    let pixels = surface.peek_pixels().expect("pixels");
+    pixels.get_color((at.0 as i32, at.1 as i32))
+}
+
+fn sk(c: Rgba) -> SkColor {
+    SkColor::from_argb(c.a, c.r, c.g, c.b)
+}
+
+#[test]
+fn cells_and_cursor_are_painted_with_the_brand_of_each_theme() {
+    for theme in [OSCURO, CLARO] {
+        let brand = theme.terminal;
+        // A green cell, then the cursor on the next one.
+        let (mut runner, _terminal, (wide, tall)) = scripted(b"\x1b[42m \x1b[0m".to_vec(), brand);
+        let middle = |column: f32| ((column + 0.5) * wide, tall / 2.);
+        assert_eq!(pixel(&mut runner, middle(0.)), sk(brand.ansi[2]));
+        assert_eq!(pixel(&mut runner, middle(1.)), sk(brand.cursor));
+        assert_eq!(pixel(&mut runner, middle(3.)), sk(brand.background));
+    }
+}
+
+#[test]
+fn the_scrollback_keeps_five_thousand_lines() {
+    let lines = "x\r\n".repeat(SCROLLBACK + 100).into_bytes();
+    let (_runner, terminal, _) = scripted(lines, OSCURO.terminal);
+    assert_eq!(SCROLLBACK, 5_000);
+    assert_eq!(terminal.term().history_size(), SCROLLBACK);
 }

@@ -12,16 +12,18 @@ pub fn color(c: Rgba) -> Color {
 }
 
 /// The palette of the terminal panel, from the `terminal` tokens of a theme.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the terminal panel (T10, chunk C1)")
-)]
 pub fn terminal_palette(terminal: Terminal) -> Palette {
     Palette {
         ansi: terminal.ansi.map(color),
         cursor: color(terminal.cursor),
         cursor_text: color(terminal.cursor_text),
     }
+}
+
+/// The selection of the terminal panel: the token, see-through, because the widget paints it over the text.
+pub fn terminal_selection(terminal: Terminal) -> Color {
+    // brand: allowed, only the opacity changes, so that the selected text stays readable
+    color(terminal.selection_background).with_a(0x80)
 }
 
 /// Builds Freya's shadow from the `sombra` token, the only shadow of the brand.

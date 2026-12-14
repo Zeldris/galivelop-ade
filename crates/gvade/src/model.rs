@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use freya::terminal::TerminalHandle;
 use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::changes::ActionError;
@@ -46,6 +47,7 @@ use gvade_core::job::{Job as GitJob, JobError, JobEvent, Jobs};
 use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
+use gvade_core::terminal::Place;
 use gvade_core::tree::{self, Kind, Move, Tree, TreeState};
 use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
@@ -1233,6 +1235,8 @@ pub struct Model {
     saved: AppState,
     /// Whether the terminal panel is open; it starts closed and is not saved.
     terminal_open: bool,
+    /// The terminal of each place that was shown, or why it did not start; kept while the panel is closed.
+    terminals: HashMap<Place, Result<TerminalHandle, String>>,
     screen: Screen,
     sessions: BTreeMap<PathBuf, OpenWorkspace>,
     presences: BTreeMap<PathBuf, Presence>,
@@ -1491,6 +1495,7 @@ impl Model {
             saved,
             state,
             terminal_open: false,
+            terminals: HashMap::new(),
             screen: Screen::Workspace,
             closing: None,
             exiting: false,
@@ -2147,6 +2152,29 @@ impl Model {
     /// Opens or closes the terminal panel (Ctrl+` and the job strip's button).
     pub fn toggle_terminal(&mut self) {
         self.terminal_open = !self.terminal_open;
+    }
+
+    /// The place whose terminal the panel shows, with its name: the open session's worktree, else the active
+    /// workspace's root; `None` with neither.
+    pub fn terminal_place(&self) -> Option<(Place, &str)> {
+        let session = self
+            .opened_session()
+            .and_then(|open| self.state.session(&open.id));
+        if let Some(record) = session {
+            return Some((Place::Session(record.worktree.clone()), &record.name));
+        }
+        let open = self.active()?;
+        Some((Place::Workspace(open.root.clone()), &open.name))
+    }
+
+    /// The terminal of `place`, or why it did not start; `None` until it is shown for the first time.
+    pub fn terminal(&self, place: &Place) -> Option<&Result<TerminalHandle, String>> {
+        self.terminals.get(place)
+    }
+
+    /// Keeps what starting the terminal of `place` came to.
+    pub fn add_terminal(&mut self, place: Place, started: Result<TerminalHandle, String>) {
+        self.terminals.insert(place, started);
     }
 
     /// Remembers the height of the terminal panel, in logical pixels.
