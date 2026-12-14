@@ -137,6 +137,75 @@ fn nothing_accepted_on_a_branch_without_commits_is_refused() {
     assert!(matches!(error, CommitError::NothingAccepted), "{error:?}");
 }
 
+/// Starts a merge of `side` into the checkout at `root` that stops on a conflict in `readme.txt`.
+fn conflicted_merge(root: &Path) {
+    git(root, &["switch", "--quiet", "-c", "side"]);
+    write(root, "readme.txt", "theirs\n");
+    commit(root, "theirs");
+    git(root, &["switch", "--quiet", "-"]);
+    write(root, "readme.txt", "ours\n");
+    commit(root, "ours");
+    let status = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["merge", "--quiet", "side"])
+        .output()
+        .expect("git runs")
+        .status;
+    assert!(!status.success(), "the merge must conflict");
+}
+
+#[test]
+fn a_merge_resolved_to_head_is_concluded() {
+    let temp = scratch();
+    let root = repo(temp.path(), "repo");
+    conflicted_merge(&root);
+    write(&root, "readme.txt", "ours\n");
+    git(&root, &["add", "readme.txt"]);
+    let theirs = git(&root, &["rev-parse", "side"]);
+
+    commit::commit(&cli(), common::trusted(&root), &root, "Merge side").expect("a commit");
+
+    assert_eq!(git(&root, &["rev-parse", "HEAD^2"]), theirs);
+    assert_eq!(git(&root, &["diff", "HEAD^1", "HEAD"]), "");
+    assert!(!root.join(".git/MERGE_HEAD").exists());
+}
+
+#[test]
+fn a_merge_resolved_to_head_is_concluded_in_a_linked_worktree() {
+    let temp = scratch();
+    let main = repo(temp.path(), "repo");
+    let root = temp.path().join("linked");
+    let path = root.to_str().expect("a path");
+    git(&main, &["worktree", "add", "--quiet", "-b", "work", path]);
+    conflicted_merge(&root);
+    write(&root, "readme.txt", "ours\n");
+    git(&root, &["add", "readme.txt"]);
+    let theirs = git(&root, &["rev-parse", "side"]);
+
+    commit::commit(&cli(), common::trusted(&root), &root, "Merge side").expect("a commit");
+
+    assert_eq!(git(&root, &["rev-parse", "HEAD^2"]), theirs);
+}
+
+#[test]
+fn a_merge_with_unresolved_conflicts_is_refused_by_git() {
+    let temp = scratch();
+    let root = repo(temp.path(), "repo");
+    conflicted_merge(&root);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+
+    let error =
+        commit::commit(&cli(), common::trusted(&root), &root, "Merge side").expect_err("refused");
+
+    let CommitError::Refused { output } = error else {
+        panic!("{error:?}");
+    };
+    // The line git lists each unmerged path with; its message is in the language of the person.
+    assert!(output.contains("U\treadme.txt"), "{output}");
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+    assert!(root.join(".git/MERGE_HEAD").exists());
+}
+
 fn log_with_task(task: &str) -> String {
     format!(
         "# Log\n\n## Current state\n\n| Field | Value |\n|---|---|\n| **Branch** | `t9` |\n| **Phase / task** | {task} |\n"
