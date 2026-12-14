@@ -2719,3 +2719,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) Yes: once the palette patch works and is tested, the agent opens an issue on Freya's GitHub with the person's gh account proposing the palette setter, and links it from ADR 0006; the pull request follows only if the maintainers want it. b) The person sends it themselves; the agent leaves the text in docs/records. c) Nothing upstream
 - Answer: a
 - Answered: 2026-12-14
+
+## Q-303
+- Refs: T10
+- Status: open
+- Asked: 2026-12-14
+- Question: Ctrl+` (abrir el terminal) se compara por carácter y en teclado español ` es tecla muerta, así que puede no dispararse. ¿Acepto también la tecla física?
+- Recommendation: Sí: en C2, aceptar también la tecla física (Code::Backquote) y probarlo en la Deck
