@@ -1,0 +1,116 @@
+//! The shell choice and the command of a place's terminal (T10, done-when 6-7). Both systems run on any machine.
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use gvade_core::terminal::{
+    Os, Place, TerminalError, path_lookup, shell_command, shell_command_from_env, shell_program,
+};
+
+fn vars<'a>(set: &'a [(&str, &str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
+    move |name| {
+        set.iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| OsString::from(value))
+    }
+}
+
+fn found<'a>(names: &'a [&str]) -> impl Fn(&str) -> Option<PathBuf> + 'a {
+    move |name| {
+        names
+            .contains(&name)
+            .then(|| Path::new("found").join(format!("{name}.exe")))
+    }
+}
+
+#[test]
+fn unix_runs_shell_else_sh() {
+    let run = |set: &[(&str, &str)]| shell_program(Os::Unix, vars(set), found(&[])).unwrap();
+    assert_eq!(
+        run(&[("SHELL", "/usr/bin/fish")]),
+        Path::new("/usr/bin/fish")
+    );
+    assert_eq!(run(&[("SHELL", "")]), Path::new("/bin/sh"));
+    assert_eq!(run(&[]), Path::new("/bin/sh"));
+}
+
+#[test]
+fn windows_prefers_pwsh_then_powershell_then_comspec() {
+    let set: &[(&str, &str)] = &[("COMSPEC", "cmd.exe"), ("SHELL", "/usr/bin/fish")];
+    let run = |names: &[&str]| shell_program(Os::Windows, vars(set), found(names)).unwrap();
+    assert_eq!(run(&["powershell", "pwsh"]), Path::new("found/pwsh.exe"));
+    assert_eq!(run(&["powershell"]), Path::new("found/powershell.exe"));
+    assert_eq!(run(&[]), Path::new("cmd.exe"));
+}
+
+#[test]
+fn windows_without_any_shell_is_an_error() {
+    for set in [&[][..], &[("COMSPEC", "")][..]] {
+        assert_eq!(
+            shell_program(Os::Windows, vars(set), found(&[])),
+            Err(TerminalError::NoShell)
+        );
+    }
+}
+
+#[test]
+fn path_lookup_finds_exe_names_and_nothing_without_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("pwsh.exe");
+    fs::write(&program, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let on_path = path_lookup(Os::Windows, Some(dir.path().into()));
+    assert_eq!(on_path("pwsh"), Some(program));
+    assert_eq!(on_path("powershell"), None);
+    assert_eq!(path_lookup(Os::Windows, None)("pwsh"), None);
+}
+
+#[test]
+fn command_starts_in_the_place_with_the_terminal_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().to_path_buf();
+    for place in [
+        Place::Workspace(folder.clone()),
+        Place::Session(folder.clone()),
+    ] {
+        let command = shell_command(&place, Os::Unix, vars(&[]), found(&[])).unwrap();
+        assert_eq!(command.program, Path::new("/bin/sh"));
+        assert!(command.args.is_empty());
+        assert_eq!(command.cwd, folder);
+        assert_eq!(
+            command.env,
+            [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")]
+                .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+        );
+    }
+    let command = shell_command_from_env(&Place::Workspace(folder.clone())).unwrap();
+    assert_eq!(command.cwd, folder);
+}
+
+#[test]
+fn a_missing_folder_or_a_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    fs::write(&file, "").unwrap();
+    let run = |path: &Path| {
+        shell_command(
+            &Place::Session(path.to_path_buf()),
+            Os::Unix,
+            vars(&[]),
+            found(&[]),
+        )
+    };
+    for path in [dir.path().join("gone"), file.join("below")] {
+        // Windows names a path below a file as not found too.
+        assert_eq!(run(&path), Err(TerminalError::FolderNotFound { path }));
+    }
+    assert_eq!(
+        run(&file),
+        Err(TerminalError::NotAFolder { path: file.clone() })
+    );
+}
