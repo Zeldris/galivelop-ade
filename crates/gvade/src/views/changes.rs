@@ -133,6 +133,7 @@ impl Component for ChangesTab {
                 workspace: false,
             },
             accepted,
+            concludes_merge: false,
         });
         rect()
             .expanded()
@@ -156,6 +157,8 @@ impl Component for ChangesTab {
 struct CommitBar {
     controls: Controls,
     accepted: usize,
+    /// A commit would conclude a merge, so it needs nothing accepted.
+    concludes_merge: bool,
 }
 
 impl Component for CommitBar {
@@ -163,11 +166,12 @@ impl Component for CommitBar {
         let controls = &self.controls;
         let draft = controls.model.read().commit_box(&controls.id);
         let blank = draft.message.trim().is_empty();
-        let ready = controls.idle() && self.accepted > 0 && !blank;
+        let nothing = self.accepted == 0 && !self.concludes_merge;
+        let ready = controls.idle() && !nothing && !blank;
         // Why it waits; a running turn is said above the changes.
         let why = if draft.committing {
             Some(strings::COMMITTING)
-        } else if self.accepted == 0 {
+        } else if nothing {
             Some(strings::COMMIT_NOTHING)
         } else {
             blank.then_some(strings::COMMIT_BLANK)
@@ -1074,7 +1078,7 @@ impl Component for WorkspaceChanges {
         let mut model = use_consume::<State<Model>>();
         let id = Model::workspace_key(&self.root);
         let status = model.read().changes_status(&id);
-        let mut loaded = use_state(|| None::<Result<(Rc<Changes>, usize), String>>);
+        let mut loaded = use_state(|| None::<Result<(Rc<Changes>, usize, bool), String>>);
         let seen = use_hook(|| Rc::new(Cell::new(None::<(u64, bool)>)));
         let latest = use_hook(|| Rc::new(Cell::new(0_u64)));
         let stale = seen
@@ -1099,19 +1103,24 @@ impl Component for WorkspaceChanges {
                     };
                     let uncommitted = changes::uncommitted(&git, &root, trust)
                         .map_err(|error| error.to_string())?;
-                    let accepted = if untrusted {
-                        0
+                    let (accepted, merge) = if untrusted {
+                        (0, false)
                     } else {
-                        commit::accepted_files(&git, &root).map_err(|error| error.to_string())?
+                        (
+                            commit::accepted_files(&git, &root)
+                                .map_err(|error| error.to_string())?,
+                            commit::concludes_merge(&git, &root)
+                                .map_err(|error| error.to_string())?,
+                        )
                     };
                     let prefill = commit::prefilled_message(&root);
-                    Ok::<_, String>((uncommitted, accepted, prefill))
+                    Ok::<_, String>((uncommitted, accepted, merge, prefill))
                 })
                 .await;
                 if latest.get() == mine
                     && let Some(mut slot) = loaded.try_write()
                 {
-                    *slot = Some(read.map(|(uncommitted, accepted, prefill)| {
+                    *slot = Some(read.map(|(uncommitted, accepted, merge, prefill)| {
                         if let Some(mut model) = model.try_write() {
                             model.offer_commit_message(&id, prefill);
                         }
@@ -1123,7 +1132,7 @@ impl Component for WorkspaceChanges {
                                 commits: Vec::new(),
                             },
                         };
-                        (Rc::new(changes), accepted)
+                        (Rc::new(changes), accepted, merge)
                     }));
                 }
             });
@@ -1145,8 +1154,8 @@ impl Component for WorkspaceChanges {
             Some(Err(error)) => {
                 text(strings::changes_failed(error), LETRA_85, OSCURO.tinta).into_element()
             }
-            Some(Ok((changes, count))) => {
-                accepted = Some(*count);
+            Some(Ok((changes, count, merge))) => {
+                accepted = Some((*count, *merge));
                 ChangesView {
                     worktree: self.root.clone(),
                     changes: changes.clone(),
@@ -1157,9 +1166,10 @@ impl Component for WorkspaceChanges {
         };
         let bar = accepted
             .filter(|_| !status.untrusted)
-            .map(|accepted| CommitBar {
+            .map(|(accepted, concludes_merge)| CommitBar {
                 controls: controls(),
                 accepted,
+                concludes_merge,
             });
         let back = action(strings::CLOSE_CHANGES, move || {
             model.write().close_changes_view()

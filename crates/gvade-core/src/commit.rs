@@ -15,7 +15,7 @@ use crate::workflow;
 /// Why a commit was not made.
 #[derive(Debug)]
 pub enum CommitError {
-    /// The index holds nothing that differs from `HEAD`; git was not run.
+    /// The index holds nothing that differs from `HEAD` and no merge is in progress; git was not run.
     NothingAccepted,
     /// `git commit` ran and failed, a refusing hook among the reasons; `output` is what it printed, standard output
     /// then standard error, so the hook's own words are there.
@@ -52,7 +52,8 @@ impl From<GitError> for CommitError {
 }
 
 /// Commits what is accepted (the index) in the worktree at `root` with `message`, and gives the new commit's full
-/// sha. Nothing accepted is refused before git runs; a hook's refusal comes back with its output. The hooks run
+/// sha. Nothing accepted is refused before git runs, unless a merge is in progress: git then concludes it even when
+/// its content equals `HEAD`, and refuses it while paths are unmerged. A hook's refusal comes back with its output. The hooks run
 /// with the person's environment, not the query-only settings of the other git calls, and the message goes through
 /// standard input, so its length is not bound by the command line.
 pub fn commit(
@@ -62,7 +63,7 @@ pub fn commit(
     message: &str,
 ) -> Result<String, CommitError> {
     trust.allows(root)?;
-    if !has_accepted(git, root)? {
+    if !has_accepted(git, root)? && !merging(git, root)? {
         return Err(CommitError::NothingAccepted);
     }
     let output = git.run_with_hooks(root, &["commit", "--quiet", "-F", "-"], message.as_bytes())?;
@@ -96,6 +97,18 @@ pub fn accepted_files(git: &GitCli, root: &Path) -> Result<usize, GitError> {
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
         .count())
+}
+
+/// Whether a commit made now would conclude a merge: one is in progress and no path is unmerged.
+pub fn concludes_merge(git: &GitCli, root: &Path) -> Result<bool, GitError> {
+    Ok(merging(git, root)?
+        && git
+            .read(root, &["ls-files", "--unmerged", "-z"])?
+            .is_empty())
+}
+
+fn merging(git: &GitCli, root: &Path) -> Result<bool, GitError> {
+    Ok(git.git_path(root, "MERGE_HEAD")?.exists())
 }
 
 /// Whether the index differs from `HEAD` (from the empty tree on a branch without commits).
