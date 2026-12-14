@@ -410,3 +410,10 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T10 `gvade_core::terminal`, Windows, not run there (CI runs the core on Windows only for what `check` covers; the PATH lookup is injected in tests): the person checks on their Windows machine that pwsh installed by MSI and from the Store (app execution alias in `WindowsApps`, `is_file()` may not see it), Windows PowerShell alone and `%COMSPEC%` alone each start a terminal.
 - T10 `Place` (`terminal.rs`) hashes the path as given: build it only from `Workspace.root` or `SessionRecord.worktree`, or two spellings of one folder get two terminals.
 - T10 Windows with no `pwsh`, no `powershell` and empty or unset `COMSPEC` returns `TerminalError::NoShell` (not decided in Q-294; no `cmd.exe` fallback).
+
+## T10 chunk A2 (2026-12-14): minor findings of the review, not fixed
+
+- T10 palette test (`theme.rs`) only goes through `map_ansi_color_with`: chunk C1 adds a headless test that mounts `Terminal` with `.palette(...)` and checks the painted colour of a cell and the cursor (`element.rs`, `rendering.rs` wiring); the `cursor_text` assertion only reads back our own conversion.
+- T10 done-when 3 asks for `red-without-fix.sh`: against the unpatched crate it only fails to compile, so the red run was a manual mutation of the vendored `map_ansi_color_with` with no recorded diff or commit (record, "Measurements").
+- T10 "upstream issue not filed yet" (ADR 0006, `vendor/freya-terminal/PATCH.md`) carries no date: true on 2026-12-14; done-when 17 replaces it with the link.
+- T10 record sizes mix units (1.39 MB is 10^6 bytes; the 30.6 MB of ADR 0006 looks like MiB), and the "with terminal" build used uncommitted code: done-when 16 measures again with the real panel.
