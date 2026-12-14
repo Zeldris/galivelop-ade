@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t11-git`, cut from `origin/version/0.1.0` plus the T9 log commits. `t9-diff`, `t8-approvals` and `t7-sessions` can be deleted |
-| **Phase / task** | `0.1` (shell). T4-T9 and T37 done and in `version/0.1.0`. **T11 in progress** (git basics): design round 1 answered (Q-261…Q-273, all as recommended), round 2 answered (Q-274…Q-283, all as recommended); record `docs/tasks/T11.md`, ADR 0007 and three glossary terms written; Q-284 answered as recommended and the record confirmed by the person. Compaction budget: 3 (2 used) |
+| **Branch** | `t11-merge-head`, from `t42-sweep` (merged by PR #8; same tree plus log commits). Goes back by PR into `version/0.1.0` |
+| **Phase / task** | `0.1` (shell). T4-T9, T37 and T42's sweep done; T11 merged (PR #7) with Q-291 answered **a**: fixing it here, then T11 is closed. Next task: **T10** (terminal pane), chosen by the person 2026-12-14; it starts with design. Compaction budget: 1 |
 | **Last stable point** | `version/0.1.0` at `84cdb3c` (PR #6, T9, merged 2026-12-10 with the person's confirmation), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T42 merged (PR #8, `3db73f4`); R1 checked, nothing to fix. R4 sent to `gw` as Petición P-tj55jk (2026-12-13): wait for its Entrega in `gvsd inbox`, verify it, `gvsd close P-tj55jk`, then `gw-update`. Left in `pending.md`: type-changed ledger, `commit_ledger` as a job (B2), `merge-main.py` signature, `merge_made`; P3 of the T42 retro deferred. Open: Q-291; the person owes the "Pending outside the tests" checks of T4-T6, T37, T8, T9, T11 and P4 (MCP). |
+| **Next step** | Fix Q-291 (commit concludes a merge while `MERGE_HEAD` exists), review, mark T11 done in the roadmap and its record, PR into `version/0.1.0`; then T10 design (recommend Opus high). Waiting apart: Petición P-tj55jk (`gw`, sent 2026-12-13): on its Entrega verify, `gvsd close P-tj55jk`, `gw-update`. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8, T9, T11 and P4 (MCP). |
 | **Check** | PR #6 CI green on `d5a9754` (check, versions, windows), 2026-12-10 |
 
 ## For the next release
