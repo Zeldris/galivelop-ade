@@ -15,6 +15,9 @@ plus `LICENSE` (Freya's `LICENSE.md` at that commit; the published crate ships n
 Without the setter the crate behaves as published. 256-colour indices 0-15 use the same palette. Upstream formatting
 is kept: do not reformat.
 
+The palette has no bold or dim colour variants: the published crate applies neither (`src/cell.rs` reads only the
+inverse style flag).
+
 ## Why
 
 0.5.4 hardcodes the 16 ANSI colours and draws the cursor in the foreground colour, and the ADE needs the brand
