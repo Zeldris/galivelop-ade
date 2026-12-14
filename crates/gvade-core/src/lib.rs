@@ -43,6 +43,9 @@ pub mod state;
 #[rustfmt::skip]
 pub mod tokens;
 
+/// The shell of the terminal panel and the command that starts it in a place (T10).
+pub mod terminal;
+
 /// How long ago a commit was, as a unit and a count.
 pub mod time;
 
