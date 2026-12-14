@@ -2728,3 +2728,10 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Sí: en C2, aceptar también la tecla física (Code::Backquote) y probarlo en la Deck
 - Answer: ok
 - Answered: 2026-12-14
+
+## Q-304
+- Refs: T10
+- Status: open
+- Asked: 2026-12-14
+- Question: La selección del terminal queda semitransparente (50 %), porque el componente la pinta encima del texto; el color selection_text de la marca no se usa. ¿Vale así?
+- Recommendation: Sí: opaca taparía las letras y la alternativa es modificar código de terceros

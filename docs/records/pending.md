@@ -424,3 +424,8 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T10 Ctrl+\` matches `Key::Character` only, without Shift: on a layout where \` is a dead key (Spanish) or needs Shift (German) it may never fire; chunk C2 (keys) and the person's keyboard check it.
 - T10 the Terminal button of the job strip also shows with no active workspace; chunk C1b handles a panel with no place.
 - T10 the job strip button and the panel title share the accessible name "Terminal" (`tests/terminal_panel.rs` looks the button up by it); C1b names the title after the place.
+
+## T10 chunk C1b (2026-12-14): review observations not fixed
+
+- T10 `views/terminal_panel.rs` takes `OSCURO.terminal` directly, so the terminal follows the theme only while the app is dark-only; read the theme from the model when a light theme lands.
+- T10 the title test of `tests/terminal_panel.rs` runs the person's `$SHELL` with a POSIX command (`printf`, `sleep`): it fails under a non-POSIX shell.
