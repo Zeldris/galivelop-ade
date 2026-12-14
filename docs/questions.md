@@ -2668,42 +2668,54 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-297
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-14
 - Question: How many terminals can each place (workspace root, session worktree) have?
 - Recommendation: a) One terminal per place in T10 (the workspace root and each session worktree); several terminals per place with tabs is a later task. b) Tabs of several terminals per place now
+- Answer: a
+- Answered: 2026-12-14
 
 ## Q-298
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-14
 - Question: What happens when the shell exits (exit, Ctrl+D, a crash)?
 - Recommendation: a) The panel keeps the last screen, adds a line 'The shell ended' and a Restart action (button, or Enter while the panel has focus); nothing restarts by itself. b) Close the panel when the shell ends. c) Restart the shell at once
+- Answer: a
+- Answered: 2026-12-14
 
 ## Q-299
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-14
 - Question: What happens to live terminals when the ADE closes?
 - Recommendation: a) Closing the ADE ends every terminal (hang-up to the shell's process group, killed after a short grace) without asking; the close confirmation keeps asking only for a running turn or a held permission. b) Add live terminals to the close confirmation
+- Answer: a
+- Answered: 2026-12-14
 
 ## Q-300
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-14
 - Question: What happens to a session's terminal when its worktree is removed?
 - Recommendation: a) Removing a session's worktree (cleanup, Forget after merge) ends that session's terminal first, and the confirmation says so in one line; on Windows a shell inside the folder would block the removal. b) Refuse to remove while the terminal lives
+- Answer: a
+- Answered: 2026-12-14
 
 ## Q-301
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-14
 - Question: Is the terminal panel shown at start, and how is it found besides Ctrl+`?
 - Recommendation: a) Closed at start; opened with Ctrl+` or a Terminal button at the right end of the job strip; open or closed is not remembered between runs, the height is. b) Remember open or closed per workspace
+- Answer: a
+- Answered: 2026-12-14
 
 ## Q-302
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-14
 - Question: May the agent propose the palette setter upstream to Freya from the person's GitHub account?
 - Recommendation: a) Yes: once the palette patch works and is tested, the agent opens an issue on Freya's GitHub with the person's gh account proposing the palette setter, and links it from ADR 0006; the pull request follows only if the maintainers want it. b) The person sends it themselves; the agent leaves the text in docs/records. c) Nothing upstream
+- Answer: a
+- Answered: 2026-12-14
