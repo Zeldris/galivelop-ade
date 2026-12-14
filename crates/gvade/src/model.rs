@@ -2139,7 +2139,7 @@ impl Model {
         self.git_jobs.last_check(&self.active()?.root)
     }
 
-    /// Opens or folds the job strip of the active workspace.
+    /// Whether the terminal panel is open; not remembered between runs.
     pub fn terminal_open(&self) -> bool {
         self.terminal_open
     }
@@ -2155,6 +2155,7 @@ impl Model {
         self.save();
     }
 
+    /// Opens or folds the job strip of the active workspace.
     pub fn toggle_job_strip(&mut self) {
         if let Some(session) = self.ready() {
             session.actions.strip_open = !session.actions.strip_open;
