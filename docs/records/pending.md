@@ -398,3 +398,9 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 
 - `crates/gvade/tests/workflow_check.rs` (whole file): the workflow's `check.sh` cannot create its lock under `.git/gw` on Windows ("make its folder writable: chmod u+w"), so Run check and its job strip have no Windows evidence. Whether `check.sh` should work from Git Bash on Windows is a question for Galivelop-workflow.
 - `workspace_changes.rs`, `show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters`, failed on Windows (and once under load on Linux) because `press_starting` looked for its row once; it now waits up to 10 s. Not gated: if Windows still fails it, gate it then.
+
+## T11 Q-291 review minors (2026-12-14)
+
+- Session tab: `crates/gvade/src/views/changes.rs` passes `concludes_merge: false`, so with `MERGE_HEAD` in a session worktree and nothing accepted its Commit stays disabled while the core would commit (done-when 11 parity).
+- Workspace view: with unmerged paths and nothing accepted it says "Nothing accepted" when the reason is the unresolved conflicts.
+- `merging` in `crates/gvade-core/src/commit.rs` duplicates `git/merge.rs`; other modules inline the same `MERGE_HEAD` check: one `pub(crate)` helper.
