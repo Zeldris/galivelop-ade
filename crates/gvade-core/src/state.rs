@@ -49,6 +49,7 @@ pub struct AppState {
     open_workspaces: Vec<PathBuf>,
     active_workspace: Option<PathBuf>,
     sessions: Vec<SessionRecord>,
+    terminal_height: Option<u32>,
 }
 
 /// A session that ends is `Ended`, except one that failed: it keeps the failure.
@@ -59,6 +60,16 @@ fn end_state(session: &mut SessionRecord) {
 }
 
 impl AppState {
+    /// The height the person gave the terminal panel, in logical pixels; `None` until they drag it.
+    pub fn terminal_height(&self) -> Option<u32> {
+        self.terminal_height
+    }
+
+    /// Remembers the height of the terminal panel.
+    pub fn set_terminal_height(&mut self, height: u32) {
+        self.terminal_height = Some(height);
+    }
+
     /// The recorded sessions, oldest first.
     pub fn sessions(&self) -> &[SessionRecord] {
         &self.sessions
@@ -637,6 +648,9 @@ struct Document {
     /// Absent in a `gvade.recent/1` file, whose value (if any) is not read; read as sessions only for `/2`.
     #[serde(default)]
     sessions: Option<serde_json::Value>,
+    /// Absent until the terminal panel is resized.
+    #[serde(default)]
+    terminal_height: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -712,6 +726,7 @@ fn encode(state: &AppState) -> Vec<u8> {
                 .map(|stored| serde_json::to_value(stored).expect("strings and numbers serialize"))
                 .collect(),
         )),
+        terminal_height: state.terminal_height,
     };
     serde_json::to_vec_pretty(&document).expect("strings, numbers and lists always serialize")
 }
@@ -779,5 +794,6 @@ fn decode(bytes: &[u8]) -> Result<AppState, String> {
         repos_folders: paths(document.repos_folders),
         open_workspaces,
         active_workspace,
+        terminal_height: document.terminal_height,
     })
 }

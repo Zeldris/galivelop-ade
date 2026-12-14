@@ -402,3 +402,23 @@ fn cycling_with_one_workspace_or_none_active_changes_nothing() {
     one.activate_previous();
     assert_eq!(one, before);
 }
+
+#[test]
+fn the_terminal_height_survives_a_save_and_a_file_without_it_still_loads() {
+    let dir = tempfile::tempdir().expect("temp");
+    let file = gvade_core::state::StateFile::at(dir.path().join("recent.json"));
+    std::fs::write(
+        file.path(),
+        r#"{"schema":"gvade.recent/2","recent":[],"repos_folders":[],"open_workspaces":[],"active_workspace":null}"#,
+    )
+    .expect("written");
+    let loaded = file.load().expect("loads");
+    assert!(loaded.set_aside.is_none());
+    let mut state = loaded.state;
+    assert_eq!(state.terminal_height(), None);
+
+    state.set_terminal_height(300);
+    assert!(file.save(&state).expect("saves").is_none());
+    assert_eq!(file.load().expect("loads").state, state);
+    assert_eq!(state.terminal_height(), Some(300));
+}

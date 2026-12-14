@@ -15,7 +15,7 @@ use crate::{strings, theme};
 /// The height of the open output: a few lines, so that the strip leaves the file view room at 960 x 600.
 const OUTPUT_HEIGHT: f32 = ESPACIO_72 * 2.;
 
-/// The active workspace's strip; nothing before its first job.
+/// The active workspace's strip; before its first job it holds only the Terminal button.
 #[derive(PartialEq)]
 pub struct JobStrip;
 
@@ -26,7 +26,7 @@ impl Component for JobStrip {
         let seen = use_hook(|| Rc::new(Cell::new(0_u64)));
         let read = model.read();
         let Some(open) = read.active() else {
-            return rect().into_element();
+            return idle(model);
         };
         let actions = &open.actions;
         let words = actions
@@ -35,7 +35,8 @@ impl Component for JobStrip {
             .map(strings::git_result)
             .or_else(|| actions.running.as_ref().map(strings::git_running));
         let Some(words) = words else {
-            return rect().into_element();
+            drop(read);
+            return idle(model);
         };
         let running = actions.running.is_some();
         let opened = actions.strip_open;
@@ -89,7 +90,8 @@ impl Component for JobStrip {
                 action(strings::UNDO_MERGE, move || {
                     model.write().run_git(GitAction::UndoMerge)
                 })
-            }));
+            }))
+            .child(terminal_button(model));
         let output = opened.then(|| {
             let body = if lines.is_empty() {
                 vec![
@@ -133,4 +135,20 @@ impl Component for JobStrip {
             .maybe_child(output)
             .into_element()
     }
+}
+
+/// The strip with no job to tell of: only the Terminal button, at its right end. Not named as the job strip.
+fn idle(model: State<Model>) -> Element {
+    rect()
+        .width(Size::fill())
+        .horizontal()
+        .main_align(Alignment::End)
+        .padding(ESPACIO_8)
+        .background(theme::color(OSCURO.superficie_2))
+        .child(terminal_button(model))
+        .into_element()
+}
+
+fn terminal_button(mut model: State<Model>) -> impl IntoElement {
+    action(strings::TERMINAL, move || model.write().toggle_terminal())
 }
