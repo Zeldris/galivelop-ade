@@ -630,7 +630,8 @@
   "privateCheck": {
     "emails": true,
     "allowEmails": [
-      "alvarogarciagrana@gmail.com"
+      "alvarogarciagrana@gmail.com",
+      "mespinsanz@gmail.com"
     ],
     "maxHits": 10,
     "localEnv": "GW_LOCAL_JSON",
