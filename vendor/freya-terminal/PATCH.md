@@ -28,3 +28,5 @@ Issue: not filed yet.
 
 When a Freya release has the setter: delete this folder, the `[patch.crates-io]` entry and `exclude = ["vendor"]` in
 the root `Cargo.toml`.
+
+`Cargo.toml.orig` of the published package is left out (the pre-push hook rejects `*.orig` files).
