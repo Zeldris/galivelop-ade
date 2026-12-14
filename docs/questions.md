@@ -2620,3 +2620,38 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) Yes: allow the commit while MERGE_HEAD exists, as git does (fixed in chunk A4c). b) No: leave it to a terminal
 - Answer: a
 - Answered: 2026-12-14
+
+## Q-292
+- Refs: T10
+- Status: open
+- Asked: 2026-12-14
+- Question: freya-terminal 0.5.4 hardcodes the 16 ANSI colours (a private WezTerm table in colors.rs) and draws the cursor in the foreground colour; only foreground, background and selection can be set. How does the ADE get the GVTerm palette (docs/marca.md, Q-40)?
+- Recommendation: a) Patch it: a vendored copy of freya-terminal 0.5.4 under vendor/freya-terminal wired with [patch.crates-io], with the smallest diff that adds a palette setter (16 ANSI colours, cursor, cursor text); ADR 0006 amended; a pull request offered upstream to Freya (sent only with the person's OK) and the patch dropped when a release has it. b) Use Freya's fixed WezTerm colours (breaks Q-40: ANSI red shows red). c) Wait for an upstream release before T10
+
+## Q-293
+- Refs: T10
+- Status: open
+- Asked: 2026-12-14
+- Question: Where does the terminal live and in which folder does it start?
+- Recommendation: a) One bottom panel in the workspace column, toggled with Ctrl+` and resizable with a drag handle (height kept in the state file); it shows the terminal of what is open: the open session's worktree, else the workspace root. Each place's terminal starts the first time it is shown and stays alive while you switch. b) A third tab in the session pane (only sessions get a terminal). c) A tab next to Changes for the workspace and one per session
+
+## Q-294
+- Refs: T10
+- Status: open
+- Asked: 2026-12-14
+- Question: Which shell does the terminal run?
+- Recommendation: a) $SHELL on Linux (fallback /bin/sh, as a login shell is not forced); on Windows pwsh.exe if on PATH, else powershell.exe, else %COMSPEC%; TERM=xterm-256color and COLORTERM=truecolor; no setting to change it in T10 (a pending item). b) Add a shell setting now
+
+## Q-295
+- Refs: T10
+- Status: open
+- Asked: 2026-12-14
+- Question: Which keys does the terminal take from the ADE's shortcuts when it has focus?
+- Recommendation: a) While the terminal has focus every key goes to the shell (Ctrl+C, Ctrl+W, Ctrl+B, Ctrl+N, Ctrl+O, Ctrl+I, Escape, F5 included), except Ctrl+Shift+C and Ctrl+Shift+V (copy and paste), Ctrl+` (toggle the panel) and Ctrl+Tab / Ctrl+Shift+Tab; clicking outside or Ctrl+` gives focus back to the ADE. b) The ADE's shortcuts keep winning and the shell loses those keys
+
+## Q-296
+- Refs: T10
+- Status: open
+- Asked: 2026-12-14
+- Question: How many lines of scrollback does each terminal keep?
+- Recommendation: a) 5,000 lines per terminal, with the idle RAM of a terminal after 10 MB of output measured against the 180 MB limit in T10; lowered if it does not fit. b) Freya's default of 1,000. c) 10,000
