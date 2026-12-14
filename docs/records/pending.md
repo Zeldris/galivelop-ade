@@ -417,3 +417,10 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T10 done-when 3 asks for `red-without-fix.sh`: against the unpatched crate it only fails to compile, so the red run was a manual mutation of the vendored `map_ansi_color_with` with no recorded diff or commit (record, "Measurements").
 - T10 "upstream issue not filed yet" (ADR 0006, `vendor/freya-terminal/PATCH.md`) carries no date: true on 2026-12-14; done-when 17 replaces it with the link.
 - T10 record sizes mix units (1.39 MB is 10^6 bytes; the 30.6 MB of ADR 0006 looks like MiB), and the "with terminal" build used uncommitted code: done-when 16 measures again with the real panel.
+
+## T10 chunk C1a (2026-12-14): review findings not fixed
+
+- T10 `Model::set_terminal_height` writes the state file on the UI thread when a drag ends, like the other 15 `self.save()` calls of `model.rs`; REVIEW.md forbids blocking I/O under `model.write()`: move every state write off the UI thread in one task, or waive the rule for it.
+- T10 Ctrl+\` matches `Key::Character` only, without Shift: on a layout where \` is a dead key (Spanish) or needs Shift (German) it may never fire; chunk C2 (keys) and the person's keyboard check it.
+- T10 the Terminal button of the job strip also shows with no active workspace; chunk C1b handles a panel with no place.
+- T10 the job strip button and the panel title share the accessible name "Terminal" (`tests/terminal_panel.rs` looks the button up by it); C1b names the title after the place.
