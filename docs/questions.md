@@ -2722,7 +2722,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-303
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-14
 - Question: Ctrl+` (abrir el terminal) se compara por carácter y en teclado español ` es tecla muerta, así que puede no dispararse. ¿Acepto también la tecla física?
 - Recommendation: Sí: en C2, aceptar también la tecla física (Code::Backquote) y probarlo en la Deck
+- Answer: ok
+- Answered: 2026-12-14
