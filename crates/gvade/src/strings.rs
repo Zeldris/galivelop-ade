@@ -185,6 +185,12 @@ pub const TREE: &str = "Files";
 pub const FILE_VIEW: &str = "File";
 /// The handle that resizes the tree pane.
 pub const RESIZE_TREE: &str = "Resize the file tree";
+/// The terminal panel's button and title.
+pub const TERMINAL: &str = "Terminal";
+/// The terminal panel.
+pub const TERMINAL_PANEL: &str = "Terminal panel";
+/// The handle that resizes the terminal panel.
+pub const RESIZE_TERMINAL: &str = "Resize the terminal panel";
 
 /// The section of what was opened before.
 pub const RECENT: &str = "Recent";

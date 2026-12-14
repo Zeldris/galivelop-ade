@@ -1231,6 +1231,8 @@ pub struct Model {
     state: AppState,
     /// What the state file holds, as far as the model knows.
     saved: AppState,
+    /// Whether the terminal panel is open; it starts closed and is not saved.
+    terminal_open: bool,
     screen: Screen,
     sessions: BTreeMap<PathBuf, OpenWorkspace>,
     presences: BTreeMap<PathBuf, Presence>,
@@ -1488,6 +1490,7 @@ impl Model {
             state_file,
             saved,
             state,
+            terminal_open: false,
             screen: Screen::Workspace,
             closing: None,
             exiting: false,
@@ -2137,6 +2140,21 @@ impl Model {
     }
 
     /// Opens or folds the job strip of the active workspace.
+    pub fn terminal_open(&self) -> bool {
+        self.terminal_open
+    }
+
+    /// Opens or closes the terminal panel (Ctrl+` and the job strip's button).
+    pub fn toggle_terminal(&mut self) {
+        self.terminal_open = !self.terminal_open;
+    }
+
+    /// Remembers the height of the terminal panel, in logical pixels.
+    pub fn set_terminal_height(&mut self, height: u32) {
+        self.state.set_terminal_height(height);
+        self.save();
+    }
+
     pub fn toggle_job_strip(&mut self) {
         if let Some(session) = self.ready() {
             session.actions.strip_open = !session.actions.strip_open;

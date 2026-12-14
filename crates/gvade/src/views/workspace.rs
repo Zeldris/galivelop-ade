@@ -12,6 +12,7 @@ use super::header::Header;
 use super::job_strip::JobStrip;
 use super::session_pane::{SessionHeader, SessionPane};
 use super::sidebar::Sidebar;
+use super::terminal_panel::TerminalPanel;
 use super::tree_handle::TreeHandle;
 use super::tree_pane::TreePane;
 use super::widgets::action;
@@ -37,7 +38,15 @@ impl Component for Workspace {
             BARRA_LATERAL_ANCHO
         };
 
+        // The heights of the workspace column and of its part between the band and the job strip, which bound the
+        // terminal panel.
+        let mut column = use_state(|| 0.);
+        let mut room = use_state(|| 0.);
         let model = use_consume::<State<Model>>();
+        let terminal = model
+            .read()
+            .terminal_open()
+            .then_some(TerminalPanel { column, room });
         // The tree pane is where a workspace that cannot be used says why and is closed: that is never hidden.
         let unusable = model.read().active().is_some_and(|session| {
             matches!(session.status, Status::Missing | Status::Unverified(_))
@@ -106,6 +115,9 @@ impl Component for Workspace {
             rect()
                 .expanded()
                 .content(Content::Flex)
+                .on_sized(move |event: Event<SizedEventData>| {
+                    column.set_if_modified(event.area.height());
+                })
                 .child(header)
                 .child(Notice)
                 .maybe_child(band)
@@ -113,7 +125,17 @@ impl Component for Workspace {
                     rect()
                         .width(Size::fill())
                         .height(Size::flex(1.))
-                        .child(panes),
+                        .content(Content::Flex)
+                        .on_sized(move |event: Event<SizedEventData>| {
+                            room.set_if_modified(event.area.height());
+                        })
+                        .child(
+                            rect()
+                                .width(Size::fill())
+                                .height(Size::flex(1.))
+                                .child(panes),
+                        )
+                        .maybe_child(terminal),
                 )
                 .child(JobStrip),
         )
