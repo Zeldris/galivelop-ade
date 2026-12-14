@@ -404,3 +404,9 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - Session tab: `crates/gvade/src/views/changes.rs` passes `concludes_merge: false`, so with `MERGE_HEAD` in a session worktree and nothing accepted its Commit stays disabled while the core would commit (done-when 11 parity).
 - Workspace view: with unmerged paths and nothing accepted it says "Nothing accepted" when the reason is the unresolved conflicts.
 - `merging` in `crates/gvade-core/src/commit.rs` duplicates `git/merge.rs`; other modules inline the same `MERGE_HEAD` check: one `pub(crate)` helper.
+
+## T10 chunk B (2026-12-14)
+
+- T10 `gvade_core::terminal`, Windows, not run there (CI runs the core on Windows only for what `check` covers; the PATH lookup is injected in tests): the person checks on their Windows machine that pwsh installed by MSI and from the Store (app execution alias in `WindowsApps`, `is_file()` may not see it), Windows PowerShell alone and `%COMSPEC%` alone each start a terminal.
+- T10 `Place` (`terminal.rs`) hashes the path as given: build it only from `Workspace.root` or `SessionRecord.worktree`, or two spellings of one folder get two terminals.
+- T10 Windows with no `pwsh`, no `powershell` and empty or unset `COMSPEC` returns `TerminalError::NoShell` (not decided in Q-294; no `cmd.exe` fallback).
