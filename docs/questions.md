@@ -2614,7 +2614,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-291
 - Refs: T11
-- Status: open
+- Status: answered
 - Asked: 2026-12-11
 - Question: With a merge in progress on the workspace checkout, a resolution that equals HEAD's content leaves nothing accepted, so Commit is refused and the merge can only be aborted or finished from a terminal. Should Commit conclude it when MERGE_HEAD exists?
 - Recommendation: a) Yes: allow the commit while MERGE_HEAD exists, as git does (fixed in chunk A4c). b) No: leave it to a terminal
+- Answer: a
+- Answered: 2026-12-14

@@ -76,6 +76,14 @@ fn start(place: &Place) -> Window {
 }
 
 fn start_sized(place: &Place, size: (f32, f32), scale: f32) -> Window {
+    open_window(place, size, scale, "1 change")
+}
+
+fn start_showing(place: &Place, count: &str) -> Window {
+    open_window(place, (1280., 800.), 1., count)
+}
+
+fn open_window(place: &Place, size: (f32, f32), scale: f32, count: &str) -> Window {
     let app = gvade::app_trusting(
         git_cli(),
         Some(place.state_file.clone()),
@@ -87,7 +95,7 @@ fn start_sized(place: &Place, size: (f32, f32), scale: f32) -> Window {
     runner.sync_and_update();
     runner.sync_and_update();
     let mut window = Window { runner, scale };
-    window.wait("1 change");
+    window.wait(count);
     window
 }
 
@@ -235,6 +243,44 @@ fn a_change_is_accepted_and_committed_from_the_view() {
     window.wait("0 changes");
     assert_eq!(git(&place.root, &["log", "-1", "--format=%s"]), "Say more");
     assert_eq!(git(&place.root, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_merge_resolved_to_head_is_concluded_from_the_view() {
+    let place = place();
+    let root = &place.root;
+    // Both sides change the readme and the merge keeps ours: nothing differs from HEAD.
+    git(root, &["checkout", "--quiet", "--", "readme.txt"]);
+    git(root, &["switch", "--quiet", "-c", "side"]);
+    write(root, "readme.txt", "theirs\n");
+    commit(root, "theirs");
+    git(root, &["switch", "--quiet", "-"]);
+    write(root, "readme.txt", "ours\n");
+    commit(root, "ours");
+    git(
+        root,
+        &["merge", "--quiet", "--no-commit", "-s", "ours", "side"],
+    );
+    let theirs = git(root, &["rev-parse", "side"]);
+    place.trust();
+    let mut window = start_showing(&place, "0 changes");
+    window.press("0 changes");
+    window.wait(&strings::accepted_files(0));
+    let (x, y) = window.centre(strings::COMMIT_MESSAGE);
+    window.runner.move_cursor((x, y));
+    window.runner.click_cursor((x, y));
+    window.settle();
+    window.runner.write_text("Merge side");
+    window.settle();
+    window.settle();
+    assert_eq!(window.count(strings::COMMIT_NOTHING), 0);
+    window.press(strings::COMMIT_NAME);
+    let started = Instant::now();
+    while root.join(".git/MERGE_HEAD").exists() {
+        assert!(started.elapsed() < Duration::from_secs(10), "still merging");
+        window.runner.poll_n(Duration::from_millis(5), 1);
+    }
+    assert_eq!(git(root, &["rev-parse", "HEAD^2"]), theirs);
 }
 
 #[test]

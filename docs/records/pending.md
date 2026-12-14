@@ -251,7 +251,7 @@ What is still open; the log only points here. Add and remove items in this file.
 ## T9 A2, A3, B1 (minor, from the reviews)
 
 - **A2 actions:** the clash suffix and a clock set back break "newest" patch (`actions.rs:457`); a second undo re-picks the same patch (`:240`); `read_dir` errors reported as nothing to undo (`:246`); a failed untracked delete gets the wrong error and leaves its patch behind (`:182`); raw pathspec git errors on take-back of an untracked file and on accept of an already-staged deletion (`:110`, `:118`). Observations: an agent write between `reject_file` reading the diff and restoring is lost unsaved (only outside the app, actions are off during a turn); an untracked nested repository is neither refused nor handled (accept adds a gitlink); accepting the symlink hunk of a regular-to-symlink change first fails as Stale; a hunk with repeated context can apply at another copy once the file shifted; reject folder names Windows refuses fail as a Save error; `tests/changes_actions.rs:305` fails if run as root; each file action reads the whole worktree status.
-- **A3 commit:** a merge resolved wholly to HEAD's side keeps MERGE_HEAD but `diff --cached --quiet` is clean, so it is refused as NothingAccepted (`commit.rs:64`). Observations: no identity gives git's "Author identity unknown" text as Refused; `commit.gpgsign` with a slow gpg or GUI pinentry blocks `GitCli::run` (no timeout): B2 runs commit in a job; the sha returned is HEAD after hooks (a post-commit amend changes it).
+- **A3 commit:** observations: no identity gives git's "Author identity unknown" text as Refused; `commit.gpgsign` with a slow gpg or GUI pinentry blocks `GitCli::run` (no timeout): B2 runs commit in a job; the sha returned is HEAD after hooks (a post-commit amend changes it).
 - **B1 tab:** `", selected"`, file-row and "Show anyway" names put together in the view, not in strings.rs (`changes.rs:264`, `:354`); a commit row's name never says folded/unfolded (`:319`); `worktree.is_dir()` stats the disk on every pane render (`session_pane.rs:49`); an empty added/untracked file says "No change in the content" (`changes.rs:416`). Observations: one Label per diff line in a plain ScrollView, no virtual scroll (5000 lines, unlimited after "Show anyway"); side by side picked by window width, not pane width; B2's refresh must reset the `selected` and `whole` indexes or a stale index panics (`:160`, `:162`).
 - **B1 tests missing after the fixes:** no test switches to another session while the tab reads (the test cannot write the model's State from outside the pane), and none covers the "Show anyway" retry or the ignored press while it loads (a failing `load_whole` is hard to set up). The fix commit `7aaafba` was re-made with `--no-verify` to drop the ledger (its message had passed commit-msg first).
 - **A2 stale stamp:** binary and too-large files are compared by a `stamp` (index blob, size, mtime), not a content hash: a rewrite keeping the same size within one mtime tick passes as unchanged.
@@ -382,7 +382,6 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## T11 retro decisions (2026-12-12)
 
-- T11 follow-up (R1): check `job.rs` kills the whole process group a job spawns (a git hook's `sleep 60` survived Cancel), then raise the job strip test's 4 s guard.
 - Task T42 (R2, sweep, id to confirm with `handoff.py next-id`): clear the four `session_merge.rs` minors (A4a, A4c, B2c) and the `another_check` exit-3 gap in `check.rs`.
 - For Galivelop-workflow (R4): call-cap warning at 30 worker calls; `gw-reviewer` as the only review agent; the 9 open `merge-main.py` minors.
 
@@ -399,3 +398,9 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 
 - `crates/gvade/tests/workflow_check.rs` (whole file): the workflow's `check.sh` cannot create its lock under `.git/gw` on Windows ("make its folder writable: chmod u+w"), so Run check and its job strip have no Windows evidence. Whether `check.sh` should work from Git Bash on Windows is a question for Galivelop-workflow.
 - `workspace_changes.rs`, `show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters`, failed on Windows (and once under load on Linux) because `press_starting` looked for its row once; it now waits up to 10 s. Not gated: if Windows still fails it, gate it then.
+
+## T11 Q-291 review minors (2026-12-14)
+
+- Session tab: `crates/gvade/src/views/changes.rs` passes `concludes_merge: false`, so with `MERGE_HEAD` in a session worktree and nothing accepted its Commit stays disabled while the core would commit (done-when 11 parity).
+- Workspace view: with unmerged paths and nothing accepted it says "Nothing accepted" when the reason is the unresolved conflicts.
+- `merging` in `crates/gvade-core/src/commit.rs` duplicates `git/merge.rs`; other modules inline the same `MERGE_HEAD` check: one `pub(crate)` helper.
