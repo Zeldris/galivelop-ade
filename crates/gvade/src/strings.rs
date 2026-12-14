@@ -189,6 +189,10 @@ pub const RESIZE_TREE: &str = "Resize the file tree";
 pub const TERMINAL: &str = "Terminal";
 /// The terminal panel.
 pub const TERMINAL_PANEL: &str = "Terminal panel";
+/// The title of the panel with no workspace to start a terminal in.
+pub const NO_TERMINAL_PLACE: &str = "No workspace open";
+/// Before the reason why a terminal did not start.
+pub const TERMINAL_FAILED: &str = "The terminal did not start:";
 /// The handle that resizes the terminal panel.
 pub const RESIZE_TERMINAL: &str = "Resize the terminal panel";
 
