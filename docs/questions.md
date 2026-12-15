@@ -2731,14 +2731,18 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-304
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-14
 - Question: La selección del terminal queda semitransparente (50 %), porque el componente la pinta encima del texto; el color selection_text de la marca no se usa. ¿Vale así?
 - Recommendation: Sí: opaca taparía las letras y la alternativa es modificar código de terceros
+- Answer: sí
+- Answered: 2026-12-15
 
 ## Q-305
 - Refs: T10
-- Status: open
+- Status: answered
 - Asked: 2026-12-15
 - Question: Al abrir el panel con Ctrl+`, ¿debe darse el foco al terminal sin tener que hacer clic?
 - Recommendation: Sí: es lo que se espera al abrir un terminal; entra en C2b
+- Answer: sí
+- Answered: 2026-12-15
