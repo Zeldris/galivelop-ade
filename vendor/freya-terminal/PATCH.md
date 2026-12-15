@@ -12,6 +12,11 @@ plus `LICENSE` (Freya's `LICENSE.md` at that commit; the published crate ships n
   and `NamedColor`.
 - `src/rendering.rs`: cells, cursor and cursor text use the palette when set.
 
+- `src/backends/mod.rs`, `pty.rs`, `handle.rs`: `TerminalBackend::process_id` (default `None`), `PtyBackend` keeps the
+  shell's pid and a killer and hangs the shell up when dropped (the reader thread holds a copy of the master, so
+  closing ours never hung it up), `TerminalHandle::process_id` and `TerminalHandle::end` (T10 done-when 14-15: the ADE
+  ends the process group itself, `gvade_core::terminal`).
+
 Without the setter the crate behaves as published. 256-colour indices 0-15 use the same palette. Upstream formatting
 is kept: do not reformat.
 

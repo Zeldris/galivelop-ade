@@ -286,6 +286,17 @@ impl TerminalHandle {
         })
     }
 
+    /// The id of the process the terminal runs, `None` once it has closed or when the backend has none.
+    pub fn process_id(&self) -> Option<u32> {
+        self.backend.borrow().as_ref().and_then(|b| b.process_id())
+    }
+
+    /// Drops the backend now, whatever other clones of the handle are alive: the terminal reads as closed.
+    pub fn end(&self) {
+        *self.backend.borrow_mut() = None;
+        self.closer_notifier.notify();
+    }
+
     /// Write data to the backend. Drops any selection and snaps the viewport to the bottom.
     pub fn write(&self, data: &[u8]) -> Result<(), TerminalError> {
         self.write_raw(data)?;

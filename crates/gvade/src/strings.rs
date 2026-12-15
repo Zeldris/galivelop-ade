@@ -727,6 +727,11 @@ pub fn cleanup_busy(name: &str) -> String {
     format!("{name} cannot be removed until the work on its changes ends.")
 }
 
+/// One line under a session of the cleanup view whose terminal is running.
+pub fn cleanup_terminal_ends(name: &str) -> String {
+    format!("The terminal of {name} is running: it ends first.")
+}
+
 /// The disabled Remove button of a busy session, for assistive technology.
 pub fn cleanup_remove_busy_named(name: &str) -> String {
     format!("Remove {name}: off until the work on its changes ends")

@@ -4,6 +4,7 @@ use std::io::{
 };
 
 use portable_pty::{
+    ChildKiller,
     CommandBuilder,
     MasterPty,
     PtySize,
@@ -24,6 +25,8 @@ pub struct PtyBackend {
     command: CommandBuilder,
     master: Option<Box<dyn MasterPty + Send>>,
     writer: Option<Box<dyn Write + Send>>,
+    pid: Option<u32>,
+    killer: Option<Box<dyn ChildKiller + Send + Sync>>,
 }
 
 impl PtyBackend {
@@ -32,6 +35,8 @@ impl PtyBackend {
             command,
             master: None,
             writer: None,
+            pid: None,
+            killer: None,
         }
     }
 }
@@ -53,6 +58,8 @@ impl TerminalBackend for PtyBackend {
             .master
             .try_clone_reader()
             .map_err(|e| TerminalError::StartError(e.to_string()))?;
+        self.pid = child.process_id();
+        self.killer = Some(child.clone_killer());
         self.writer = Some(writer);
         self.master = Some(pair.master);
 
@@ -81,6 +88,10 @@ impl TerminalBackend for PtyBackend {
         Ok(())
     }
 
+    fn process_id(&self) -> Option<u32> {
+        self.pid
+    }
+
     fn resize(&mut self, rows: u16, cols: u16) {
         if let Some(master) = &self.master {
             let _ = master.resize(PtySize {
@@ -89,6 +100,16 @@ impl TerminalBackend for PtyBackend {
                 pixel_width: 0,
                 pixel_height: 0,
             });
+        }
+    }
+}
+
+/// Dropping the backend hangs the shell up (SIGHUP on unix, `TerminateProcess` on Windows): the reader thread keeps a
+/// copy of the master, so closing ours does not hang the terminal up by itself.
+impl Drop for PtyBackend {
+    fn drop(&mut self) {
+        if let Some(killer) = &mut self.killer {
+            let _ = killer.kill();
         }
     }
 }

@@ -8,6 +8,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::interpreters::Lookup;
 
@@ -170,4 +171,62 @@ fn check_folder(path: &Path) -> Result<(), TerminalError> {
             },
         }),
     }
+}
+
+/// How long a hung-up shell has to go before it is killed.
+pub const GRACE: Duration = Duration::from_millis(1500);
+
+/// Sends the hang-up to the process group led by the shell `pid` (the shell leads its own, see `setsid` in
+/// `portable-pty`). Windows has no groups: the backend's drop ends the shell there.
+pub fn hangup(pid: u32) {
+    #[cfg(unix)]
+    if pid > 1 {
+        // SAFETY: `killpg` only sends a signal.
+        unsafe {
+            libc::killpg(pid as libc::pid_t, libc::SIGHUP);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+/// Waits until the group of `pid` is gone, killing what is left once `grace` passes. Whether it is gone.
+pub fn wait_gone(pid: u32, grace: Duration) -> bool {
+    #[cfg(unix)]
+    {
+        if pid <= 1 {
+            return true;
+        }
+        let group = pid as libc::pid_t;
+        // SAFETY (both): signal 0 and SIGKILL only look at or signal the group.
+        let alive = || unsafe { libc::killpg(group, 0) == 0 };
+        let wait = |limit: Duration| {
+            let started = Instant::now();
+            while alive() {
+                if started.elapsed() >= limit {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            true
+        };
+        if wait(grace) {
+            return true;
+        }
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+        wait(Duration::from_secs(2))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (pid, grace);
+        true
+    }
+}
+
+/// Ends the terminal process `pid`: hang-up to its group, killed after `grace`. Whether it is gone.
+pub fn end(pid: u32, grace: Duration) -> bool {
+    hangup(pid);
+    wait_gone(pid, grace)
 }

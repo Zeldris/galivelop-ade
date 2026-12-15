@@ -47,7 +47,7 @@ use gvade_core::job::{Job as GitJob, JobError, JobEvent, Jobs};
 use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
-use gvade_core::terminal::Place;
+use gvade_core::terminal::{self, Place};
 use gvade_core::tree::{self, Kind, Move, Tree, TreeState};
 use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
@@ -573,11 +573,14 @@ enum Work {
         record: Box<SessionRecord>,
         forced: bool,
         ticket: u64,
+        /// The shell of the session's terminal, ended before the worktree is touched (Q-300).
+        ended: Option<u32>,
     },
     /// Drops git's entry of an ended session whose worktree folder is gone (the record goes after it).
     Forget {
         record: Box<SessionRecord>,
         ticket: u64,
+        ended: Option<u32>,
     },
     /// Undoes a lock that names a `gvade` pid no longer running, after the person asked.
     Unlock {
@@ -909,15 +912,25 @@ impl Job {
                 record,
                 forced,
                 ticket,
+                ended,
             } => Answer::Removal {
-                result: removal(&record, forced),
+                result: {
+                    end_terminal(ended);
+                    removal(&record, forced)
+                },
                 record,
                 forced,
                 ticket,
             },
-            Work::Forget { record, ticket } => Answer::Forgotten {
-                result: forget(&GitCli::default(), &record)
-                    .map_err(|error| strings::git_error(&error)),
+            Work::Forget {
+                record,
+                ticket,
+                ended,
+            } => Answer::Forgotten {
+                result: {
+                    end_terminal(ended);
+                    forget(&GitCli::default(), &record).map_err(|error| strings::git_error(&error))
+                },
                 record,
                 ticket,
             },
@@ -1933,6 +1946,7 @@ impl Model {
             SystemTime::now(),
         );
         self.requests.clear();
+        self.end_terminals();
         self.exiting = false;
         // A start held back by the trust dialog owns a locked worktree and a branch: they go before the window does.
         if let Some(ask) = self.trust_ask.take() {
@@ -2175,6 +2189,43 @@ impl Model {
     /// Keeps what starting the terminal of `place` came to.
     pub fn add_terminal(&mut self, place: Place, started: Result<TerminalHandle, String>) {
         self.terminals.insert(place, started);
+    }
+
+    /// Whether the shell of session `id`'s terminal is running; its removal or forgetting ends it first (Q-300).
+    pub fn session_terminal_alive(&self, id: &str) -> bool {
+        self.state.session(id).is_some_and(|record| {
+            matches!(
+                self.terminals.get(&Place::Session(record.worktree.clone())),
+                Some(Ok(handle)) if handle.process_id().is_some()
+            )
+        })
+    }
+
+    /// Hangs up the shell of the terminal of the session worktree `worktree` and drops its backend; the shell's pid
+    /// is returned for the job that waits for its group to be gone before the worktree is touched.
+    fn end_session_terminal(&mut self, worktree: &Path) -> Option<u32> {
+        let Some(Ok(handle)) = self.terminals.get(&Place::Session(worktree.to_path_buf())) else {
+            return None;
+        };
+        let pid = handle.process_id()?;
+        terminal::hangup(pid);
+        handle.end();
+        Some(pid)
+    }
+
+    /// Ends every terminal without asking (Q-299): all are hung up first, then waited for, killed after the grace.
+    fn end_terminals(&mut self) {
+        let mut pids = Vec::new();
+        for handle in self.terminals.values().filter_map(|one| one.as_ref().ok()) {
+            if let Some(pid) = handle.process_id() {
+                terminal::hangup(pid);
+                pids.push(pid);
+            }
+            handle.end();
+        }
+        for pid in pids {
+            terminal::wait_gone(pid, terminal::GRACE);
+        }
     }
 
     /// Remembers the height of the terminal panel, in logical pixels.
@@ -3055,8 +3106,13 @@ impl Model {
         view.refused = None;
         let ticket = view.ticket;
         let record = Box::new(record.clone());
+        let ended = self.end_session_terminal(&record.worktree);
         self.removing = Some(id.to_owned());
-        self.queue(Work::Forget { record, ticket });
+        self.queue(Work::Forget {
+            record,
+            ticket,
+            ended,
+        });
     }
 
     /// The record goes only after git's entry is gone (or was never there); a refusal or an error keeps it.
@@ -3070,6 +3126,8 @@ impl Model {
         let root = &record.workspace_root;
         let told = match result {
             Ok(ForgetOutcome::Forgotten) if self.state.forget_missing_session(&record.id) => {
+                self.terminals
+                    .remove(&Place::Session(record.worktree.clone()));
                 self.save();
                 self.drop_stale_pane();
                 if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
@@ -3193,11 +3251,13 @@ impl Model {
         view.refused = None;
         let ticket = view.ticket;
         let record = Box::new(record.clone());
+        let ended = self.end_session_terminal(&record.worktree);
         self.removing = Some(id.to_owned());
         self.queue(Work::Remove {
             record,
             forced,
             ticket,
+            ended,
         });
     }
 
@@ -3214,6 +3274,8 @@ impl Model {
         match result {
             Ok(RemoveOutcome::Removed) => {
                 self.state.forget_missing_session(&record.id);
+                self.terminals
+                    .remove(&Place::Session(record.worktree.clone()));
                 self.save();
                 self.drop_stale_pane();
                 if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
@@ -3727,6 +3789,13 @@ impl Model {
 
 /// Runs the removal. Core looks at the lock only after the plain refusals, so another's lock is looked for here too:
 /// a locked worktree is never offered to force.
+/// Waits for the group of a terminal's shell, already hung up, to be gone (Q-300).
+fn end_terminal(pid: Option<u32>) {
+    if let Some(pid) = pid {
+        terminal::wait_gone(pid, terminal::GRACE);
+    }
+}
+
 fn removal(record: &SessionRecord, forced: bool) -> Result<RemoveOutcome, String> {
     let git = GitCli::default();
     let pid = std::process::id();
