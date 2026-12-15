@@ -30,7 +30,7 @@ terminal palette (T10, Q-292).
 
 ## Upstream
 
-Issue: https://github.com/freya-rs/freya/issues/2716 (filed 2026-12-15).
+Issue: https://github.com/freya-rs/freya/issues/2716 (filed 2026-12-15). Upstream PR: https://github.com/freya-rs/freya/pull/2717 (opened 2026-12-15).
 
 ## When to drop it
 
