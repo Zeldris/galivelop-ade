@@ -176,33 +176,101 @@ fn check_folder(path: &Path) -> Result<(), TerminalError> {
 /// How long a hung-up shell has to go before it is killed.
 pub const GRACE: Duration = Duration::from_millis(1500);
 
-/// Sends the hang-up to the process group led by the shell `pid` (the shell leads its own, see `setsid` in
-/// `portable-pty`). Windows has no groups: the backend's drop ends the shell there.
+/// The processes of the terminal whose shell is `shell`: the shell, its process group and (on Linux, through
+/// `/proc`) everything of its session, as an interactive shell gives each job a group of its own. Zombies and the
+/// ADE itself are left out. Each is `(pid, process group)`.
+#[cfg(unix)]
+fn members(shell: u32) -> Vec<(libc::pid_t, libc::pid_t)> {
+    // SAFETY: both only read this process's ids.
+    let (me, my_group) = unsafe { (libc::getpid(), libc::getpgrp()) };
+    let shell = shell as libc::pid_t;
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        // No `/proc` (not Linux): the shell's group only.
+        // SAFETY: signal 0 only looks.
+        if unsafe { libc::killpg(shell, 0) } == 0 && shell != my_group {
+            found.push((shell, shell));
+        }
+        return found;
+    };
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<libc::pid_t>().ok())
+        else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        // `pid (comm) state ppid pgrp session ...`: the name may hold anything, so count from the last `)`.
+        let Some(rest) = stat.rsplit_once(')').map(|(_, rest)| rest) else {
+            continue;
+        };
+        let mut fields = rest.split_whitespace();
+        let (Some(state), Some(_), Some(group), Some(session)) = (
+            fields.next(),
+            fields.next(),
+            fields
+                .next()
+                .and_then(|one| one.parse::<libc::pid_t>().ok()),
+            fields
+                .next()
+                .and_then(|one| one.parse::<libc::pid_t>().ok()),
+        ) else {
+            continue;
+        };
+        if state == "Z" || pid <= 1 || pid == me || group == my_group {
+            continue;
+        }
+        if session == shell || group == shell || pid == shell {
+            found.push((pid, group));
+        }
+    }
+    found
+}
+
+/// Sends `signal` to every process of the terminal of `shell`: its groups and each process (a job that left the
+/// group but not the session).
+#[cfg(unix)]
+fn signal_all(shell: u32, signal: libc::c_int) {
+    let mut groups = Vec::new();
+    for (pid, group) in members(shell) {
+        // SAFETY: `kill` and `killpg` only send a signal; `members` never gives a pid or group <= 1 nor ours.
+        unsafe {
+            libc::kill(pid, signal);
+        }
+        if group > 1 && !groups.contains(&group) {
+            groups.push(group);
+            unsafe {
+                libc::killpg(group, signal);
+            }
+        }
+    }
+}
+
+/// Sends the hang-up to the whole terminal of the shell `pid` (the shell leads its own session, see `setsid` in
+/// `portable-pty`): its group and the groups of its jobs. Windows has no groups: the backend's drop ends the
+/// shell there.
 pub fn hangup(pid: u32) {
     #[cfg(unix)]
     if pid > 1 {
-        // SAFETY: `killpg` only sends a signal.
-        unsafe {
-            libc::killpg(pid as libc::pid_t, libc::SIGHUP);
-        }
+        signal_all(pid, libc::SIGHUP);
     }
     #[cfg(not(unix))]
     let _ = pid;
 }
 
-/// Waits until the group of `pid` is gone, killing what is left once `grace` passes. Whether it is gone.
-pub fn wait_gone(pid: u32, grace: Duration) -> bool {
+/// Waits until the terminals of all `pids` are gone, killing what is left once `grace` has passed (one deadline for
+/// all, then a shared 2 s wait). Whether all are gone.
+pub fn wait_all_gone(pids: &[u32], grace: Duration) -> bool {
     #[cfg(unix)]
     {
-        if pid <= 1 {
-            return true;
-        }
-        let group = pid as libc::pid_t;
-        // SAFETY (both): signal 0 and SIGKILL only look at or signal the group.
-        let alive = || unsafe { libc::killpg(group, 0) == 0 };
+        let pids: Vec<u32> = pids.iter().copied().filter(|pid| *pid > 1).collect();
         let wait = |limit: Duration| {
             let started = Instant::now();
-            while alive() {
+            while pids.iter().any(|pid| !members(*pid).is_empty()) {
                 if started.elapsed() >= limit {
                     return false;
                 }
@@ -213,19 +281,29 @@ pub fn wait_gone(pid: u32, grace: Duration) -> bool {
         if wait(grace) {
             return true;
         }
-        unsafe {
-            libc::killpg(group, libc::SIGKILL);
+        for pid in &pids {
+            signal_all(*pid, libc::SIGKILL);
         }
         wait(Duration::from_secs(2))
     }
     #[cfg(not(unix))]
     {
-        let _ = (pid, grace);
+        let _ = (pids, grace);
         true
     }
 }
 
-/// Ends the terminal process `pid`: hang-up to its group, killed after `grace`. Whether it is gone.
+/// Waits until the terminal of `pid` is gone, killing what is left once `grace` passes. Whether it is gone.
+pub fn wait_gone(pid: u32, grace: Duration) -> bool {
+    wait_all_gone(&[pid], grace)
+}
+
+/// Waits for every terminal of `pids`, already hung up, to be gone: one grace for all.
+pub fn end_all(pids: &[u32], grace: Duration) -> bool {
+    wait_all_gone(pids, grace)
+}
+
+/// Ends the terminal process `pid`: hang-up to its group and session, killed after `grace`. Whether it is gone.
 pub fn end(pid: u32, grace: Duration) -> bool {
     hangup(pid);
     wait_gone(pid, grace)

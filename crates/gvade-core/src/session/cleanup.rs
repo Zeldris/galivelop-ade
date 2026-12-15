@@ -516,19 +516,54 @@ pub enum ForgetOutcome {
 /// Drops git's entry of an ended session whose worktree folder is gone, and only that entry (Q-203). The branch is
 /// never touched. Refused while the folder is there or its presence cannot be told, and while the entry is locked.
 pub fn forget(git: &GitCli, record: &SessionRecord) -> Result<ForgetOutcome, GitError> {
-    if !matches!(record.worktree.try_exists(), Ok(false)) {
-        return Ok(ForgetOutcome::WorktreePresent);
-    }
-    if let Some(lock) = locked_worktrees(git, &record.workspace_root)?
-        .into_iter()
-        .find(|lock| same_path(&lock.worktree, &record.worktree))
-    {
-        return Ok(ForgetOutcome::Locked {
-            reason: lock.reason,
-        });
+    if let Some(refused) = forget_refusal(git, record)? {
+        return Ok(refused);
     }
     forget_listed(git, &record.workspace_root, &record.worktree)?;
     Ok(ForgetOutcome::Forgotten)
+}
+
+/// Why [`forget`] would touch nothing, without touching anything; `None` when it would go ahead.
+pub fn forget_refusal(
+    git: &GitCli,
+    record: &SessionRecord,
+) -> Result<Option<ForgetOutcome>, GitError> {
+    if !matches!(record.worktree.try_exists(), Ok(false)) {
+        return Ok(Some(ForgetOutcome::WorktreePresent));
+    }
+    Ok(locked_worktrees(git, &record.workspace_root)?
+        .into_iter()
+        .find(|lock| same_path(&lock.worktree, &record.worktree))
+        .map(|lock| ForgetOutcome::Locked {
+            reason: lock.reason,
+        }))
+}
+
+/// Why [`remove`] (not forced) would refuse, without touching anything: the plain refusals, then another's lock.
+/// Empty when it would go ahead (a later change can still refuse it).
+pub fn removal_refusals(
+    git: &GitCli,
+    record: &SessionRecord,
+    pid: u32,
+) -> Result<Vec<Refusal>, GitError> {
+    let subject = session_subject(record, pid);
+    let reasons = plain_refusals(git, &subject)?;
+    if !reasons.is_empty() {
+        return Ok(reasons);
+    }
+    let ours = lock_reason(pid, &record.id);
+    Ok(locked_worktrees(git, &record.workspace_root)?
+        .into_iter()
+        .find(|lock| {
+            same_path(&lock.worktree, &record.worktree)
+                && lock.reason.as_deref() != Some(ours.as_str())
+        })
+        .map(|lock| {
+            vec![Refusal::Locked {
+                reason: lock.reason,
+            }]
+        })
+        .unwrap_or_default())
 }
 
 fn execute(git: &GitCli, subject: &Subject, forced: bool) -> Result<RemoveOutcome, GitError> {
