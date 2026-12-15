@@ -429,3 +429,11 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 
 - T10 `views/terminal_panel.rs` takes `OSCURO.terminal` directly, so the terminal follows the theme only while the app is dark-only; read the theme from the model when a light theme lands.
 - T10 the title test of `tests/terminal_panel.rs` runs the person's `$SHELL` with a POSIX command (`printf`, `sleep`): it fails under a non-POSIX shell.
+
+T10 chunk C2 (2026-12-15): review observations not fixed
+
+- T10 `terminal_panel.rs`: a shell that failed to start shows only the notice bar, with no focusable node, so Enter cannot restart it (only the button); done-when 12 says "same Restart".
+- T10 `tests/terminal_panel.rs` (~516-526): the Escape check only asserts the panel is still there; with no session pane open it passes even if Escape reaches the ADE. Open a session pane or assert the model state.
+- T10 `held` (Ctrl state) only changes on key events: released while the window has no focus (Alt+Tab), the next plain click on a link opens it.
+- T10 `on_pointer_down` starts a selection for the right and middle buttons too.
+- T10 a double Enter before the next render starts two shells (the first is dropped, harmless).
