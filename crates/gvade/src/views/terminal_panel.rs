@@ -41,6 +41,8 @@ pub enum TerminalKey {
     Copy,
     /// Ctrl+Shift+V: pastes the clipboard into the shell.
     Paste,
+    /// AltGr (Windows reports it as Ctrl+Alt) on a printable character: the character itself goes to the shell.
+    Text,
     /// Stays the window's (Ctrl+`, Ctrl+Tab, Ctrl+Shift+Tab): the shell never sees it.
     Window,
 }
@@ -49,6 +51,13 @@ pub enum TerminalKey {
 pub fn terminal_key(key: &Key, code: Code, modifiers: Modifiers) -> TerminalKey {
     if window_key(key, code, modifiers, true).is_some() {
         return TerminalKey::Window;
+    }
+    let alt_gr = modifiers.contains(Modifiers::CONTROL | Modifiers::ALT)
+        && !modifiers.contains(Modifiers::META);
+    if alt_gr
+        && matches!(key, Key::Character(text) if text.chars().all(|c| !c.is_control()) && !text.is_empty())
+    {
+        return TerminalKey::Text;
     }
     let chord = modifiers.contains(Modifiers::CONTROL | Modifiers::SHIFT)
         && !modifiers.intersects(Modifiers::ALT | Modifiers::META);
@@ -87,6 +96,7 @@ fn interactive(
     let down = handle.clone();
     let moved = handle.clone();
     let up = handle.clone();
+    let released = handle.clone();
     let wheel = handle.clone();
     styled(handle, brand)
         .a11y_id(id)
@@ -109,6 +119,11 @@ fn interactive(
                 }
                 match terminal_key(&event.key, event.code, event.modifiers) {
                     TerminalKey::Shell => drop(shell.write_key(&event.key, event.modifiers)),
+                    TerminalKey::Text => {
+                        if let Key::Character(text) = &event.key {
+                            drop(shell.write(text.as_bytes()));
+                        }
+                    }
                     TerminalKey::Copy => {
                         if let Some(text) = shell.get_selected_text() {
                             drop(Clipboard::set(text));
@@ -138,10 +153,20 @@ fn interactive(
             let (row, col) = at(place.x, place.y);
             moved.mouse_move(row, col);
         })
-        .on_pointer_press(move |event: Event<PointerEventData>| {
-            let place = event.element_location();
+        .on_pointer_press({
+            let over = released.clone();
+            move |event: Event<PointerEventData>| {
+                let place = event.element_location();
+                let (row, col) = at(place.x, place.y);
+                over.mouse_up(row, col, TerminalMouseButton::Left);
+            }
+        })
+        // A release anywhere ends the drag, not only over the terminal.
+        .on_global_pointer_up(move |_: Event<PointerEventData>| released.release())
+        .on_wheel(move |event: Event<WheelEventData>| {
+            let place = event.element_location;
             let (row, col) = at(place.x, place.y);
-            wheel.mouse_up(row, col, TerminalMouseButton::Left);
+            wheel.wheel(event.delta_y, row, col);
         })
 }
 
@@ -201,7 +226,9 @@ struct Live {
 impl Component for Live {
     fn render(&self) -> impl IntoElement {
         let model = use_consume::<State<Model>>();
-        let mut ended = use_state(|| false);
+        // The notifier of `closed()` keeps one wake-up that the first waiter consumes: a panel that mounts again after
+        // the end asks the handle itself (a write fails once its backend is gone).
+        let mut ended = use_state(|| self.handle.write(&[]).is_err());
         let closing = self.handle.clone();
         use_future(move || {
             let closing = closing.clone();
@@ -213,7 +240,8 @@ impl Component for Live {
         let place = self.place.clone();
         let restart = move || {
             let mut model = model;
-            model.write().add_terminal(place.clone(), start(&place));
+            let started = start(&place);
+            model.write().add_terminal(place.clone(), started);
         };
         let terminal = interactive(
             self.handle.clone(),
@@ -336,7 +364,8 @@ impl Component for TerminalPanel {
                 .into_element(),
             Err(why) => notice_bar(format!("{} {why}", strings::TERMINAL_FAILED), move || {
                 let mut model = model;
-                model.write().add_terminal(place.clone(), start(&place));
+                let started = start(&place);
+                model.write().add_terminal(place.clone(), started);
             })
             .into_element(),
         });
