@@ -170,4 +170,38 @@ mod ending {
         assert!(!alive(shell), "the shell is gone");
         assert!(!alive(child), "its child is gone");
     }
+
+    /// An interactive shell with job control gives each job a group of its own; a job that ignores the hang-up
+    /// must still be ended, as the worktree goes next.
+    #[test]
+    fn a_job_in_its_own_group_that_ignores_the_hang_up_is_ended_too() {
+        if Command::new("bash").arg("--version").output().is_err() {
+            return;
+        }
+        let mut command = Command::new("bash");
+        command
+            .arg("-c")
+            .arg("set -m; trap '' HUP; (trap '' HUP; exec sleep 60) & echo $!; wait")
+            .stdout(Stdio::piped());
+        // SAFETY: `setsid` in the child before exec, as `portable-pty` does for the shell of a terminal.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let mut shell = command.spawn().expect("spawns");
+        let mut line = String::new();
+        BufReader::new(shell.stdout.take().expect("piped"))
+            .read_line(&mut line)
+            .expect("reads");
+        let job: u32 = line.trim().parse().expect("the pid of the job");
+        let pid = shell.id();
+        std::thread::spawn(move || shell.wait());
+        assert!(alive(job), "the job runs");
+        assert!(end(pid, Duration::from_millis(300)), "gone");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!alive(pid), "the shell is gone");
+        assert!(!alive(job), "the job is gone");
+    }
 }

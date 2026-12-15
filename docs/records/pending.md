@@ -440,3 +440,9 @@ T10 chunk C2 (2026-12-15): review observations not fixed
 - T10 `Live` asks `handle.write(&[])` whether the shell ended when it mounts: it also drops the selection and snaps the view to the bottom, once per mount (the vendored `write_raw` is private). Replace it with a pub "is closed" accessor if upstream (F) or the patch gets one.
 - T10 not verified headless: the release of a drag outside the terminal (`on_global_pointer_up`), the wheel in mouse mode and alt screen, AltGr on Windows. The person checks them with the "Pending outside the tests".
 - T10 `gvade --test workflow_check` is flaky under load: its 10 s waits (`Window::wait`) time out when the machine runs many cargo jobs at once (load average 21: 3-4 of 8 failed in `merge-branch` and `pre-push`); with `--test-threads=1` all 8 pass. Raise the wait or serialise those tests.
+
+T10 chunk D (2026-12-15): review observations not fixed
+
+- T10 `PtyBackend` `Drop` calls `kill()` on a pid the reader thread may already have reaped: a pid-reuse window of milliseconds. Idea: a shared `AtomicBool` "reaped" that makes `process_id()` return `None` and the drop skip the kill.
+- T10 no test runs the real `PtyBackend` `process_id`, `Drop` or the `setsid` of the shell: the tests use a stub backend and plain `sh`. Add a unix smoke test.
+- T10 `Model::close(root)` does not end that workspace's terminals (only the ADE's exit does); maybe intended.

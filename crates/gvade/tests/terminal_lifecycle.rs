@@ -7,6 +7,7 @@
 mod common;
 
 use std::cell::RefCell;
+use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -45,18 +46,26 @@ impl TerminalBackend for Shell {
 }
 
 /// A shell in `folder` that ignores the hang-up (so it lives until the grace is over) and leads its own group; a
-/// thread reaps it, as the terminal's reader thread does.
-fn stubborn_shell(folder: &Path) -> u32 {
+/// thread reaps it, as the terminal's reader thread does. Returns the shell's pid and its child's.
+fn stubborn_shell(folder: &Path) -> (u32, u32) {
     let mut shell = Command::new("sh")
         .arg("-c")
-        .arg("trap '' HUP; sleep 60 & wait")
+        .arg("trap '' HUP; sleep 60 & echo $!; wait")
         .current_dir(folder)
         .process_group(0)
+        .stdout(std::process::Stdio::piped())
         .spawn()
         .expect("spawns");
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(shell.stdout.take().expect("piped")),
+        &mut line,
+    )
+    .expect("reads");
+    let child = line.trim().parse().expect("the pid of the child");
     let pid = shell.id();
     std::thread::spawn(move || shell.wait());
-    pid
+    (pid, child)
 }
 
 /// `kill -0`: whether the process is there.
@@ -131,7 +140,7 @@ fn removing_a_worktree_waits_for_its_terminal_to_end_and_the_line_shows_only_whi
     let (mut model, one) = viewing(dir.path());
     // Without a terminal there is nothing to say.
     assert!(!model.session_terminal_alive(&one.id), "no terminal yet");
-    let pid = stubborn_shell(&one.worktree);
+    let (pid, child) = stubborn_shell(&one.worktree);
     let (_runner, terminal) = handle(pid);
     model.add_terminal(Place::Session(one.worktree.clone()), Ok(terminal));
     assert!(
@@ -142,10 +151,6 @@ fn removing_a_worktree_waits_for_its_terminal_to_end_and_the_line_shows_only_whi
 
     model.remove_session(&one.id);
     let jobs = model.take_jobs();
-    assert!(
-        !model.session_terminal_alive(&one.id),
-        "ended as the removal is queued: the line is gone"
-    );
     let removal = std::thread::spawn(move || {
         let mut outcomes = Vec::new();
         for job in jobs {
@@ -161,22 +166,46 @@ fn removing_a_worktree_waits_for_its_terminal_to_end_and_the_line_shows_only_whi
             "the worktree went while the terminal's child was alive"
         );
         assert!(alive(pid), "still within the grace");
+        assert!(alive(child), "its child too");
         std::thread::sleep(Duration::from_millis(50));
     }
     for outcome in removal.join().expect("job") {
         model.apply(outcome);
     }
-    assert!(!alive(pid), "the child is gone");
+    assert!(!alive(pid), "the shell is gone");
+    assert!(!alive(child), "its child is gone");
     assert!(!one.worktree.exists(), "the worktree is removed");
+    assert!(!model.session_terminal_alive(&one.id), "the line is gone");
     assert!(model.state().session(&one.id).is_none());
+}
+
+#[test]
+fn a_refused_removal_leaves_the_terminal_alive() {
+    let dir = scratch();
+    let (mut model, one) = viewing(dir.path());
+    // An uncommitted file: git refuses the plain removal and the force question is asked.
+    fs::write(one.worktree.join("dirty.txt"), "x").expect("written");
+    let (pid, child) = stubborn_shell(&one.worktree);
+    let (_runner, terminal) = handle(pid);
+    model.add_terminal(Place::Session(one.worktree.clone()), Ok(terminal));
+    model.remove_session(&one.id);
+    settle(&mut model);
+    assert!(one.worktree.exists(), "refused: the worktree stays");
+    assert!(alive(pid) && alive(child), "the terminal was not touched");
+    assert!(
+        model.session_terminal_alive(&one.id),
+        "the line still shows"
+    );
+    // Reap what the test started.
+    gvade_core::terminal::end(pid, Duration::from_millis(100));
 }
 
 #[test]
 fn a_dead_or_missing_terminal_has_no_line_and_closing_the_ade_ends_every_terminal_without_asking() {
     let dir = scratch();
     let (mut model, one) = viewing(dir.path());
-    let pid = stubborn_shell(&one.worktree);
-    let other = stubborn_shell(dir.path());
+    let (pid, _) = stubborn_shell(&one.worktree);
+    let (other, _) = stubborn_shell(dir.path());
     let (_runner, terminal) = handle(pid);
     let (_runner2, second) = handle(other);
     model.add_terminal(Place::Session(one.worktree.clone()), Ok(terminal));
