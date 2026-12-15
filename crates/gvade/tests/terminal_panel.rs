@@ -18,7 +18,9 @@ use freya::terminal::{TerminalBackend, TerminalError, TerminalHandle, TerminalOu
 use freya_testing::prelude::*;
 use gvade::model::{Model, SharedGit};
 use gvade::strings;
-use gvade::views::terminal_panel::{MAX_SHARE, MIN_HEIGHT, SCROLLBACK, START_HEIGHT, open, styled};
+use gvade::views::terminal_panel::{
+    MAX_SHARE, MIN_HEIGHT, SCROLLBACK, START_HEIGHT, open, restarts, styled,
+};
 use gvade::views::workspace::Workspace as WorkspaceView;
 use gvade_core::git::GitCli;
 use gvade_core::session::SessionRecord;
@@ -522,4 +524,109 @@ fn with_the_focus_in_the_terminal_ctrl_w_and_escape_stay_in_it_and_the_backquote
         ctrl(),
     );
     assert!(bounds(&runner, strings::TERMINAL_PANEL).is_none(), "closed");
+}
+
+#[test]
+fn enter_restarts_only_once_the_shell_ended() {
+    let enter = Key::Named(NamedKey::Enter);
+    assert!(restarts(&enter, Modifiers::empty(), true));
+    assert!(!restarts(&enter, Modifiers::empty(), false), "running");
+    assert!(!restarts(&enter, ctrl(), true), "a chord");
+    assert!(!restarts(
+        &Key::Character("a".into()),
+        Modifiers::empty(),
+        true
+    ));
+}
+
+fn press_named(runner: &mut TestingRunner, name: &str) {
+    let button = bounds(runner, name).expect("button");
+    let middle = (
+        f64::from((button.0 + button.2) / 2.),
+        f64::from((button.1 + button.3) / 2.),
+    );
+    runner.move_cursor(middle);
+    runner.click_cursor(middle);
+    settle(runner);
+}
+
+#[test]
+fn a_failed_start_says_why_and_restart_tries_again_without_touching_the_other_place() {
+    let (_dir, state_file, alpha, beta) = two_places();
+    let gone = alpha.with_extension("away");
+    std::fs::rename(&alpha, &gone).expect("moved");
+    let (mut runner, mut model) = driven(&state_file);
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    let why = model
+        .peek()
+        .terminal(&Place::Workspace(alpha.clone()))
+        .and_then(|started| started.as_ref().err().cloned())
+        .expect("failed");
+    assert!(why.contains("does not exist"), "{why}");
+    assert!(bounds(&runner, strings::RESTART).is_some(), "Restart shown");
+    assert!(model.peek().terminal(&Place::Workspace(beta)).is_none());
+    // Still gone: Restart fails again, with the same reason, and nothing restarts by itself.
+    press_named(&mut runner, strings::RESTART);
+    let again = model
+        .peek()
+        .terminal(&Place::Workspace(alpha.clone()))
+        .and_then(|started| started.as_ref().err().cloned())
+        .expect("failed again");
+    assert!(again.contains("does not exist"), "{again}");
+    #[cfg(unix)]
+    {
+        std::fs::rename(&gone, &alpha).expect("back");
+        settle(&mut runner);
+        assert!(
+            model
+                .peek()
+                .terminal(&Place::Workspace(alpha.clone()))
+                .is_some_and(Result::is_err)
+        );
+        press_named(&mut runner, strings::RESTART);
+        assert!(
+            model
+                .peek()
+                .terminal(&Place::Workspace(alpha))
+                .is_some_and(Result::is_ok)
+        );
+        assert!(bounds(&runner, strings::RESTART).is_none(), "running");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shell_that_ended_keeps_its_screen_and_restart_and_enter_start_a_new_one() {
+    let (_dir, state_file, alpha, _beta) = two_places();
+    let (mut runner, mut model) = driven(&state_file);
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    let place = Place::Workspace(alpha);
+    let first = shown_terminal(model).1;
+    assert!(!titled(&runner, strings::SHELL_ENDED));
+    // Enter while it runs goes to the shell, not to a restart.
+    send_key(
+        &mut runner,
+        Key::Named(NamedKey::Enter),
+        Code::Enter,
+        Modifiers::empty(),
+    );
+    assert!(shown_terminal(model).1 == first);
+    first.write(b"exit\n").expect("written");
+    let waited = Instant::now();
+    while !titled(&runner, strings::SHELL_ENDED) && waited.elapsed() < Duration::from_secs(10) {
+        settle(&mut runner);
+    }
+    assert!(titled(&runner, strings::SHELL_ENDED), "ended line");
+    assert!(bounds(&runner, strings::RESTART).is_some(), "Restart");
+    assert!(
+        shown_terminal(model).1 == first,
+        "nothing restarted by itself"
+    );
+    press_named(&mut runner, strings::RESTART);
+    let second = shown_terminal(model).1;
+    assert!(second != first, "a fresh terminal");
+    assert!(model.peek().terminal(&place).is_some_and(Result::is_ok));
+    assert!(!titled(&runner, strings::SHELL_ENDED));
 }

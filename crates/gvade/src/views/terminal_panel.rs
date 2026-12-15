@@ -14,6 +14,7 @@ use gvade_core::tokens::{
 
 use super::keyboard::window_key;
 use super::panel_handle::PanelHandle;
+use super::widgets::action;
 use crate::model::Model;
 use crate::{strings, theme};
 
@@ -58,6 +59,11 @@ pub fn terminal_key(key: &Key, code: Code, modifiers: Modifiers) -> TerminalKey 
     }
 }
 
+/// Whether `key` restarts the terminal: Enter, once the shell ended and with nothing held (Q-298).
+pub fn restarts(key: &Key, modifiers: Modifiers, ended: bool) -> bool {
+    ended && *key == Key::Named(NamedKey::Enter) && modifiers.is_empty()
+}
+
 /// The URL a Ctrl+click opens: only `http` and `https`.
 pub fn openable(uri: &str) -> bool {
     uri.starts_with("http://") || uri.starts_with("https://")
@@ -70,6 +76,8 @@ fn interactive(
     id: AccessibilityId,
     mut cell: State<(f32, f32)>,
     mut held: State<Modifiers>,
+    ended: State<bool>,
+    restart: impl Fn() + 'static,
 ) -> Terminal {
     let at = move |x: f64, y: f64| {
         let (width, line) = *cell.peek();
@@ -94,23 +102,25 @@ fn interactive(
         })
         .on_key_down({
             let shell = down.clone();
-            move |event: Event<KeyboardEventData>| match terminal_key(
-                &event.key,
-                event.code,
-                event.modifiers,
-            ) {
-                TerminalKey::Shell => drop(shell.write_key(&event.key, event.modifiers)),
-                TerminalKey::Copy => {
-                    if let Some(text) = shell.get_selected_text() {
-                        drop(Clipboard::set(text));
-                    }
+            move |event: Event<KeyboardEventData>| {
+                if restarts(&event.key, event.modifiers, *ended.peek()) {
+                    restart();
+                    return;
                 }
-                TerminalKey::Paste => {
-                    if let Ok(text) = Clipboard::get() {
-                        drop(shell.paste(&text));
+                match terminal_key(&event.key, event.code, event.modifiers) {
+                    TerminalKey::Shell => drop(shell.write_key(&event.key, event.modifiers)),
+                    TerminalKey::Copy => {
+                        if let Some(text) = shell.get_selected_text() {
+                            drop(Clipboard::set(text));
+                        }
                     }
+                    TerminalKey::Paste => {
+                        if let Ok(text) = Clipboard::get() {
+                            drop(shell.paste(&text));
+                        }
+                    }
+                    TerminalKey::Window => {}
                 }
-                TerminalKey::Window => {}
             }
         })
         .on_pointer_down(move |event: Event<PointerEventData>| {
@@ -176,6 +186,79 @@ pub fn fitted(height: f32, column: f32, room: f32) -> f32 {
         .min(room)
 }
 
+/// The terminal of `place`, over its last screen once the shell ended, with the line and the Restart action.
+#[derive(PartialEq)]
+struct Live {
+    place: Place,
+    handle: TerminalHandle,
+    focus: AccessibilityId,
+    cell: State<(f32, f32)>,
+    held: State<Modifiers>,
+    /// The height the terminal and, once the shell ended, its notice share.
+    room: f32,
+}
+
+impl Component for Live {
+    fn render(&self) -> impl IntoElement {
+        let model = use_consume::<State<Model>>();
+        let mut ended = use_state(|| false);
+        let closing = self.handle.clone();
+        use_future(move || {
+            let closing = closing.clone();
+            async move {
+                closing.closed().await;
+                ended.set(true);
+            }
+        });
+        let place = self.place.clone();
+        let restart = move || {
+            let mut model = model;
+            model.write().add_terminal(place.clone(), start(&place));
+        };
+        let terminal = interactive(
+            self.handle.clone(),
+            OSCURO.terminal,
+            self.focus,
+            self.cell,
+            self.held,
+            ended,
+            restart.clone(),
+        );
+        let notice = (*ended.read()).then(|| notice_bar(strings::SHELL_ENDED.to_owned(), restart));
+        rect()
+            .expanded()
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .height(Size::px(if *ended.read() {
+                        (self.room - OBJETIVO_TACTIL - 2. * ESPACIO_8).max(0.)
+                    } else {
+                        self.room
+                    }))
+                    .overflow(Overflow::Clip)
+                    .child(terminal),
+            )
+            .maybe_child(notice)
+    }
+}
+
+/// A line of `text` with the Restart action.
+fn notice_bar(text: String, restart: impl Fn() + 'static) -> impl IntoElement {
+    rect()
+        .width(Size::fill())
+        .horizontal()
+        .cross_align(Alignment::Center)
+        .spacing(ESPACIO_8)
+        .padding(ESPACIO_8)
+        .child(
+            label()
+                .text(text)
+                .font_size(LETRA_85)
+                .color(theme::color(OSCURO.terminal.foreground)),
+        )
+        .child(action(strings::RESTART, restart))
+}
+
 #[derive(PartialEq)]
 pub struct TerminalPanel {
     /// The height of the workspace column.
@@ -214,7 +297,13 @@ impl Component for TerminalPanel {
         let (name, terminal) = {
             let model = model.read();
             match model.terminal_place() {
-                Some((place, name)) => (name.to_owned(), model.terminal(&place).cloned()),
+                Some((place, name)) => (
+                    name.to_owned(),
+                    model
+                        .terminal(&place)
+                        .cloned()
+                        .map(|started| (place, started)),
+                ),
                 None => (strings::NO_TERMINAL_PLACE.to_owned(), None),
             }
         };
@@ -231,17 +320,29 @@ impl Component for TerminalPanel {
                     .font_size(LETRA_85)
                     .color(theme::color(OSCURO.tinta)),
             );
-        let content = terminal.map(|started| match started {
-            Ok(handle) => interactive(handle, OSCURO.terminal, focus, cell, held).into_element(),
-            Err(why) => label()
-                .text(format!("{} {why}", strings::TERMINAL_FAILED))
-                .margin(ESPACIO_8)
-                .font_size(LETRA_85)
-                .color(theme::color(OSCURO.terminal.foreground))
+        let content = terminal.map(|(place, started)| match started {
+            // Keyed by the terminal, so a restart mounts a new one with its own end to wait for.
+            Ok(handle) => rect()
+                .key(format!("{:?}", handle.id()))
+                .expanded()
+                .child(Live {
+                    place,
+                    handle,
+                    focus,
+                    cell,
+                    held,
+                    room: (shown - OBJETIVO_TACTIL).max(0.),
+                })
                 .into_element(),
+            Err(why) => notice_bar(format!("{} {why}", strings::TERMINAL_FAILED), move || {
+                let mut model = model;
+                model.write().add_terminal(place.clone(), start(&place));
+            })
+            .into_element(),
         });
         let body = rect()
-            .expanded()
+            .width(Size::fill())
+            .height(Size::px((shown - OBJETIVO_TACTIL).max(0.)))
             .background(theme::color(OSCURO.terminal.background))
             .maybe_child(content);
         rect()
