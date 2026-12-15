@@ -527,6 +527,20 @@ fn with_the_focus_in_the_terminal_ctrl_w_and_escape_stay_in_it_and_the_backquote
 }
 
 #[test]
+fn opening_the_panel_focuses_the_terminal_without_a_click() {
+    let (_dir, state_file) = place();
+    let mut runner = start(&state_file);
+    press_shortcut(&mut runner);
+    assert!(bounds(&runner, strings::TERMINAL_PANEL).is_some(), "open");
+    // No click: Ctrl+W is the shell's only if the terminal already has the focus, else it asks to close the workspace.
+    send_key(&mut runner, Key::Character("w".into()), Code::KeyW, ctrl());
+    assert!(
+        bounds(&runner, strings::TERMINAL_PANEL).is_some(),
+        "the window took Ctrl+W: the terminal had no focus"
+    );
+}
+
+#[test]
 fn enter_restarts_only_once_the_shell_ended() {
     let enter = Key::Named(NamedKey::Enter);
     assert!(restarts(&enter, Modifiers::empty(), true));

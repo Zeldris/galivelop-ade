@@ -226,6 +226,11 @@ struct Live {
 impl Component for Live {
     fn render(&self) -> impl IntoElement {
         let model = use_consume::<State<Model>>();
+        // The panel opening (Ctrl+` or the job strip button, same edge) mounts this view: the terminal takes the focus
+        // once, so typing starts without a click (Q-305). It reads no state, so it never runs again and cannot steal
+        // the focus back while the person types elsewhere.
+        let focus = self.focus;
+        use_side_effect(move || focus.request_focus());
         // The notifier of `closed()` keeps one wake-up that the first waiter consumes: a panel that mounts again after
         // the end asks the handle itself (a write fails once its backend is gone).
         let mut ended = use_state(|| self.handle.write(&[]).is_err());
