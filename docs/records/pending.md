@@ -437,3 +437,5 @@ T10 chunk C2 (2026-12-15): review observations not fixed
 - T10 `held` (Ctrl state) only changes on key events: released while the window has no focus (Alt+Tab), the next plain click on a link opens it.
 - T10 `on_pointer_down` starts a selection for the right and middle buttons too.
 - T10 a double Enter before the next render starts two shells (the first is dropped, harmless).
+- T10 `Live` asks `handle.write(&[])` whether the shell ended when it mounts: it also drops the selection and snaps the view to the bottom, once per mount (the vendored `write_raw` is private). Replace it with a pub "is closed" accessor if upstream (F) or the patch gets one.
+- T10 not verified headless: the release of a drag outside the terminal (`on_global_pointer_up`), the wheel in mouse mode and alt screen, AltGr on Windows. The person checks them with the "Pending outside the tests".
