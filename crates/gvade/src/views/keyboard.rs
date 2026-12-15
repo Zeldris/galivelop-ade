@@ -71,6 +71,34 @@ pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
     }
 }
 
+/// Is `key` the backquote, by the character it types or by the physical key (a dead-key layout types nothing: Q-303)?
+fn is_backquote(key: &Key, code: Code) -> bool {
+    code == Code::Backquote || matches!(key, Key::Character(letter) if letter == "`")
+}
+
+/// What a key asks of the window. With the terminal focused (`in_terminal`) every key is the shell's, but Ctrl+`
+/// (by character or by `Code::Backquote`), Ctrl+Tab and Ctrl+Shift+Tab (Q-295).
+pub fn window_key(
+    key: &Key,
+    code: Code,
+    modifiers: Modifiers,
+    in_terminal: bool,
+) -> Option<Shortcut> {
+    if is_backquote(key, code)
+        && modifiers.contains(Modifiers::ctrl_or_meta())
+        && !modifiers.intersects(Modifiers::ALT | Modifiers::SHIFT)
+    {
+        return Some(Shortcut::ToggleTerminal);
+    }
+    shortcut(key, modifiers).filter(|wanted| {
+        !in_terminal
+            || matches!(
+                wanted,
+                Shortcut::NextWorkspace | Shortcut::PreviousWorkspace | Shortcut::ToggleTerminal
+            )
+    })
+}
+
 /// What a key does in the session pane's input box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputKey {
