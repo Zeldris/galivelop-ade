@@ -114,3 +114,60 @@ fn a_missing_folder_or_a_file_is_refused() {
         Err(TerminalError::NotAFolder { path: file.clone() })
     );
 }
+
+/// Ending a terminal's process (T10 done-when 14). Unix only: the group, the hang-up and `kill -0` are unix; the
+/// Windows teardown (ConPTY, `TerminateProcess` on drop) is not tested here.
+#[cfg(unix)]
+mod ending {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use gvade_core::terminal::end;
+
+    fn alive(pid: u32) -> bool {
+        // SAFETY: signal 0 only looks.
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+
+    /// A shell leading its own group with a child `sleep`; `script` runs first. Returns both pids; the shell is reaped
+    /// by a thread, as the terminal's reader thread does.
+    fn group(script: &str) -> (u32, u32) {
+        let mut shell = Command::new("sh")
+            .arg("-c")
+            .arg(format!("{script} sleep 60 & echo $!; wait"))
+            .process_group(0)
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawns");
+        let mut line = String::new();
+        BufReader::new(shell.stdout.take().expect("piped"))
+            .read_line(&mut line)
+            .expect("reads");
+        let child = line.trim().parse().expect("the pid of the child");
+        let pid = shell.id();
+        std::thread::spawn(move || shell.wait());
+        (pid, child)
+    }
+
+    #[test]
+    fn the_hang_up_ends_the_shell_and_its_children_before_the_grace_is_over() {
+        let (shell, child) = group("");
+        let started = Instant::now();
+        assert!(end(shell, Duration::from_secs(5)), "gone");
+        assert!(started.elapsed() < Duration::from_secs(4), "no kill needed");
+        assert!(!alive(shell), "the shell is gone");
+        assert!(!alive(child), "its child is gone");
+    }
+
+    #[test]
+    fn what_ignores_the_hang_up_is_killed_after_the_grace() {
+        let (shell, child) = group("trap '' HUP;");
+        let started = Instant::now();
+        assert!(end(shell, Duration::from_millis(400)), "gone");
+        assert!(started.elapsed() >= Duration::from_millis(400), "waited");
+        assert!(!alive(shell), "the shell is gone");
+        assert!(!alive(child), "its child is gone");
+    }
+}

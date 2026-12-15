@@ -16,6 +16,11 @@ pub trait TerminalBackend {
 
     /// Resize the backend to `rows` and `cols`.
     fn resize(&mut self, rows: u16, cols: u16);
+
+    /// The id of the process the backend runs, when it has one (gvade patch, see `PATCH.md`).
+    fn process_id(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// Sends program output to the terminal grid. The terminal closes once every clone is dropped.
