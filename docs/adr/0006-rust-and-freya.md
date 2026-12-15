@@ -17,7 +17,7 @@ UI testing and AccessKit. The core/UI split keeps the toolkit replaceable withou
 - Skia comes prebuilt through rust-skia's default `binary-cache` (Q-62). Freya's `terminal-pty` is used inside a
   `TerminalPane` view of our own, with no VT abstraction in the core until a second backend is needed (Q-59), and
   with one patch: `vendor/freya-terminal` adds a palette setter ([`PATCH.md`](../../vendor/freya-terminal/PATCH.md),
-  Q-292); the upstream issue is not filed yet. The GPU path (Skia) is the default (Q-60).
+  Q-292); the upstream issue is [freya-rs/freya#2716](https://github.com/freya-rs/freya/issues/2716). The GPU path (Skia) is the default (Q-60).
 - Pane sizes come from a layout module of our own, computed from the window size, while Freya's `Size::flex`
   misbehaves (it did in 0.5.4); an upstream issue is posted only if the person approves it (Q-61).
 - On the Deck the ADE is built and run inside the `gvade-build` box (its binaries need glibc 2.44, SteamOS has 2.43);
