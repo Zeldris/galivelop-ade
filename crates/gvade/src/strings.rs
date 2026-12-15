@@ -193,6 +193,10 @@ pub const TERMINAL_PANEL: &str = "Terminal panel";
 pub const NO_TERMINAL_PLACE: &str = "No workspace open";
 /// Before the reason why a terminal did not start.
 pub const TERMINAL_FAILED: &str = "The terminal did not start:";
+/// The line under the last screen of a shell that ended.
+pub const SHELL_ENDED: &str = "The shell ended";
+/// The action that starts the shell of a place again.
+pub const RESTART: &str = "Restart";
 /// The handle that resizes the terminal panel.
 pub const RESIZE_TERMINAL: &str = "Resize the terminal panel";
 
