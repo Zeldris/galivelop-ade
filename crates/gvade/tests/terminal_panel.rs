@@ -394,3 +394,132 @@ fn the_scrollback_keeps_five_thousand_lines() {
     assert_eq!(SCROLLBACK, 5_000);
     assert_eq!(terminal.term().history_size(), SCROLLBACK);
 }
+
+fn ctrl() -> Modifiers {
+    Modifiers::CONTROL
+}
+
+fn shift_ctrl() -> Modifiers {
+    Modifiers::CONTROL | Modifiers::SHIFT
+}
+
+#[test]
+fn every_key_goes_to_the_shell_but_the_four_of_the_ade() {
+    use gvade::views::terminal_panel::{TerminalKey, terminal_key};
+    let letter = |text: &str| Key::Character(text.into());
+    for text in ["c", "w", "b", "n", "o", "i"] {
+        assert_eq!(
+            terminal_key(&letter(text), Code::Unidentified, ctrl()),
+            TerminalKey::Shell,
+            "Ctrl+{text}"
+        );
+    }
+    for key in [NamedKey::Escape, NamedKey::F5] {
+        assert_eq!(
+            terminal_key(&Key::Named(key), Code::Unidentified, Modifiers::empty()),
+            TerminalKey::Shell
+        );
+    }
+    let copy = terminal_key(&letter("C"), Code::KeyC, shift_ctrl());
+    assert_eq!(copy, TerminalKey::Copy);
+    let paste = terminal_key(&letter("V"), Code::KeyV, shift_ctrl());
+    assert_eq!(paste, TerminalKey::Paste);
+    // By character, and by the physical key when a dead key types nothing (Q-303).
+    assert_eq!(
+        terminal_key(&letter("`"), Code::Unidentified, ctrl()),
+        TerminalKey::Window
+    );
+    assert_eq!(
+        terminal_key(&Key::Named(NamedKey::Unidentified), Code::Backquote, ctrl()),
+        TerminalKey::Window
+    );
+    let tab = Key::Named(NamedKey::Tab);
+    assert_eq!(terminal_key(&tab, Code::Tab, ctrl()), TerminalKey::Window);
+    assert_eq!(
+        terminal_key(&tab, Code::Tab, shift_ctrl()),
+        TerminalKey::Window
+    );
+}
+
+#[test]
+fn only_web_links_open() {
+    use gvade::views::terminal_panel::openable;
+    assert!(openable("https://example.org/a"));
+    assert!(openable("http://example.org"));
+    assert!(!openable("file:///etc/passwd"));
+    assert!(!openable("javascript:alert(1)"));
+}
+
+#[test]
+fn with_the_terminal_focused_the_window_keeps_only_its_four_keys() {
+    use gvade::views::keyboard::{Shortcut, window_key};
+    let letter = |text: &str| Key::Character(text.into());
+    let (w, esc) = (letter("w"), Key::Named(NamedKey::Escape));
+    assert_eq!(
+        window_key(&w, Code::KeyW, ctrl(), false),
+        Some(Shortcut::CloseWorkspace)
+    );
+    assert_eq!(window_key(&w, Code::KeyW, ctrl(), true), None);
+    assert_eq!(
+        window_key(&esc, Code::Escape, Modifiers::empty(), true),
+        None
+    );
+    assert_eq!(
+        window_key(
+            &Key::Named(NamedKey::Unidentified),
+            Code::Backquote,
+            ctrl(),
+            true
+        ),
+        Some(Shortcut::ToggleTerminal)
+    );
+}
+
+/// Sends a key to the window.
+fn send_key(runner: &mut TestingRunner, key: Key, code: Code, modifiers: Modifiers) {
+    for name in [KeyboardEventName::KeyDown, KeyboardEventName::KeyUp] {
+        runner.send_event(PlatformEvent::Keyboard {
+            name,
+            key: key.clone(),
+            code,
+            modifiers,
+        });
+        settle(runner);
+    }
+}
+
+#[test]
+fn with_the_focus_in_the_terminal_ctrl_w_and_escape_stay_in_it_and_the_backquote_does_not() {
+    let (_dir, state_file) = place();
+    let mut runner = start(&state_file);
+    press_shortcut(&mut runner);
+    assert!(bounds(&runner, strings::TERMINAL_PANEL).is_some(), "open");
+    let panel = bounds(&runner, strings::TERMINAL_PANEL).expect("panel");
+    let inside = (
+        f64::from((panel.0 + panel.2) / 2.),
+        f64::from(panel.3 - 20.),
+    );
+    runner.move_cursor(inside);
+    runner.click_cursor(inside);
+    settle(&mut runner);
+    // Ctrl+W would ask to close the workspace: it must not.
+    send_key(&mut runner, Key::Character("w".into()), Code::KeyW, ctrl());
+    send_key(
+        &mut runner,
+        Key::Named(NamedKey::Escape),
+        Code::Escape,
+        Modifiers::empty(),
+    );
+    assert!(
+        bounds(&runner, strings::TERMINAL_PANEL).is_some(),
+        "still there"
+    );
+    // The backquote is the ADE's even there, by the physical key too.
+    send_key(
+        &mut runner,
+        Key::Named(NamedKey::Unidentified),
+        Code::Backquote,
+        ctrl(),
+    );
+    assert!(bounds(&runner, strings::TERMINAL_PANEL).is_none(), "closed");
+}

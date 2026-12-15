@@ -203,9 +203,18 @@ fn app_in(
         if retitle {
             use_window_title(model);
         }
+        // The terminal's node: the window's shortcuts ask whether it has the focus.
+        let terminal_id = use_a11y();
+        use_provide_context(|| views::terminal_panel::TerminalFocus(terminal_id));
         let picker = picker.clone();
         let on_key = move |event: Event<KeyboardEventData>| {
-            if let Some(wanted) = keyboard::shortcut(&event.key, event.modifiers) {
+            let in_terminal = terminal_id.is_focused();
+            if let Some(wanted) =
+                keyboard::window_key(&event.key, event.code, event.modifiers, in_terminal)
+            {
+                if wanted == keyboard::Shortcut::ToggleTerminal {
+                    terminal_id.request_unfocus();
+                }
                 keyboard::run(wanted, model, &picker, tree_hidden);
             }
         };
