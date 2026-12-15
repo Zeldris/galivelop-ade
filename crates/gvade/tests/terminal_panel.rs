@@ -595,6 +595,26 @@ fn a_failed_start_says_why_and_restart_tries_again_without_touching_the_other_pl
     }
 }
 
+/// Clicks into the terminal, so that it has the focus.
+fn click_into_terminal(runner: &mut TestingRunner) {
+    let panel = bounds(runner, strings::TERMINAL_PANEL).expect("panel");
+    let at = (
+        f64::from((panel.0 + panel.2) / 2.),
+        f64::from(panel.1 + (panel.3 - panel.1) / 3.),
+    );
+    runner.move_cursor(at);
+    runner.click_cursor(at);
+    settle(runner);
+}
+
+fn wait_for_the_end(runner: &mut TestingRunner) {
+    let waited = Instant::now();
+    while !titled(runner, strings::SHELL_ENDED) && waited.elapsed() < Duration::from_secs(10) {
+        settle(runner);
+    }
+    assert!(titled(runner, strings::SHELL_ENDED), "ended line");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_shell_that_ended_keeps_its_screen_and_restart_and_enter_start_a_new_one() {
@@ -605,28 +625,102 @@ fn a_shell_that_ended_keeps_its_screen_and_restart_and_enter_start_a_new_one() {
     let place = Place::Workspace(alpha);
     let first = shown_terminal(model).1;
     assert!(!titled(&runner, strings::SHELL_ENDED));
+    click_into_terminal(&mut runner);
+    let enter = |runner: &mut TestingRunner| {
+        send_key(
+            runner,
+            Key::Named(NamedKey::Enter),
+            Code::Enter,
+            Modifiers::empty(),
+        )
+    };
     // Enter while it runs goes to the shell, not to a restart.
-    send_key(
-        &mut runner,
-        Key::Named(NamedKey::Enter),
-        Code::Enter,
-        Modifiers::empty(),
-    );
+    enter(&mut runner);
     assert!(shown_terminal(model).1 == first);
     first.write(b"exit\n").expect("written");
-    let waited = Instant::now();
-    while !titled(&runner, strings::SHELL_ENDED) && waited.elapsed() < Duration::from_secs(10) {
-        settle(&mut runner);
-    }
-    assert!(titled(&runner, strings::SHELL_ENDED), "ended line");
+    wait_for_the_end(&mut runner);
     assert!(bounds(&runner, strings::RESTART).is_some(), "Restart");
     assert!(
         shown_terminal(model).1 == first,
         "nothing restarted by itself"
     );
-    press_named(&mut runner, strings::RESTART);
+    // Enter after the end starts a new one.
+    enter(&mut runner);
     let second = shown_terminal(model).1;
-    assert!(second != first, "a fresh terminal");
+    assert!(second != first, "Enter restarted it");
     assert!(model.peek().terminal(&place).is_some_and(Result::is_ok));
     assert!(!titled(&runner, strings::SHELL_ENDED));
+    // And the Restart action does the same.
+    click_into_terminal(&mut runner);
+    second.write(b"exit\n").expect("written");
+    wait_for_the_end(&mut runner);
+    press_named(&mut runner, strings::RESTART);
+    assert!(shown_terminal(model).1 != second, "a fresh terminal");
+    assert!(!titled(&runner, strings::SHELL_ENDED));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_ended_state_survives_closing_the_panel_and_switching_place() {
+    let (_dir, state_file, _alpha, _beta) = two_places();
+    let (mut runner, mut model) = driven(&state_file);
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    let first = shown_terminal(model).1;
+    first.write(b"exit\n").expect("written");
+    wait_for_the_end(&mut runner);
+    // Closed and opened again: the panel mounts anew, the notice is still there.
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    assert!(titled(&runner, strings::SHELL_ENDED), "after reopening");
+    assert!(bounds(&runner, strings::RESTART).is_some());
+    // Away to the other workspace and back.
+    model.write().activate_next();
+    settle(&mut runner);
+    model.write().activate_previous();
+    settle(&mut runner);
+    assert!(shown_terminal(model).1 == first);
+    assert!(titled(&runner, strings::SHELL_ENDED), "after switching");
+    assert!(bounds(&runner, strings::RESTART).is_some());
+}
+
+#[test]
+fn altgr_on_a_character_types_it_and_is_not_a_control_byte() {
+    use gvade::views::terminal_panel::{TerminalKey, terminal_key};
+    let altgr = Modifiers::CONTROL | Modifiers::ALT;
+    let at = Key::Character("@".into());
+    assert_eq!(
+        terminal_key(&at, Code::Digit2, altgr),
+        TerminalKey::Text,
+        "AltGr+2 is @, not NUL"
+    );
+    // Plain Ctrl keeps being the shell's control byte.
+    assert_eq!(
+        terminal_key(&Key::Character("c".into()), Code::KeyC, ctrl()),
+        TerminalKey::Shell
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_wheel_scrolls_the_scrollback() {
+    let (_dir, state_file, _alpha, _beta) = two_places();
+    let (mut runner, mut model) = driven(&state_file);
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    let handle = shown_terminal(model).1;
+    handle.write(b"seq 1 300\n").expect("written");
+    let waited = Instant::now();
+    while handle.term().history_size() < 100 && waited.elapsed() < Duration::from_secs(10) {
+        settle(&mut runner);
+    }
+    let panel = bounds(&runner, strings::TERMINAL_PANEL).expect("panel");
+    let at = (
+        f64::from((panel.0 + panel.2) / 2.),
+        f64::from(panel.1 + (panel.3 - panel.1) / 2.),
+    );
+    runner.scroll(at, (0., 3.));
+    assert!(handle.term().display_offset() > 0, "scrolled back");
 }
