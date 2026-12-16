@@ -19,7 +19,7 @@ use freya_testing::prelude::*;
 use gvade::model::{Model, SharedGit};
 use gvade::strings;
 use gvade::views::terminal_panel::{
-    MAX_SHARE, MIN_HEIGHT, SCROLLBACK, START_HEIGHT, open, restarts, styled,
+    MAX_SHARE, MIN_HEIGHT, SCROLLBACK, START_HEIGHT, TerminalFocus, open, restarts, styled,
 };
 use gvade::views::workspace::Workspace as WorkspaceView;
 use gvade_core::git::GitCli;
@@ -538,6 +538,85 @@ fn opening_the_panel_focuses_the_terminal_without_a_click() {
         bounds(&runner, strings::TERMINAL_PANEL).is_some(),
         "the window took Ctrl+W: the terminal had no focus"
     );
+}
+
+/// The workspace screen under a focusable strip, where the person has the focus once they press it, with the model and
+/// whether the terminal has the focus.
+fn driven_under_a_strip(
+    state_file: &StateFile,
+) -> (TestingRunner, State<Model>, Memo<Focus>, Memo<Focus>) {
+    let shared = Rc::new(Cell::new(None));
+    let (handed, state_file) = (shared.clone(), state_file.clone());
+    let app = move || {
+        let model = gvade::use_model(&git_cli(), Some(&state_file));
+        let (strip, terminal) = (use_a11y(), use_a11y());
+        use_provide_context(|| TerminalFocus(terminal));
+        handed.set(Some((model, use_focus(strip), use_focus(terminal))));
+        let tree_width = use_state(|| 240.);
+        let tree_hidden = use_state(|| false);
+        rect()
+            .child(
+                rect()
+                    .a11y_id(strip)
+                    .a11y_focusable(true)
+                    .width(Size::fill())
+                    .height(Size::px(40.))
+                    .on_press(move |_| strip.request_focus()),
+            )
+            .child(WorkspaceView {
+                tree_width,
+                tree_hidden,
+            })
+            .into_element()
+    };
+    let (mut runner, ()) = TestingRunner::new(app, SIZE.into(), |_| {}, 1.);
+    settle(&mut runner);
+    let (model, strip, terminal) = shared.get().expect("handed");
+    (runner, model, strip, terminal)
+}
+
+/// Waits until `focus` is of its node: the other tests of the binary may slow a fixed wait.
+fn wait_for_focus(runner: &mut TestingRunner, focus: Memo<Focus>, why: &str) {
+    let started = Instant::now();
+    while !focus.peek().is_focused() {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "no focus: {why}"
+        );
+        settle(runner);
+    }
+}
+
+#[test]
+fn another_place_with_the_panel_open_does_not_take_the_focus_for_its_terminal() {
+    let (_dir, state_file, _alpha, _beta) = two_places();
+    let (mut runner, mut model, strip, terminal) = driven_under_a_strip(&state_file);
+    model.write().toggle_terminal();
+    wait_for_focus(&mut runner, terminal, "open: the terminal's");
+    runner.click_cursor((20., 20.));
+    wait_for_focus(&mut runner, strip, "pressed: the strip's");
+
+    // A place whose terminal starts now, and one whose terminal was already running.
+    model.write().open_session("one");
+    settle(&mut runner);
+    assert!(titled(&runner, "work"));
+    assert!(
+        strip.peek().is_focused(),
+        "the session's terminal stole the focus"
+    );
+    model.write().close_session_pane();
+    settle(&mut runner);
+    assert!(titled(&runner, "alpha"));
+    assert!(
+        strip.peek().is_focused(),
+        "the workspace's terminal stole the focus"
+    );
+
+    // Opening the panel again is asking for its terminal.
+    model.write().toggle_terminal();
+    settle(&mut runner);
+    model.write().toggle_terminal();
+    wait_for_focus(&mut runner, terminal, "open again: the terminal's");
 }
 
 #[test]

@@ -219,6 +219,8 @@ struct Live {
     focus: AccessibilityId,
     cell: State<(f32, f32)>,
     held: State<Modifiers>,
+    /// The place whose terminal takes the focus when it mounts: the one the panel opens with, or restarts.
+    wants_focus: State<Option<Place>>,
     /// The height the terminal and, once the shell ended, its notice share.
     room: f32,
 }
@@ -226,11 +228,14 @@ struct Live {
 impl Component for Live {
     fn render(&self) -> impl IntoElement {
         let model = use_consume::<State<Model>>();
-        // The panel opening (Ctrl+` or the job strip button, same edge) mounts this view: the terminal takes the focus
-        // once, so typing starts without a click (Q-305). It reads no state, so it never runs again and cannot steal
-        // the focus back while the person types elsewhere.
-        let focus = self.focus;
-        use_side_effect(move || focus.request_focus());
+        // The terminal the panel opens with takes the focus, so typing starts without a click (Q-305). Another place's
+        // mounts this view too, and must not take the focus from where the person types.
+        let (focus, mut wants_focus, shown) = (self.focus, self.wants_focus, self.place.clone());
+        use_side_effect(move || {
+            if wants_focus.write().take().as_ref() == Some(&shown) {
+                focus.request_focus();
+            }
+        });
         // The notifier of `closed()` keeps one wake-up that the first waiter consumes: a panel that mounts again after
         // the end asks the handle itself (a write fails once its backend is gone).
         let mut ended = use_state(|| self.handle.write(&[]).is_err());
@@ -244,7 +249,8 @@ impl Component for Live {
         });
         let place = self.place.clone();
         let restart = move || {
-            let mut model = model;
+            let (mut model, mut wants_focus) = (model, wants_focus);
+            wants_focus.set(Some(place.clone()));
             let started = start(&place);
             model.write().add_terminal(place.clone(), started);
         };
@@ -322,6 +328,7 @@ impl Component for TerminalPanel {
         let focus = try_consume_context::<TerminalFocus>().map_or(own, |given| given.0);
         let cell = use_state(|| (8.0_f32, 16.0_f32));
         let held = use_state(Modifiers::empty);
+        let wants_focus = use_state(move || model.peek().terminal_place().map(|(place, _)| place));
         let dragged = use_state(|| None::<f32>);
         let saved = model.read().state().terminal_height();
         let wanted =
@@ -364,11 +371,13 @@ impl Component for TerminalPanel {
                     focus,
                     cell,
                     held,
+                    wants_focus,
                     room: (shown - OBJETIVO_TACTIL).max(0.),
                 })
                 .into_element(),
             Err(why) => notice_bar(format!("{} {why}", strings::TERMINAL_FAILED), move || {
-                let mut model = model;
+                let (mut model, mut wants_focus) = (model, wants_focus);
+                wants_focus.set(Some(place.clone()));
                 let started = start(&place);
                 model.write().add_terminal(place.clone(), started);
             })
