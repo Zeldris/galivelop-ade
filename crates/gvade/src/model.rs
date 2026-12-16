@@ -914,10 +914,7 @@ impl Job {
                 ticket,
                 ended,
             } => Answer::Removal {
-                result: {
-                    end_before_removal(&record, forced, ended);
-                    removal(&record, forced)
-                },
+                result: removal(&record, forced, ended),
                 record,
                 forced,
                 ticket,
@@ -927,10 +924,7 @@ impl Job {
                 ticket,
                 ended,
             } => Answer::Forgotten {
-                result: {
-                    end_before_forget(&record, ended);
-                    forget(&GitCli::default(), &record).map_err(|error| strings::git_error(&error))
-                },
+                result: forgetting(&record, ended),
                 record,
                 ticket,
             },
@@ -3790,56 +3784,97 @@ impl Model {
     }
 }
 
-/// Ends the terminal's shell (its group and session), the job's step before git removes a worktree. An unforced
-/// removal that git would refuse leaves the terminal alone.
-fn end_before_removal(record: &SessionRecord, forced: bool, pid: Option<u32>) {
-    let Some(pid) = pid else { return };
-    let git = GitCli::default();
-    if forced
-        || removal_refusals(&git, record, std::process::id())
-            .map(|reasons| reasons.is_empty())
-            .unwrap_or(false)
-    {
+/// The job's order when a worktree goes (T10 done-when 15): with a live terminal `pid`, `check` first, and what it
+/// answers or its error is the result, with nothing ended and `act` not called; else the shell is ended, then `act`.
+/// `act` checks again: going on after a refusal could take the worktree with the shell alive.
+fn ending_first<T>(
+    pid: Option<u32>,
+    check: impl FnOnce() -> Result<Option<T>, String>,
+    act: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if let Some(pid) = pid {
+        if let Some(refused) = check()? {
+            return Ok(refused);
+        }
         terminal::end(pid, terminal::GRACE);
     }
+    act()
 }
 
-/// The same for dropping git's entry of a worktree whose folder is gone.
-fn end_before_forget(record: &SessionRecord, pid: Option<u32>) {
-    let Some(pid) = pid else { return };
-    if matches!(forget_refusal(&GitCli::default(), record), Ok(None)) {
-        terminal::end(pid, terminal::GRACE);
-    }
-}
-
-/// Runs the removal. Core looks at the lock only after the plain refusals, so another's lock is looked for here too:
-/// a locked worktree is never offered to force.
-fn removal(record: &SessionRecord, forced: bool) -> Result<RemoveOutcome, String> {
+/// Runs the removal, once the session's terminal `shell` is ended. Before a forced one only another's lock is looked
+/// for: nothing else refuses it.
+fn removal(
+    record: &SessionRecord,
+    forced: bool,
+    shell: Option<u32>,
+) -> Result<RemoveOutcome, String> {
     let git = GitCli::default();
     let pid = std::process::id();
     let told = |error| strings::git_error(&error);
-    if forced {
-        return remove_forced(&git, record, pid).map_err(told);
-    }
-    let outcome = remove(&git, record, pid).map_err(told)?;
-    if outcome == RemoveOutcome::Removed {
-        return Ok(outcome);
-    }
+    ending_first(
+        shell,
+        || {
+            if forced {
+                let lock = others_lock(&git, record)?;
+                return Ok(lock.map(|lock| RemoveOutcome::Refused(vec![lock])));
+            }
+            let reasons = removal_refusals(&git, record, pid).map_err(told)?;
+            if reasons.is_empty() {
+                return Ok(None);
+            }
+            refused(&git, record, reasons).map(Some)
+        },
+        || {
+            if forced {
+                return remove_forced(&git, record, pid).map_err(told);
+            }
+            match remove(&git, record, pid).map_err(told)? {
+                RemoveOutcome::Removed => Ok(RemoveOutcome::Removed),
+                RemoveOutcome::Refused(reasons) => refused(&git, record, reasons),
+            }
+        },
+    )
+}
+
+/// Drops git's entry of a worktree whose folder is gone, once the session's terminal `shell` is ended.
+fn forgetting(record: &SessionRecord, shell: Option<u32>) -> Result<ForgetOutcome, String> {
+    let git = GitCli::default();
+    let told = |error| strings::git_error(&error);
+    ending_first(
+        shell,
+        || forget_refusal(&git, record).map_err(told),
+        || forget(&git, record).map_err(told),
+    )
+}
+
+/// The refusal of a removal that is not forced. Core looks at the lock only after the plain refusals, so another's
+/// lock is looked for here too: a locked worktree is never offered to force.
+fn refused(
+    git: &GitCli,
+    record: &SessionRecord,
+    reasons: Vec<Refusal>,
+) -> Result<RemoveOutcome, String> {
+    let reasons = match others_lock(git, record)? {
+        Some(lock) => vec![lock],
+        None => reasons,
+    };
+    Ok(RemoveOutcome::Refused(reasons))
+}
+
+/// The lock on the session's worktree that is not this process's for this session, as a refusal.
+fn others_lock(git: &GitCli, record: &SessionRecord) -> Result<Option<Refusal>, String> {
     let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let ours = lock_reason(pid, &record.id);
-    let theirs = locked_worktrees(&git, &record.workspace_root)
-        .map_err(told)?
+    let ours = lock_reason(std::process::id(), &record.id);
+    Ok(locked_worktrees(git, &record.workspace_root)
+        .map_err(|error| strings::git_error(&error))?
         .into_iter()
         .find(|lock| {
             real(&lock.worktree) == real(&record.worktree)
                 && lock.reason.as_deref() != Some(ours.as_str())
-        });
-    Ok(match theirs {
-        Some(lock) => RemoveOutcome::Refused(vec![Refusal::Locked {
+        })
+        .map(|lock| Refusal::Locked {
             reason: lock.reason,
-        }]),
-        None => outcome,
-    })
+        }))
 }
 
 /// The locks that name a `gvade` that no longer holds them: its pid is not running, or a process that started after

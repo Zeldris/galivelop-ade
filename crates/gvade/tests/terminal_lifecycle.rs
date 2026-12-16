@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use common::*;
@@ -198,6 +199,84 @@ fn a_refused_removal_leaves_the_terminal_alive() {
     );
     // Reap what the test started.
     gvade_core::terminal::end(pid, Duration::from_millis(100));
+}
+
+/// The worktree becomes clean between the check and what would be the removal's own: the refusal still stands, or the
+/// worktree would go with the shell alive. `core.excludesFile` is a FIFO: the check's `git status` opens it once it has
+/// looked at the tracked files, and waits there until the test has seen it.
+#[test]
+fn a_worktree_that_becomes_clean_after_the_refusal_is_not_removed_under_its_shell() {
+    let dir = scratch();
+    let (mut model, one) = viewing(dir.path());
+    let edited = one.worktree.join("readme.txt");
+    let clean = fs::read(&edited).expect("read");
+    fs::write(&edited, "edited in the terminal\n").expect("written");
+    let fifo = dir.path().join("excludes");
+    let made = Command::new("mkfifo").arg(&fifo).status();
+    assert!(made.expect("runs mkfifo").success());
+    git(
+        &one.workspace_root,
+        &["config", "core.excludesFile", &fifo.to_string_lossy()],
+    );
+    let (pid, child) = stubborn_shell(&one.worktree);
+    let (_runner, terminal) = handle(pid);
+    model.add_terminal(Place::Session(one.worktree.clone()), Ok(terminal));
+    model.remove_session(&one.id);
+
+    let cleaned = Arc::new(AtomicBool::new(false));
+    let seen = cleaned.clone();
+    // Left behind at the end, blocked on the FIFO: nothing reads it any more.
+    std::thread::spawn(move || {
+        // Each open waits for a `git` at the other end, and lets it go on.
+        while let Ok(opened) = fs::OpenOptions::new().write(true).open(&fifo) {
+            if !seen.load(Ordering::SeqCst) {
+                fs::write(&edited, &clean).expect("written");
+                seen.store(true, Ordering::SeqCst);
+            }
+            drop(opened);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    settle(&mut model);
+    let shell_alive = alive(pid) && alive(child);
+    // Reap what the test started.
+    gvade_core::terminal::end(pid, Duration::from_millis(100));
+    assert!(
+        cleaned.load(Ordering::SeqCst),
+        "the check read the excludes"
+    );
+    assert!(one.worktree.exists(), "refused: the worktree stays");
+    assert!(shell_alive, "the terminal was not touched");
+    let view = model.cleanup().expect("open");
+    assert!(view.confirm.is_some(), "the refusal is told");
+}
+
+#[test]
+fn a_forced_removal_that_anothers_lock_refuses_leaves_the_terminal_alive() {
+    let dir = scratch();
+    let (mut model, one) = viewing(dir.path());
+    fs::write(one.worktree.join("dirty.txt"), "x").expect("written");
+    let (pid, child) = stubborn_shell(&one.worktree);
+    let (_runner, terminal) = handle(pid);
+    model.add_terminal(Place::Session(one.worktree.clone()), Ok(terminal));
+    model.remove_session(&one.id);
+    settle(&mut model);
+    // Locked by another while the force question is on screen.
+    let path = one.worktree.to_string_lossy().into_owned();
+    git(
+        &one.workspace_root,
+        &["worktree", "lock", "--reason", "theirs", &path],
+    );
+    model.confirm_removal(&one.id);
+    settle(&mut model);
+    let shell_alive = alive(pid) && alive(child);
+    // Reap what the test started.
+    gvade_core::terminal::end(pid, Duration::from_millis(100));
+    let view = model.cleanup().expect("open");
+    let told = view.refused.clone().expect("told");
+    assert!(told.contains("locked: theirs"), "{told}");
+    assert!(one.worktree.exists(), "the worktree stays");
+    assert!(shell_alive, "the locked terminal was not touched");
 }
 
 #[test]

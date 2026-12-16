@@ -115,8 +115,39 @@ fn a_missing_folder_or_a_file_is_refused() {
     );
 }
 
+/// Ending a terminal's process on Windows (T10 done-when 15): the whole tree, before the backend is dropped.
+#[cfg(windows)]
+#[test]
+fn ending_a_windows_shell_leaves_it_gone() {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    // `ping` runs below the shell for about a minute and holds its output open.
+    let mut shell = Command::new("cmd")
+        .args(["/c", "ping -n 60 127.0.0.1 & rem"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawns");
+    let mut output = shell.stdout.take().expect("piped");
+    let mut byte = [0];
+    output.read_exact(&mut byte).expect("the child runs");
+    assert!(shell.try_wait().expect("looks").is_none(), "alive");
+    let ended = gvade_core::terminal::end(shell.id(), Duration::from_secs(5));
+    let status = shell.try_wait().expect("looks");
+    // Whatever happened, nothing is left running (no panic before this).
+    let _ = shell.kill();
+    assert!(ended, "told as gone");
+    assert!(status.is_some(), "the shell is gone");
+    // Its end comes once the child is gone too.
+    output.read_to_end(&mut Vec::new()).expect("reads");
+    // The handle is still held, as the backend does: an ended shell is told as gone.
+    assert!(gvade_core::terminal::end(shell.id(), Duration::ZERO));
+}
+
 /// Ending a terminal's process (T10 done-when 14). Unix only: the group, the hang-up and `kill -0` are unix; the
-/// Windows teardown (ConPTY, `TerminateProcess` on drop) is not tested here.
+/// Windows teardown of the ConPTY is not tested here.
 #[cfg(unix)]
 mod ending {
     use std::io::{BufRead, BufReader};
@@ -169,6 +200,28 @@ mod ending {
         assert!(started.elapsed() >= Duration::from_millis(400), "waited");
         assert!(!alive(shell), "the shell is gone");
         assert!(!alive(child), "its child is gone");
+    }
+
+    /// The kernel cuts a process name at 15 bytes: here inside the last character, so it is not UTF-8.
+    #[test]
+    fn a_process_whose_name_is_not_utf_8_is_ended_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("\u{e9}".repeat(8));
+        let find = Command::new("sh").args(["-c", "command -v sleep"]).output();
+        let sleep = String::from_utf8(find.expect("runs").stdout).expect("a path");
+        std::os::unix::fs::symlink(sleep.trim(), &program).expect("linked");
+        let mut shell = Command::new(&program)
+            .arg0("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .expect("spawns");
+        let ended = end(shell.id(), Duration::from_secs(5));
+        let status = shell.try_wait().expect("looks");
+        let _ = shell.kill();
+        let _ = shell.wait();
+        assert!(ended, "told as gone");
+        assert!(status.is_some(), "the oddly named process is gone");
     }
 
     /// An interactive shell with job control gives each job a group of its own; a job that ignores the hang-up

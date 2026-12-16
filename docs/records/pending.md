@@ -430,7 +430,7 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T10 `views/terminal_panel.rs` takes `OSCURO.terminal` directly, so the terminal follows the theme only while the app is dark-only; read the theme from the model when a light theme lands.
 - T10 the title test of `tests/terminal_panel.rs` runs the person's `$SHELL` with a POSIX command (`printf`, `sleep`): it fails under a non-POSIX shell.
 
-T10 chunk C2 (2026-12-15): review observations not fixed
+## T10 chunk C2 (2026-12-15): review observations not fixed
 
 - T10 `terminal_panel.rs`: a shell that failed to start shows only the notice bar, with no focusable node, so Enter cannot restart it (only the button); done-when 12 says "same Restart".
 - T10 `tests/terminal_panel.rs` (~516-526): the Escape check only asserts the panel is still there; with no session pane open it passes even if Escape reaches the ADE. Open a session pane or assert the model state.
@@ -441,8 +441,19 @@ T10 chunk C2 (2026-12-15): review observations not fixed
 - T10 not verified headless: the release of a drag outside the terminal (`on_global_pointer_up`), the wheel in mouse mode and alt screen, AltGr on Windows. The person checks them with the "Pending outside the tests".
 - T10 `gvade --test workflow_check` is flaky under load: its 10 s waits (`Window::wait`) time out when the machine runs many cargo jobs at once (load average 21: 3-4 of 8 failed in `merge-branch` and `pre-push`); with `--test-threads=1` all 8 pass. Raise the wait or serialise those tests.
 
-T10 chunk D (2026-12-15): review observations not fixed
+## T10 chunk D (2026-12-15): review observations not fixed
 
 - T10 `PtyBackend` `Drop` calls `kill()` on a pid the reader thread may already have reaped: a pid-reuse window of milliseconds. Idea: a shared `AtomicBool` "reaped" that makes `process_id()` return `None` and the drop skip the kill.
 - T10 no test runs the real `PtyBackend` `process_id`, `Drop` or the `setsid` of the shell: the tests use a stub backend and plain `sh`. Add a unix smoke test.
 - T10 `Model::close(root)` does not end that workspace's terminals (only the ADE's exit does); maybe intended.
+
+## T10 review of `0398081` (2026-12-16): minors not fixed
+
+- T10 a forced removal that fails after the terminal was ended (a worktree git cannot read, the branch that cannot be kept) leaves the session without its terminal; Restart brings it back.
+- T10 `terminal.rs`: with the shared grace, a pid reused within 1.5 s could match `pid == shell` in a later look (only plausible).
+- T10 macOS has no `/proc`: only the shell's own group is ended, so a job in its own group that ignores the hang-up survives.
+- T10 on exit the wait for the terminals runs on the UI thread (up to 1.5 s + 2 s) and walks `/proc` once per terminal.
+- T10 the result of `terminal::end` is ignored: the removal goes ahead even when something of the terminal is still alive.
+- T10 on Windows `kill_group` waits for `taskkill` with no limit, and `terminal::end` waits for the shell only: a slow child could hold the folder for a moment.
+- T10 `model.rs`: the doc comment of `unlocking` ("Undoes a stale lock…") sits above `same_worktree`.
+- Workflow: `worktreeLinks` shares `target` between the main checkout and the `pre-push` worktree; a build during a push mixes the test binaries (2026-12-16, a false red of `bfc12da`). For T10's retro.

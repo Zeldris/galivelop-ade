@@ -8,7 +8,9 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use crate::interpreters::Lookup;
 
@@ -201,9 +203,11 @@ fn members(shell: u32) -> Vec<(libc::pid_t, libc::pid_t)> {
         else {
             continue;
         };
-        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+        // Bytes: the kernel cuts the name at 15 of them, maybe inside a character.
+        let Ok(stat) = std::fs::read(entry.path().join("stat")) else {
             continue;
         };
+        let stat = String::from_utf8_lossy(&stat);
         // `pid (comm) state ppid pgrp session ...`: the name may hold anything, so count from the last `)`.
         let Some(rest) = stat.rsplit_once(')').map(|(_, rest)| rest) else {
             continue;
@@ -251,8 +255,8 @@ fn signal_all(shell: u32, signal: libc::c_int) {
 }
 
 /// Sends the hang-up to the whole terminal of the shell `pid` (the shell leads its own session, see `setsid` in
-/// `portable-pty`): its group and the groups of its jobs. Windows has no groups: the backend's drop ends the
-/// shell there.
+/// `portable-pty`): its group and the groups of its jobs. Windows has no hang-up, so nothing is done there: [`end`]
+/// ends the process tree, or the drop of the backend its shell.
 pub fn hangup(pid: u32) {
     #[cfg(unix)]
     if pid > 1 {
@@ -263,7 +267,8 @@ pub fn hangup(pid: u32) {
 }
 
 /// Waits until the terminals of all `pids` are gone, killing what is left once `grace` has passed (one deadline for
-/// all, then a shared 2 s wait). Whether all are gone.
+/// all, then a shared 2 s wait). Whether all are gone. On Windows it neither waits nor kills and says `true`: its
+/// callers drop the backends first, which terminates each shell and lets its pid be reused.
 pub fn wait_all_gone(pids: &[u32], grace: Duration) -> bool {
     #[cfg(unix)]
     {
@@ -293,7 +298,7 @@ pub fn wait_all_gone(pids: &[u32], grace: Duration) -> bool {
     }
 }
 
-/// Waits until the terminal of `pid` is gone, killing what is left once `grace` passes. Whether it is gone.
+/// [`wait_all_gone`] for the terminal of `pid` alone.
 pub fn wait_gone(pid: u32, grace: Duration) -> bool {
     wait_all_gone(&[pid], grace)
 }
@@ -304,7 +309,42 @@ pub fn end_all(pids: &[u32], grace: Duration) -> bool {
 }
 
 /// Ends the terminal process `pid`: hang-up to its group and session, killed after `grace`. Whether it is gone.
+///
+/// On Windows its process tree is terminated at once and the shell has `grace` and 2 s more to be gone. The backend
+/// must still hold the shell, so that `pid` cannot be another's.
+#[cfg(not(windows))]
 pub fn end(pid: u32, grace: Duration) -> bool {
     hangup(pid);
     wait_gone(pid, grace)
+}
+
+#[cfg(windows)]
+pub fn end(pid: u32, grace: Duration) -> bool {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+
+    use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, GetLastError, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+
+    // SAFETY: only asks for a handle to wait on, and why there is none.
+    let (handle, error) = unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        (handle, GetLastError())
+    };
+    if handle.is_null() {
+        // What Windows answers for a pid that no process has; for any other reason the shell may be alive.
+        if error == ERROR_INVALID_PARAMETER {
+            return true;
+        }
+        crate::agent::process::kill_group(pid);
+        return false;
+    }
+    // SAFETY: a new handle that nothing else owns.
+    let shell = unsafe { OwnedHandle::from_raw_handle(handle) };
+    crate::agent::process::kill_group(pid);
+    let limit = (grace + Duration::from_secs(2)).as_millis();
+    let limit = u32::try_from(limit).unwrap_or(u32::MAX - 1);
+    // SAFETY: the handle is open until the end of this function.
+    unsafe { WaitForSingleObject(shell.as_raw_handle(), limit) == WAIT_OBJECT_0 }
 }
