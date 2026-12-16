@@ -94,10 +94,9 @@ fn list_open_reads_every_field_and_asks_for_50_by_update() {
     assert!(!p.draft);
     assert_eq!(p.state, PullState::Open);
     assert_eq!(p.review, ReviewDecision::Approved);
-    assert_eq!(
-        (p.checks.passed, p.checks.pending, p.checks.total()),
-        (1, 1, 2)
-    );
+    assert_eq!(p.checks.passed, 1);
+    assert_eq!(p.checks.pending, 1);
+    assert_eq!(p.checks.total(), 2);
 }
 
 fn closed_and_merged_are_two_calls_merged_by_date_and_cut_at_50() {
