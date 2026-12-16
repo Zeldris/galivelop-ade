@@ -1993,6 +1993,9 @@ impl Model {
         );
         self.requests.clear();
         self.end_terminals();
+        // The login child runs in its own process group and GitHub reads in their own: they would outlive the window.
+        self.close_github_dialog();
+        self.github.cancel_all();
         self.exiting = false;
         // A start held back by the trust dialog owns a locked worktree and a branch: they go before the window does.
         if let Some(ask) = self.trust_ask.take() {
@@ -2056,6 +2059,10 @@ impl Model {
         self.drop_stale_pane();
         if self.sessions.is_empty() {
             self.show_welcome();
+        } else if let Some(active) = self.state.active_workspace().map(Path::to_path_buf) {
+            // The workspace now shown reads GitHub as a switch to it would.
+            self.github.want(&active);
+            self.github_start(&active);
         }
         self.save();
     }
@@ -2114,6 +2121,13 @@ impl Model {
     pub fn close_github_dialog(&mut self) {
         if let Some(login) = self.github_dialog.take().and_then(|dialog| dialog.login) {
             login.cancel();
+        }
+    }
+
+    /// Escape on the dialog: the CI list drawn over it takes the press for itself, so one Escape closes one.
+    pub fn escape_github_dialog(&mut self) {
+        if !self.github().is_some_and(|github| github.ci_open) {
+            self.close_github_dialog();
         }
     }
 
@@ -2191,15 +2205,19 @@ impl Model {
     /// Whether the CI of the active workspace is pending and due for another look (Q-317): the app asks on its
     /// tick, with whether the window has the focus.
     pub fn github_due(&self, now: std::time::Instant, focused: bool) -> bool {
-        self.state
-            .active_workspace()
-            .is_some_and(|root| self.github.due(root, now, focused))
+        self.state.active_workspace().is_some_and(|root| {
+            self.github.due(root, now, focused) || self.github.push_window_closed(root, now)
+        })
     }
 
     /// The tick's reading of a pending CI.
     pub fn github_poll(&mut self, now: std::time::Instant, focused: bool) {
-        if self.github_due(now, focused) {
-            self.github_refresh();
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            // The two minutes after a push ran out: this write draws the header again without "CI pending".
+            self.github.close_push_window(&root, now);
+            if self.github.due(&root, now, focused) {
+                self.github_refresh();
+            }
         }
     }
 
@@ -2215,11 +2233,13 @@ impl Model {
             gvade_core::git::Head::Branch(name) => Some(name.clone()),
             gvade_core::git::Head::Detached(_) => None,
         };
+        // Only the branch's own upstream, `origin/<branch>`, counts as pushed (as `gvade_core`'s create says).
         let upstream = status
             .upstream
             .as_ref()
             .filter(|upstream| !upstream.gone)
-            .map(|upstream| upstream.name.clone());
+            .map(|upstream| upstream.name.clone())
+            .filter(|name| crate::github::own_upstream(branch.as_deref(), Some(name)));
         Some(Inputs {
             key: Key { branch, upstream },
             trusted: git.trusted,
@@ -2301,14 +2321,15 @@ impl Model {
             self.changes_epoch += 1;
             return;
         };
+        self.github.want(&root);
         self.refresh_workspace(&root);
     }
 
     /// [`Self::refresh`] for the open workspace at `root`: its git state, tree and open file are read again. Every
-    /// job that changes a checkout ends by calling this.
+    /// job that changes a checkout ends by calling this. It does not read GitHub: only opening, switching,
+    /// [`Self::refresh`] and a push do (T12 done-when 12).
     pub fn refresh_workspace(&mut self, root: &Path) {
         self.changes_epoch += 1;
-        self.github.want(root);
         match self.sessions.get_mut(root) {
             Some(session) if session.loading => session.again = true,
             _ => self.queue_scan(root),
@@ -2581,6 +2602,7 @@ impl Model {
                 GitDone::Ended(failure, undoable) => {
                     if failure.is_none() && matches!(action, GitAction::Push) {
                         self.github.pushed(root, std::time::Instant::now());
+                        self.github.want(root);
                     }
                     if failure.is_none() && matches!(action, GitAction::CommitLedger { .. }) {
                         // Merge is pressed again by the person: the offer is spent.

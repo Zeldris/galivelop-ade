@@ -134,9 +134,30 @@ impl LoginJob {
 }
 
 /// The GitHub dialog: what the workspace's GitHub state says and, where it applies, the login.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Dialog {
-    /// "Use this login for git push and fetch too", ticked or not (Q-319).
+    /// "Use this login for git push and fetch too", ticked or not; ticked when the dialog opens (Q-319).
     pub git_option: bool,
     pub login: Option<Login>,
+}
+
+impl Default for Dialog {
+    fn default() -> Self {
+        Self {
+            git_option: true,
+            login: None,
+        }
+    }
+}
+
+impl Dialog {
+    /// Whether the dialog offers "Sign in" (and the git option): no login runs, and nobody is signed in, neither as
+    /// GitHub was last read (`signed_in`) nor by the login that just ended.
+    pub fn offers_sign_in(&self, signed_in: bool) -> bool {
+        let login = self.login.as_ref();
+        !signed_in
+            && !login.is_some_and(Login::running)
+            && !login
+                .is_some_and(|login| matches!(login.phase, Phase::Signed | Phase::SignedNoGit(_)))
+    }
 }

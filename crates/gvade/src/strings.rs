@@ -249,6 +249,21 @@ pub const CI_LIST: &str = "CI checks";
 pub const CI_IGNORED: &str = "ignored";
 /// The CI list's note when the commit has no check.
 pub const CI_NO_CHECKS: &str = "No checks";
+/// The CI list's note when nothing was read yet.
+pub const CI_NOT_READ: &str = "Not read yet";
+/// The CI list's note when it has no check to list: why, when it is not known.
+pub fn ci_list_empty(shown: &crate::github::CiShown) -> String {
+    use crate::github::CiShown;
+    match shown {
+        CiShown::NotRead => CI_NOT_READ.to_owned(),
+        CiShown::Unknown(why) => format!("CI unknown: {why}"),
+        _ => CI_NO_CHECKS.to_owned(),
+    }
+}
+/// The CI list's note when the last read failed and what is listed is the one before.
+pub fn ci_read_failed(why: &str) -> String {
+    format!("The last read failed: {why}")
+}
 /// The button of a check's link.
 pub const CI_OPEN_LINK: &str = "Open";
 /// What the header's CI mark says, as glyph and word, never colour alone (Q-309, Q-316).

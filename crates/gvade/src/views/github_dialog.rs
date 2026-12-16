@@ -120,7 +120,7 @@ impl Component for GithubDialog {
                         github.and_then(|g| g.auth.data.as_ref()),
                         Some(AuthStatus::SignedIn(_))
                     );
-                    if !signed_in {
+                    if dialog.offers_sign_in(signed_in) {
                         body = body
                             .child(
                                 action(text, move || model.write().toggle_login_git())
@@ -164,7 +164,7 @@ impl Component for GithubDialog {
             .border(Border::new().fill(theme::color(OSCURO.filete)).width(1.))
             .on_global_key_down(move |event: Event<KeyboardEventData>| {
                 if event.key == Key::Named(NamedKey::Escape) {
-                    model.write().close_github_dialog();
+                    model.write().escape_github_dialog();
                 }
             })
             .child(words(strings::GITHUB_DIALOG, OSCURO.tinta).font_size(LETRA_100))

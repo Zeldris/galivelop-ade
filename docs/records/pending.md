@@ -469,3 +469,8 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T12 B2: the GitHub dialog and the header chip have no freya-testing view test (the model code is tested against a fake `gh` in `tests/github_login.rs`); the dialog's Copy and Open browser go through `Clipboard` and `Platform::open_url` unchecked.
 - T12 B2: the dialog has no per-workspace state: it stays open over a switch of workspace and shows the active one's GitHub state; a login's `gh` is not found again if `gh` is installed while the dialog is open (press Refresh).
 - T12 B2: `Phase::Failed` after the 10 minutes says "the 10 minutes ran out" (the limit is core's `LOGIN_LIMIT`, not read from it); strings are English only.
+- T12 B review: `Key` lacks `trusted`/`workflow`, so an answer read before a trust change is still taken (the next read fixes it).
+- T12 B review: `github_dialog` and `login_tickets` live in `model.rs`; move them into `GithubModel` (done-when: new state in its own file).
+- T12 B review: `Job::is_github` is used only by `tests/model.rs` (to drop GitHub jobs); keep or replace it with a test helper.
+- T12 B review: `a_cancelled_read_changes_nothing` cancels before the job runs; no test cancels a `gh` that is running.
+- T12 B review: after a failed read the header keeps the last CI mark (e.g. passing) and only the CI list shows the failure reason; the mark itself does not say "stale".

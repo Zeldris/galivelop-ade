@@ -145,8 +145,25 @@ pub fn ci_script(root: &Path, trusted: bool, workflow: bool) -> Option<CiScript>
         .then(|| CiScript::new("python3", vec![OsString::from(script)]))
 }
 
-/// The commit `upstream` points at: the last one pushed. `None` without an upstream or when it cannot be told.
-pub fn last_pushed_sha(root: &Path, upstream: Option<&str>) -> Option<String> {
+/// Whether `upstream` is the branch's own upstream, `origin/<branch>` (as `gvade_core`'s create does): any other
+/// counts as not pushed.
+pub fn own_upstream(branch: Option<&str>, upstream: Option<&str>) -> bool {
+    match (branch, upstream) {
+        (Some(branch), Some(upstream)) => upstream == format!("origin/{branch}"),
+        _ => false,
+    }
+}
+
+/// The commit `upstream` points at: the last one pushed. `None` without an upstream, when it is not
+/// `origin/<branch>` or when it cannot be told.
+pub fn last_pushed_sha(
+    root: &Path,
+    branch: Option<&str>,
+    upstream: Option<&str>,
+) -> Option<String> {
+    if !own_upstream(branch, upstream) {
+        return None;
+    }
     let upstream = upstream.filter(|name| !name.is_empty() && !name.starts_with('-'))?;
     let out = Command::new("git")
         .arg("-C")
@@ -180,7 +197,11 @@ fn failed(repo: Result<Repo, String>, sha: Option<String>, why: &str) -> ReadRes
 /// Does the read: blocks, so it runs off the UI thread. Never asks `gh` for a token.
 pub fn read(request: &ReadRequest, cancel: &Cancel) -> ReadResult {
     let repo = repo_from_origin(&request.root).map_err(|error| error.to_string());
-    let sha = last_pushed_sha(&request.root, request.key.upstream.as_deref());
+    let sha = last_pushed_sha(
+        &request.root,
+        request.key.branch.as_deref(),
+        request.key.upstream.as_deref(),
+    );
     let gh = match &request.gh {
         Some(gh) => gh.clone(),
         None => match Gh::find() {
@@ -270,13 +291,14 @@ struct Reading {
 /// What GitHub says about one workspace.
 #[derive(Debug, Default)]
 pub struct RootGithub {
-    /// Its repo on github.com, or why it has none.
-    pub repo: Option<Result<Repo, String>>,
+    /// Its repo on github.com; a failed read keeps the one found before, with the reason.
+    pub repo: Read<Repo>,
     pub auth: Read<AuthStatus>,
     pub pulls: Read<Vec<PullRequest>>,
     /// The open pull request of the current branch, if any.
     pub branch_pull: Read<Option<PullRequest>>,
-    pub ci: Option<CiStatus>,
+    /// The CI of the last pushed commit; a failed read of the same commit keeps its checks, with the reason.
+    pub ci: Read<CiStatus>,
     /// The commit `ci` is about.
     pub sha: Option<String>,
     /// The list of the CI's checks is open.
@@ -302,10 +324,10 @@ impl RootGithub {
 
     /// Why GitHub is out of reach for this workspace, if it is; `None` before the first read.
     pub fn availability(&self) -> Option<Availability> {
-        let repo = self.repo.as_ref()?;
-        Some(if let Err(why) = repo {
-            Availability::NoRepo(why.clone())
-        } else if self.gh_missing {
+        if self.repo.data.is_none() {
+            return self.repo.error.clone().map(Availability::NoRepo);
+        }
+        Some(if self.gh_missing {
             Availability::GhMissing
         } else if matches!(self.auth.data, Some(AuthStatus::SignedOut)) {
             Availability::SignedOut
@@ -317,7 +339,7 @@ impl RootGithub {
     /// The CI as the header shows it.
     pub fn shown(&self, now: Instant) -> CiShown {
         ci_shown(
-            self.ci.as_ref(),
+            self.ci.data.as_ref(),
             self.pushed_at.map(|at| now.saturating_duration_since(at)),
         )
     }
@@ -370,6 +392,14 @@ impl GithubModel {
 
     pub fn wanted(&self, root: &Path) -> bool {
         self.by_root.get(root).is_some_and(|one| one.wanted)
+    }
+
+    /// Ends every read on its way (the app exits); what was read stays.
+    pub fn cancel_all(&mut self) {
+        let roots: Vec<PathBuf> = self.by_root.keys().cloned().collect();
+        for root in roots {
+            self.cancel(&root);
+        }
     }
 
     /// Takes a workspace out (it was closed).
@@ -449,11 +479,20 @@ impl GithubModel {
         if current != Some(&reading.key) {
             return current.is_some();
         }
-        one.repo = Some(result.repo);
+        one.repo.take(result.repo, at);
         one.auth.take(result.auth, at);
         one.pulls.take(result.pulls, at);
         one.branch_pull.take(result.branch_pull, at);
-        one.ci = Some(result.ci);
+        // A CI that could not be told for the same commit keeps what was read of it; another commit's is dropped.
+        let ci = match result.ci.verdict {
+            CiVerdict::Unknown(why)
+                if one.ci.data.is_some() && result.sha.is_some() && result.sha == one.sha =>
+            {
+                Err(why)
+            }
+            _ => Ok(result.ci),
+        };
+        one.ci.take(ci, at);
         one.sha = result.sha;
         one.gh_missing = result.gh_missing;
         again
@@ -471,6 +510,24 @@ impl GithubModel {
     pub fn toggle_ci(&mut self, root: &Path) {
         if let Some(one) = self.by_root.get_mut(root) {
             one.ci_open = !one.ci_open;
+        }
+    }
+
+    /// Whether the two minutes after a push of `root` ran out and the model was not told yet: the header's
+    /// "pending" turns into what was read without waiting for another reason to draw.
+    pub fn push_window_closed(&self, root: &Path, now: Instant) -> bool {
+        self.by_root.get(root).is_some_and(|one| {
+            one.pushed_at
+                .is_some_and(|at| now.saturating_duration_since(at) >= AFTER_PUSH)
+        })
+    }
+
+    /// Takes the closed window after a push of `root` in (see [`Self::push_window_closed`]).
+    pub fn close_push_window(&mut self, root: &Path, now: Instant) {
+        if self.push_window_closed(root, now)
+            && let Some(one) = self.by_root.get_mut(root)
+        {
+            one.pushed_at = None;
         }
     }
 

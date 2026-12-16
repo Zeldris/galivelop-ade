@@ -12,6 +12,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -72,8 +73,14 @@ fn git(root: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}");
 }
 
+/// The folder every repo and log of this run lives in, removed when the run ends.
+fn scratch() -> &'static Path {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| tempfile::tempdir().unwrap()).path()
+}
+
 fn repo(name: &str, origin: Option<&str>) -> PathBuf {
-    let root = env::temp_dir().join(format!("gvade-github-login-{}-{name}", process::id()));
+    let root = scratch().join(name);
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
@@ -149,7 +156,7 @@ fn without_gh_the_login_does_not_start() {
 }
 
 fn log_of(name: &str) -> PathBuf {
-    env::temp_dir().join(format!("gvade-github-login-{}-{name}.log", process::id()))
+    scratch().join(format!("{name}.log"))
 }
 
 fn a_login_shows_the_code_then_signs_in_and_reads_again() {
@@ -157,6 +164,7 @@ fn a_login_shows_the_code_then_signs_in_and_reads_again() {
     let _ = fs::remove_file(&log);
     let mut model = opened("ok", APP, gh(OUT).with_env("FAKE_LOG", &log));
     model.open_github_dialog();
+    model.toggle_login_git();
     model.start_login();
     let jobs = model.take_jobs();
     assert_eq!(jobs.len(), 1);
@@ -199,7 +207,10 @@ fn the_git_option_sets_git_up_and_its_failure_is_told_apart() {
     let _ = fs::remove_file(&log);
     let mut model = opened("git", APP, gh(OUT).with_env("FAKE_LOG", &log));
     model.open_github_dialog();
-    model.toggle_login_git();
+    assert!(
+        model.github_dialog().unwrap().git_option,
+        "ticked when it opens"
+    );
     model.start_login();
     settle(&mut model);
     let ran = fs::read_to_string(&log).unwrap();
@@ -213,7 +224,6 @@ fn the_git_option_sets_git_up_and_its_failure_is_told_apart() {
     );
     let mut model = opened("git2", APP, gh(OUT).with_env("FAKE_SETUP_EXIT", "1"));
     model.open_github_dialog();
-    model.toggle_login_git();
     model.start_login();
     settle(&mut model);
     let phase = &model.github_dialog().unwrap().login.as_ref().unwrap().phase;
@@ -275,6 +285,51 @@ fn cancel_ends_the_child_and_its_answer_is_dropped() {
     assert!(model.github_dialog().is_none());
 }
 
+fn exit_ends_the_login_child() {
+    let mut model = opened("exit", APP, gh(OUT).with_env("FAKE_HOLD", "1"));
+    model.open_github_dialog();
+    model.start_login();
+    let jobs = model.take_jobs();
+    let runner = thread::spawn(move || jobs.into_iter().map(|job| job.run()).collect::<Vec<_>>());
+    let until = Instant::now() + Duration::from_secs(20);
+    while !model.login_code_ready() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(10));
+    }
+    let started = Instant::now();
+    let _ = model.request_exit();
+    assert!(model.github_dialog().is_none(), "the dialog closed");
+    runner.join().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(30),
+        "the 60 s child was ended"
+    );
+}
+
+fn sign_in_is_not_offered_once_signed_in() {
+    let mut model = opened("offer", APP, gh(OUT));
+    model.open_github_dialog();
+    assert!(model.github_dialog().unwrap().offers_sign_in(false));
+    model.start_login();
+    settle(&mut model);
+    let dialog = model.github_dialog().unwrap();
+    assert_eq!(dialog.login.as_ref().unwrap().phase, Phase::Signed);
+    assert!(
+        !dialog.offers_sign_in(false),
+        "the login just ended signed in"
+    );
+}
+
+fn one_escape_closes_the_ci_list_before_the_dialog() {
+    let mut model = opened("escape", APP, gh(OUT));
+    model.open_github_dialog();
+    model.toggle_ci_list();
+    model.escape_github_dialog();
+    assert!(model.github_dialog().is_some(), "the CI list took it");
+    model.toggle_ci_list();
+    model.escape_github_dialog();
+    assert!(model.github_dialog().is_none());
+}
+
 fn main() {
     harness::main(
         fake,
@@ -285,6 +340,9 @@ fn main() {
             the_git_option_sets_git_up_and_its_failure_is_told_apart,
             a_failed_login_says_why_and_can_be_tried_again,
             cancel_ends_the_child_and_its_answer_is_dropped,
+            exit_ends_the_login_child,
+            sign_in_is_not_offered_once_signed_in,
+            one_escape_closes_the_ci_list_before_the_dialog,
         ],
     );
 }

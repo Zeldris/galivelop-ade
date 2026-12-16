@@ -320,7 +320,7 @@ impl Component for CiList {
             return rect().into_element();
         };
         let mut list = rect().width(Size::fill()).spacing(ESPACIO_8);
-        match github.ci.as_ref() {
+        match github.ci.data.as_ref() {
             Some(ci) if !ci.checks.is_empty() => {
                 for check in &ci.checks {
                     let mut words =
@@ -349,11 +349,14 @@ impl Component for CiList {
             }
             _ => {
                 list = list.child(text(
-                    strings::CI_NO_CHECKS.to_owned(),
+                    strings::ci_list_empty(&github.shown(std::time::Instant::now())),
                     LETRA_90,
                     OSCURO.tinta_2,
                 ))
             }
+        }
+        if let Some(why) = &github.ci.error {
+            list = list.child(text(strings::ci_read_failed(why), LETRA_85, OSCURO.tinta_2));
         }
         let a11y_id = use_a11y();
         let card = rect()

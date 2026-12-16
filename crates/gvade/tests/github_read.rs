@@ -10,11 +10,12 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime};
 
 use gvade::github::{
     AFTER_PUSH, CiShown, GithubModel, Inputs, Key, PENDING_EVERY, ReadRequest, ci_script, ci_shown,
-    read,
+    own_upstream, read,
 };
 use gvade::model::Model;
 use gvade_core::git::GitCli;
@@ -68,8 +69,14 @@ fn git(root: &Path, args: &[&str]) {
 }
 
 /// A repo on `main` whose `origin` is on github.com and whose upstream ref sits at the first commit.
+/// The folder every repo and log of this run lives in, removed when the run ends.
+fn scratch() -> &'static Path {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| tempfile::tempdir().unwrap()).path()
+}
+
 fn repo(name: &str) -> PathBuf {
-    let root = env::temp_dir().join(format!("gvade-github-read-{}-{name}", process::id()));
+    let root = scratch().join(name);
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
@@ -146,7 +153,7 @@ fn opened(name: &str, gh: Gh) -> (Model, PathBuf) {
 }
 
 fn log_of(name: &str) -> PathBuf {
-    env::temp_dir().join(format!("gvade-github-read-{}-{name}.log", process::id()))
+    scratch().join(format!("{name}.log"))
 }
 
 fn the_read_asks_for_the_upstream_tip_and_never_for_a_token() {
@@ -245,7 +252,7 @@ fn the_model_reads_after_the_scan_and_shows_the_ci() {
             .number,
         7
     );
-    assert!(matches!(github.repo, Some(Ok(_))));
+    assert!(github.repo.data.is_some());
 }
 
 fn a_failed_read_keeps_the_last_data_with_the_reason() {
@@ -258,8 +265,166 @@ fn a_failed_read_keeps_the_last_data_with_the_reason() {
     assert_eq!(github.pulls.data.as_ref().unwrap().len(), 1, "kept");
     assert!(github.pulls.at.is_some());
     assert!(github.pulls.error.as_deref().unwrap().contains("boom"));
-    // Never green after a failure to read.
-    assert!(matches!(github.shown(Instant::now()), CiShown::Unknown(_)));
+    // The CI of the same commit keeps its checks, with the reason; the repo stays found.
+    assert_eq!(github.ci.data.as_ref().unwrap().checks.len(), 1, "kept");
+    assert!(github.ci.error.as_deref().unwrap().contains("boom"));
+    assert_eq!(github.shown(Instant::now()), CiShown::Passing);
+    assert!(github.repo.data.is_some());
+    assert_eq!(
+        github.availability(),
+        Some(gvade::github::Availability::Ready)
+    );
+}
+
+fn a_failed_read_of_a_pending_ci_keeps_polling() {
+    let root = Path::new("/w");
+    let mut github = GithubModel::default();
+    let inputs = Inputs {
+        key: key("main", Some("origin/main")),
+        trusted: false,
+        workflow: false,
+    };
+    let start = Instant::now();
+    let job = github.begin(root, inputs.clone()).unwrap();
+    github.finish(
+        root,
+        job.ticket,
+        result(CiVerdict::Pending, Ok(app())),
+        Some(&inputs.key),
+        start,
+        SystemTime::now(),
+    );
+    let job = github.begin(root, inputs.clone()).unwrap();
+    github.finish(
+        root,
+        job.ticket,
+        result(CiVerdict::Unknown("blip".into()), Err("no remote".into())),
+        Some(&inputs.key),
+        start,
+        SystemTime::now(),
+    );
+    let one = github.of(root).unwrap();
+    assert_eq!(
+        one.shown(start),
+        CiShown::Pending,
+        "a blip keeps it pending"
+    );
+    assert_eq!(one.ci.error.as_deref(), Some("blip"));
+    assert_eq!(
+        one.availability(),
+        Some(gvade::github::Availability::SignedOut)
+    );
+    assert!(
+        github.due(root, start + PENDING_EVERY, true),
+        "still polled"
+    );
+}
+
+fn app() -> gvade_core::github::Repo {
+    gvade_core::github::Repo {
+        owner: "me".into(),
+        name: "app".into(),
+    }
+}
+
+fn result(
+    verdict: CiVerdict,
+    repo: Result<gvade_core::github::Repo, String>,
+) -> gvade::github::ReadResult {
+    gvade::github::ReadResult {
+        repo,
+        auth: Ok(AuthStatus::SignedOut),
+        pulls: Err("x".into()),
+        branch_pull: Err("x".into()),
+        ci: CiStatus {
+            verdict,
+            checks: Vec::new(),
+        },
+        sha: Some("abc".into()),
+        gh_missing: false,
+    }
+}
+
+fn only_origin_of_the_branch_counts_as_pushed() {
+    assert!(own_upstream(Some("main"), Some("origin/main")));
+    assert!(!own_upstream(Some("main"), Some("origin/other")));
+    assert!(!own_upstream(Some("main"), Some("fork/main")));
+    assert!(!own_upstream(None, Some("origin/main")));
+    let root = repo("foreign");
+    git(&root, &["update-ref", "refs/remotes/origin/other", "HEAD"]);
+    git(&root, &["branch", "-q", "--set-upstream-to=origin/other"]);
+    let mut ask = request(&root, false, false, gh());
+    ask.key = key("main", Some("origin/other"));
+    assert_eq!(read(&ask, &Cancel::new()).sha, None, "the read");
+    let mut model = Model::load(std::sync::Arc::new(GitCli::default()), None);
+    model.set_gh(gh());
+    model.open(&root).expect("opens");
+    settle(&mut model);
+    assert_eq!(model.github().unwrap().sha, None, "the model");
+}
+
+fn a_git_job_does_not_read_github_but_f5_and_a_push_do() {
+    let log = log_of("jobs");
+    let (mut model, root) = opened("jobs", gh().with_env("FAKE_LOG", &log));
+    settle(&mut model);
+    let reads = || {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .matches("auth status")
+            .count()
+    };
+    let first = reads();
+    assert_eq!(first, 1);
+    model.refresh_workspace(&root);
+    settle(&mut model);
+    assert_eq!(reads(), first, "a checkout change alone reads no GitHub");
+    model.refresh();
+    settle(&mut model);
+    assert_eq!(reads(), first + 1, "F5 reads it");
+}
+
+fn closing_the_active_workspace_reads_the_one_shown_next() {
+    let log = log_of("close");
+    let (mut model, _first) = opened("close-a", gh());
+    settle(&mut model);
+    let second = repo("close-b");
+    model.open(&second).expect("opens");
+    settle(&mut model);
+    model.set_gh(gh().with_env("FAKE_LOG", &log));
+    model.close(&second);
+    settle(&mut model);
+    let ran = fs::read_to_string(&log).unwrap_or_default();
+    assert!(ran.contains("auth status"), "{ran}");
+}
+
+fn exit_ends_every_github_read() {
+    let (mut model, _root) = opened("exit", gh());
+    settle(&mut model);
+    model.github_refresh();
+    assert!(model.github().unwrap().reading());
+    let _ = model.request_exit();
+    assert!(!model.github().unwrap().reading(), "the read was ended");
+}
+
+fn the_header_is_told_when_two_minutes_after_a_push_run_out() {
+    let root = Path::new("/w");
+    let mut github = GithubModel::default();
+    let start = Instant::now();
+    github.pushed(root, start);
+    assert!(!github.push_window_closed(root, start + AFTER_PUSH - Duration::from_secs(1)));
+    assert!(github.push_window_closed(root, start + AFTER_PUSH));
+    github.close_push_window(root, start + AFTER_PUSH);
+    assert!(
+        !github.push_window_closed(root, start + AFTER_PUSH * 2),
+        "told once"
+    );
+}
+
+fn the_ci_list_says_why_it_lists_nothing() {
+    use gvade::strings::{CI_NO_CHECKS, ci_list_empty};
+    assert_ne!(ci_list_empty(&CiShown::NotRead), CI_NO_CHECKS);
+    assert!(ci_list_empty(&CiShown::Unknown("not pushed".into())).contains("not pushed"));
+    assert_eq!(ci_list_empty(&CiShown::NoCi), CI_NO_CHECKS);
 }
 
 fn a_cancelled_read_changes_nothing() {
@@ -322,7 +487,10 @@ fn an_answer_for_another_branch_is_dropped() {
     }
     let github = model.github().unwrap();
     assert!(github.reading(), "the read of the new branch goes on");
-    assert!(github.ci.is_none(), "the old branch's answer was not taken");
+    assert!(
+        github.ci.data.is_none(),
+        "the old branch's answer was not taken"
+    );
     settle(&mut model);
     let github = model.github().unwrap();
     assert_eq!(github.sha, None, "the new branch is not pushed");
@@ -403,7 +571,7 @@ fn an_answer_whose_branch_is_no_longer_the_current_one_is_not_taken() {
         SystemTime::now(),
     );
     assert!(again, "a read of the current branch follows");
-    assert!(github.of(root).unwrap().ci.is_none());
+    assert!(github.of(root).unwrap().ci.data.is_none());
 }
 
 fn main() {
@@ -422,6 +590,13 @@ fn main() {
             no_ci_yet_counts_as_pending_for_two_minutes_after_a_push,
             a_pending_ci_is_read_again_every_thirty_seconds_with_the_focus,
             an_answer_whose_branch_is_no_longer_the_current_one_is_not_taken,
+            a_failed_read_of_a_pending_ci_keeps_polling,
+            only_origin_of_the_branch_counts_as_pushed,
+            a_git_job_does_not_read_github_but_f5_and_a_push_do,
+            closing_the_active_workspace_reads_the_one_shown_next,
+            exit_ends_every_github_read,
+            the_header_is_told_when_two_minutes_after_a_push_run_out,
+            the_ci_list_says_why_it_lists_nothing,
         ],
     );
 }

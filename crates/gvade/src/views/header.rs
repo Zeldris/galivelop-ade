@@ -56,7 +56,7 @@ impl Component for Header {
         // Each part has its share of the line, so that a long one cuts itself and pushes nothing out.
         let github = read.github();
         let ci = github
-            .filter(|github| matches!(github.repo, Some(Ok(_))))
+            .filter(|github| github.repo.data.is_some())
             .map(|github| {
                 let shown = github.shown(std::time::Instant::now());
                 rect()
