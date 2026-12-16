@@ -365,6 +365,7 @@ fn a_pending_ci_is_read_again_every_thirty_seconds_with_the_focus() {
             checks: Vec::new(),
         },
         sha: Some("abc".into()),
+        gh_missing: false,
     };
     let start = Instant::now();
     assert!(!github.due(root, start, true), "a read is on its way");

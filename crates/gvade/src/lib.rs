@@ -17,6 +17,7 @@ use views::welcome::Welcome;
 use views::workspace::Workspace;
 
 pub mod github;
+pub mod github_login;
 pub mod model;
 pub mod sessions;
 pub mod strings;
@@ -91,6 +92,10 @@ fn use_session_ticks(mut model: State<Model>, exit: Option<ExitGate>) {
                 let now = std::time::Instant::now();
                 if model.peek().github_due(now, *focused.peek()) {
                     model.write().github_poll(now, true);
+                }
+                // The one-time code the login printed.
+                if model.peek().login_code_ready() {
+                    model.write().login_poll();
                 }
                 // The lines a git job streamed since the last tick.
                 if model.peek().git_output_changed() {
@@ -262,6 +267,11 @@ fn app_in(
                         .active()
                         .is_some_and(|open| open.actions.git_menu_open))
                 .then_some(views::git_actions::GitMenu),
+            )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model.read().github_dialog().is_some())
+                .then_some(views::github_dialog::GithubDialog),
             )
             .maybe_child(
                 (model.read().screen() == Screen::Workspace

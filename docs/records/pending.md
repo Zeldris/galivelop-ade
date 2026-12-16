@@ -466,3 +466,6 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T12 B1: `last_pushed_sha` runs plain `git rev-parse` of the upstream (no `GitCli`, no time limit); a read for a branch whose upstream was force-moved shows the CI of the new tip only after the next read.
 - T12 B1: the list of open pull requests is read with every refresh although nothing shows it until B3; "Closed" is not read.
 - T12 B1: the CI list opens any `http(s)` check link (an external CI's too), not only `https://github.com/`.
+- T12 B2: the GitHub dialog and the header chip have no freya-testing view test (the model code is tested against a fake `gh` in `tests/github_login.rs`); the dialog's Copy and Open browser go through `Clipboard` and `Platform::open_url` unchecked.
+- T12 B2: the dialog has no per-workspace state: it stays open over a switch of workspace and shows the active one's GitHub state; a login's `gh` is not found again if `gh` is installed while the dialog is open (press Refresh).
+- T12 B2: `Phase::Failed` after the 10 minutes says "the 10 minutes ran out" (the limit is core's `LOGIN_LIMIT`, not read from it); strings are English only.

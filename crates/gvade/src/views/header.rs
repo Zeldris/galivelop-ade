@@ -66,6 +66,25 @@ impl Component for Header {
                     .on_press(move |_| model.write().toggle_ci_list())
                     .child(line(strings::ci_mark(&shown), LETRA_85, OSCURO.tinta))
             });
+        // Why GitHub is out of reach, short; the long text is its name (the header is tight).
+        let chip = github
+            .and_then(|github| github.availability())
+            .and_then(|availability| match availability {
+                crate::github::Availability::Ready => None,
+                crate::github::Availability::GhMissing => {
+                    Some((strings::GH_CHIP_MISSING, strings::GH_CHIP_MISSING_NAME))
+                }
+                crate::github::Availability::SignedOut => Some((
+                    strings::GH_CHIP_SIGNED_OUT,
+                    strings::GH_CHIP_SIGNED_OUT_NAME,
+                )),
+                crate::github::Availability::NoRepo(_) => {
+                    Some((strings::GH_CHIP_NO_REPO, strings::GH_CHIP_NO_REPO_NAME))
+                }
+            })
+            .map(|(short, name)| {
+                action(short, move || model.write().open_github_dialog()).named(name.to_owned())
+            });
         let reading = github.is_some_and(|github| github.reading());
         let first = rect()
             .width(Size::fill())
@@ -75,7 +94,8 @@ impl Component for Header {
             .child(line(open.name.clone(), LETRA_100, OSCURO.tinta).max_width(Size::percent(45.)))
             .child(head)
             .maybe_child(mark)
-            .maybe_child(ci);
+            .maybe_child(ci)
+            .maybe_child(chip);
         let words = rect()
             .width(Size::flex(1.))
             .overflow(Overflow::Clip)

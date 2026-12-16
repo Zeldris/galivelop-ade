@@ -129,6 +129,8 @@ pub struct ReadResult {
     pub ci: CiStatus,
     /// The commit the CI was asked about; `None`: the branch is not pushed.
     pub sha: Option<String>,
+    /// `gh` is not installed.
+    pub gh_missing: bool,
 }
 
 /// `ci-status.py` as the workflow's repo has it: only when the person trusts the workspace (the script is the
@@ -171,6 +173,7 @@ fn failed(repo: Result<Repo, String>, sha: Option<String>, why: &str) -> ReadRes
             checks: Vec::new(),
         },
         sha,
+        gh_missing: false,
     }
 }
 
@@ -182,7 +185,11 @@ pub fn read(request: &ReadRequest, cancel: &Cancel) -> ReadResult {
         Some(gh) => gh.clone(),
         None => match Gh::find() {
             Ok(gh) => gh,
-            Err(error) => return failed(repo, sha, &error.to_string()),
+            Err(error) => {
+                let mut done = failed(repo, sha, &error.to_string());
+                done.gh_missing = matches!(error, gvade_core::github::GhError::NotInstalled);
+                return done;
+            }
         },
     };
     let found = match &repo {
@@ -196,6 +203,15 @@ pub fn read(request: &ReadRequest, cancel: &Cancel) -> ReadResult {
     if let Ok(AuthStatus::SignedOut) = auth {
         let mut done = failed(repo, sha, "not signed in to GitHub");
         done.auth = Ok(AuthStatus::SignedOut);
+        return done;
+    }
+    if matches!(auth, Err(gvade_core::github::GhError::NotInstalled)) {
+        let mut done = failed(
+            repo,
+            sha,
+            &gvade_core::github::GhError::NotInstalled.to_string(),
+        );
+        done.gh_missing = true;
         return done;
     }
     let cancelled = |error: &gvade_core::github::GhError| {
@@ -227,7 +243,20 @@ pub fn read(request: &ReadRequest, cancel: &Cancel) -> ReadResult {
         branch_pull,
         ci,
         sha,
+        gh_missing: false,
     }
+}
+
+/// Whether GitHub can be used for a workspace, and if not, why: each has its own text and next step (T12 done-when 11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Availability {
+    Ready,
+    /// `gh` is not installed.
+    GhMissing,
+    /// `gh` is there, nobody is signed in to github.com: login is offered.
+    SignedOut,
+    /// The workspace has no repo on github.com, for this reason.
+    NoRepo(String),
 }
 
 /// A read that runs, or ran, for a workspace.
@@ -252,6 +281,8 @@ pub struct RootGithub {
     pub sha: Option<String>,
     /// The list of the CI's checks is open.
     pub ci_open: bool,
+    /// `gh` was not found on the last read.
+    pub gh_missing: bool,
     /// Pushed in this run, and when.
     pushed_at: Option<Instant>,
     /// When the last read ended.
@@ -267,6 +298,20 @@ impl RootGithub {
     /// A read is on its way.
     pub fn reading(&self) -> bool {
         self.reading.is_some()
+    }
+
+    /// Why GitHub is out of reach for this workspace, if it is; `None` before the first read.
+    pub fn availability(&self) -> Option<Availability> {
+        let repo = self.repo.as_ref()?;
+        Some(if let Err(why) = repo {
+            Availability::NoRepo(why.clone())
+        } else if self.gh_missing {
+            Availability::GhMissing
+        } else if matches!(self.auth.data, Some(AuthStatus::SignedOut)) {
+            Availability::SignedOut
+        } else {
+            Availability::Ready
+        })
     }
 
     /// The CI as the header shows it.
@@ -307,6 +352,11 @@ impl GithubModel {
     /// Uses `gh` instead of the one on `PATH` (tests).
     pub fn set_gh(&mut self, gh: Gh) {
         self.gh = Some(gh);
+    }
+
+    /// The `gh` set for tests, if any.
+    pub fn gh(&self) -> Option<Gh> {
+        self.gh.clone()
     }
 
     pub fn of(&self, root: &Path) -> Option<&RootGithub> {
@@ -405,6 +455,7 @@ impl GithubModel {
         one.branch_pull.take(result.branch_pull, at);
         one.ci = Some(result.ci);
         one.sha = result.sha;
+        one.gh_missing = result.gh_missing;
         again
     }
 

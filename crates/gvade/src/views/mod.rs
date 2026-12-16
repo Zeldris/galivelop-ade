@@ -7,6 +7,7 @@ pub mod close_confirm;
 pub mod dialog;
 pub mod file_view;
 pub mod git_actions;
+pub mod github_dialog;
 pub mod header;
 pub mod job_strip;
 pub mod keyboard;

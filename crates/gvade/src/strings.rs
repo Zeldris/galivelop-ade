@@ -282,6 +282,53 @@ pub fn check_state(state: gvade_core::github::pulls::CheckState) -> &'static str
     }
 }
 
+/// The GitHub dialog's name.
+pub const GITHUB_DIALOG: &str = "GitHub";
+/// The header's short label when `gh` is not installed; the long text is its name.
+pub const GH_CHIP_MISSING: &str = "No gh";
+pub const GH_CHIP_MISSING_NAME: &str = "GitHub CLI not installed: show how to get it";
+/// The header's short label when nobody is signed in.
+pub const GH_CHIP_SIGNED_OUT: &str = "Sign in";
+pub const GH_CHIP_SIGNED_OUT_NAME: &str = "Not signed in to GitHub: sign in";
+/// The header's short label when the workspace has no repo on github.com.
+pub const GH_CHIP_NO_REPO: &str = "No GitHub";
+pub const GH_CHIP_NO_REPO_NAME: &str = "This workspace has no repo on github.com: why";
+/// `gh` is missing: what it is and the next step.
+pub const GH_MISSING_TEXT: &str = "GitHub features use the GitHub CLI (`gh`), which is not installed. Install it, sign in once with it, and press Refresh.";
+pub const GH_INSTALL: &str = "Open the install page";
+/// Not signed in: what it is and the next step.
+pub const GH_SIGNED_OUT_TEXT: &str =
+    "You are not signed in to github.com. Sign in to see pull requests and CI for this repo.";
+pub const GH_SIGN_IN: &str = "Sign in";
+/// No repo on github.com: what it is and the next step; the reason follows.
+pub const GH_NO_REPO_TEXT: &str = "This workspace has no repo on github.com, so there is nothing to read from GitHub. To use it, give the repo an `origin` remote on github.com.";
+/// The workspace is not trusted: the workflow's own CI verdict is not used.
+pub const GH_UNTRUSTED_NOTE: &str = "This workspace is not trusted: the CI shown comes from GitHub's checks, not from the repo's own script. Trust the workspace to use the script.";
+/// Signed in: who and where the token is kept.
+pub fn gh_signed_in(login: &str) -> String {
+    format!("Signed in to github.com as {login}.")
+}
+/// A read of GitHub failed: the reason follows.
+pub const GH_READ_FAILED: &str = "GitHub could not be read:";
+/// The one-time code's label and the steps around it.
+pub const LOGIN_CODE: &str = "One-time code";
+pub const LOGIN_WAITING: &str = "Starting the sign-in\u{2026}";
+pub const LOGIN_STEPS: &str =
+    "Copy the code, open GitHub, type it there and approve. This window waits up to 10 minutes.";
+pub const LOGIN_COPY: &str = "Copy code";
+pub const LOGIN_OPEN_BROWSER: &str = "Open browser";
+pub const LOGIN_GIT_ON: &str = "\u{2611} Use this login for git push and fetch too";
+pub const LOGIN_GIT_OFF: &str = "\u{2610} Use this login for git push and fetch too";
+pub const LOGIN_GIT_NAME_ON: &str = "Use this login for git push and fetch too, ticked";
+pub const LOGIN_GIT_NAME_OFF: &str = "Use this login for git push and fetch too, not ticked";
+pub const LOGIN_SIGNED: &str = "Signed in.";
+pub const LOGIN_PLAIN_FILE: &str =
+    "Warning: gh kept the token in a plain file (hosts.yml), not in the system keyring.";
+pub const LOGIN_NO_GIT: &str = "Signed in, but git was not set up with this login:";
+pub fn login_failed(why: &str) -> String {
+    format!("Sign-in failed: {why}")
+}
+
 pub const FETCH: &str = "Fetch";
 pub const BRING_IN: &str = "Bring in";
 pub const PUSH: &str = "Push";

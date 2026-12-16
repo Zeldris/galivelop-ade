@@ -56,6 +56,7 @@ use gvade_core::workspace::Workspace;
 use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustProof, TrustStore};
 
 use crate::github::{GithubModel, Inputs, Key, ReadJob, ReadResult};
+use crate::github_login::{Dialog, Login, LoginJob};
 use crate::sessions::{
     self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
 };
@@ -481,7 +482,7 @@ pub struct Job {
 impl Job {
     /// Whether this job reads GitHub, not the disk.
     pub fn is_github(&self) -> bool {
-        matches!(self.work, Work::Github(_))
+        matches!(self.work, Work::Github(_) | Work::GithubLogin(_))
     }
 }
 
@@ -542,6 +543,8 @@ enum Work {
     },
     /// Reads GitHub for a workspace: who is signed in, its pull requests and the CI (T12).
     Github(Box<ReadJob>),
+    /// Runs `gh auth login --web` until it ends or is cancelled (T12 B2).
+    GithubLogin(Box<LoginJob>),
     /// Records the list the trust dialog showed.
     GitRecord {
         root: PathBuf,
@@ -653,6 +656,11 @@ pub struct Cleanup {
 pub struct Outcome(Answer);
 
 enum Answer {
+    /// How a login ended, for the login of `ticket`.
+    GithubLogin {
+        ticket: u64,
+        result: Result<(), gvade_core::github::LoginError>,
+    },
     /// What a GitHub read found, for the read of `ticket` of the workspace at `root`.
     Github {
         root: PathBuf,
@@ -851,6 +859,10 @@ impl Job {
                     ticket,
                     result,
                 }
+            }
+            Work::GithubLogin(job) => {
+                let (ticket, result) = job.run();
+                Answer::GithubLogin { ticket, result }
             }
             Work::Presences { state, round } => Answer::Presences {
                 found: state.presences(git),
@@ -1321,6 +1333,9 @@ pub struct Model {
     git_jobs: Jobs,
     /// What GitHub says of each workspace (T12).
     github: GithubModel,
+    /// The GitHub dialog (state of the workspace, login), when open (T12 B2).
+    github_dialog: Option<Dialog>,
+    login_tickets: u64,
     /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
     exit_discard: Option<u64>,
     changes_epoch: u64,
@@ -1538,6 +1553,8 @@ impl Model {
             git_ask: None,
             git_jobs: Jobs::new(),
             github: GithubModel::default(),
+            github_dialog: None,
+            login_tickets: 0,
             exit_discard: None,
             sessions: BTreeMap::new(),
             presences: BTreeMap::new(),
@@ -1664,6 +1681,7 @@ impl Model {
                 ticket,
                 result,
             } => self.github_done(&root, ticket, *result),
+            Answer::GithubLogin { ticket, result } => self.login_done(ticket, result),
             Answer::GitDone {
                 root,
                 ticket,
@@ -2077,6 +2095,91 @@ impl Model {
     pub fn toggle_ci_list(&mut self) {
         if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
             self.github.toggle_ci(&root);
+        }
+    }
+
+    /// The GitHub dialog, when open.
+    pub fn github_dialog(&self) -> Option<&Dialog> {
+        self.github_dialog.as_ref()
+    }
+
+    /// Opens the GitHub dialog: what is wrong with GitHub for this workspace and the login where it applies.
+    pub fn open_github_dialog(&mut self) {
+        if self.github_dialog.is_none() {
+            self.github_dialog = Some(Dialog::default());
+        }
+    }
+
+    /// Closes the dialog; a login that runs is ended (Esc and Cancel).
+    pub fn close_github_dialog(&mut self) {
+        if let Some(login) = self.github_dialog.take().and_then(|dialog| dialog.login) {
+            login.cancel();
+        }
+    }
+
+    /// Ticks or unticks "use this login for git push and fetch too"; it counts from the next login.
+    pub fn toggle_login_git(&mut self) {
+        if let Some(dialog) = &mut self.github_dialog {
+            dialog.git_option = !dialog.git_option;
+        }
+    }
+
+    /// Starts the login: only while the dialog is open, none runs, and `gh` was not found missing.
+    pub fn start_login(&mut self) {
+        let missing = self.github().is_some_and(|github| github.gh_missing);
+        let Some(dialog) = self.github_dialog.as_mut() else {
+            return;
+        };
+        if missing || dialog.login.as_ref().is_some_and(Login::running) {
+            return;
+        }
+        self.login_tickets += 1;
+        let (login, job) = Login::start(self.login_tickets, dialog.git_option, self.github.gh());
+        dialog.login = Some(login);
+        self.queue(Work::GithubLogin(Box::new(job)));
+    }
+
+    /// Ends the running login and goes back to the dialog's state text; its answer is dropped.
+    pub fn cancel_login(&mut self) {
+        if let Some(dialog) = &mut self.github_dialog
+            && let Some(login) = dialog.login.take()
+        {
+            login.cancel();
+        }
+    }
+
+    /// The running login printed its code and the model does not hold it yet (the app's tick asks).
+    pub fn login_code_ready(&self) -> bool {
+        self.github_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.login.as_ref())
+            .is_some_and(Login::code_ready)
+    }
+
+    /// Takes in the code the login printed.
+    pub fn login_poll(&mut self) {
+        if let Some(login) = self
+            .github_dialog
+            .as_mut()
+            .and_then(|dialog| dialog.login.as_mut())
+        {
+            login.poll();
+        }
+    }
+
+    fn login_done(&mut self, ticket: u64, result: Result<(), gvade_core::github::LoginError>) {
+        let Some(login) = self
+            .github_dialog
+            .as_mut()
+            .and_then(|dialog| dialog.login.as_mut())
+            .filter(|login| login.ticket == ticket)
+        else {
+            return;
+        };
+        login.poll();
+        if login.finish(result) {
+            // Who is signed in changed: read GitHub again.
+            self.github_refresh();
         }
     }
 
