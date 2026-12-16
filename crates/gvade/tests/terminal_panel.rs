@@ -202,6 +202,7 @@ fn driven(state_file: &StateFile) -> (TestingRunner, State<Model>) {
     (runner, shared.get().expect("model"))
 }
 
+#[cfg(unix)]
 fn shown_terminal(model: State<Model>) -> (Place, TerminalHandle) {
     let model = model.peek();
     let (place, _) = model.terminal_place().expect("a place");
@@ -689,6 +690,7 @@ fn a_failed_start_says_why_and_restart_tries_again_without_touching_the_other_pl
 }
 
 /// Clicks into the terminal, so that it has the focus.
+#[cfg(unix)]
 fn click_into_terminal(runner: &mut TestingRunner) {
     let panel = bounds(runner, strings::TERMINAL_PANEL).expect("panel");
     let at = (
@@ -700,6 +702,7 @@ fn click_into_terminal(runner: &mut TestingRunner) {
     settle(runner);
 }
 
+#[cfg(unix)]
 fn wait_for_the_end(runner: &mut TestingRunner) {
     let waited = Instant::now();
     while !titled(runner, strings::SHELL_ENDED) && waited.elapsed() < Duration::from_secs(10) {
