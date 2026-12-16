@@ -457,3 +457,4 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T10 on Windows `kill_group` waits for `taskkill` with no limit, and `terminal::end` waits for the shell only: a slow child could hold the folder for a moment.
 - T10 `model.rs`: the doc comment of `unlocking` ("Undoes a stale lock…") sits above `same_worktree` (T40).
 - Workflow: `worktreeLinks` shares `target` between the main checkout and the `pre-push` worktree; a build during a push mixes the test binaries (2026-12-16, a false red of `bfc12da`). For T10's retro.
+- T12 A4: `ci.rs` reads at most 100 check runs per commit (`per_page=100`, no pagination); a commit with more is cut off. B1 builds the `CiScript` and passes the last pushed sha (None when unpushed).
