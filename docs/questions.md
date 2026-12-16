@@ -2746,3 +2746,87 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Sí: es lo que se espera al abrir un terminal; entra en C2b
 - Answer: sí
 - Answered: 2026-12-15
+
+## Q-306
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: How does the ADE reach GitHub, and what happens without gh installed?
+- Recommendation: a) gh is the only way to GitHub in T12: every read, the pull request creation and the login run gh as a child process; without gh the GitHub views say how to install it. The own device flow moves to a new roadmap task. b) Own device flow, HTTPS client and keyring in T12 when gh is missing: needs an OAuth app registered by the person and three new dependencies
+
+## Q-307
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: How does the person log in from the ADE?
+- Recommendation: a) A login dialog in the ADE: shows the one-time code with Copy, and Open browser for github.com/login/device, waits and can be cancelled; github.com and HTTPS only; no logout or account switch. b) Open the terminal panel with gh auth login typed in
+
+## Q-308
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: Which GitHub repo belongs to a workspace?
+- Recommendation: a) The repo of the origin remote, on github.com only; another host or no origin: the GitHub parts are hidden, saying why in the view. Forks' parents and GitHub Enterprise stay out. b) gh's own resolution (gh repo set-default), which can point at a fork's parent
+
+## Q-309
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: Where do pull requests live in the window?
+- Recommendation: a) A Pull requests view where the file view is, as the workspace Changes view, opened from a header button; the list on one side, the chosen one or the create form on the other, one at a time under 1200 px. b) A tab in the sidebar
+
+## Q-310
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: What does the list show?
+- Recommendation: a) Open ones by default, newest updated first, at most 50, with a switch to closed and merged; each row: number, title, author, head -> base, draft, CI state and review decision; the current branch's one first and marked. b) Also filters by author, label and text
+
+## Q-311
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: What does the view of one pull request show?
+- Recommendation: a) Read-only: title, state, author, branches, description as plain text, checks one by one with state and duration, number of commits and changed files, conflicts or not, and Open in browser. Files, comments, review and merge stay in T21. b) Also the diff, read-only
+
+## Q-312
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: From which branches can a pull request be created?
+- Recommendation: a) From the workspace checkout's branch only; an agent session's branch goes into the base by Merge (T11) first. b) Also from an ended session's branch, pushing it
+
+## Q-313
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: What does the create form hold and what is prefilled?
+- Recommendation: a) Title, description, base and draft. Base: the last one used in this workspace if it still exists, else the repo's default branch, always visible and changeable. Title: the only commit's subject, else the branch name. Description: the repo's pull request template, else empty. b) Base always the default branch
+
+## Q-314
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: What if the branch has commits not pushed?
+- Recommendation: a) Create is disabled with 'n commits not pushed' and a Push button beside it (T11's push); never both in one click. b) Create pushes first by itself
+
+## Q-315
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: Which rules apply to creating a pull request?
+- Recommendation: a) In a workflow repo the ADE runs the workflow's own guards (review-before-main.sh, agent-signatures.py) on the exact gh pr create command before running it; a refusal is shown as it is, with no way round; creating needs the trusted workspace. Reading pull requests and checks works untrusted. b) The ADE does not check, as the person is the one pressing
+
+## Q-316
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: Where is the CI status shown and who decides it?
+- Recommendation: a) In the header beside the branch, for the last pushed commit: green, red, pending or no CI, with glyph and word; clicking lists its checks with links. In a trusted workflow repo the verdict comes from ci-status.py (it honours ciIgnore, as the merge guard does); elsewhere, and in the list, from GitHub's own check summary. b) GitHub's summary everywhere
+
+## Q-317
+- Refs: T12
+- Status: open
+- Asked: 2026-12-16
+- Question: When is GitHub read again?
+- Recommendation: a) On opening the workspace, window focus, F5 and after a push or create; while a CI is pending and the window has focus, every 30 s; nothing else in the background. b) A fixed poll every minute

@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `t12-github`, from `version/0.1.0` at `c5c3b4e`. Goes back by PR into `version/0.1.0` |
-| **Phase / task** | `0.1` (shell). T4-T11, T37 and T42's sweep done (T10 closed 2026-12-16, machine checks pending). Next in roadmap order: **T12** (GitHub login, pull requests, CI status), not started; the person confirms it or picks another. Compaction budget: 1 |
+| **Phase / task** | `0.1` (shell). T4-T11, T37 and T42's sweep done (T10 closed 2026-12-16, machine checks pending). Next in roadmap order: **T12** (GitHub login, pull requests, CI status), in design since 2026-12-16 (`grilling`, round 1: Q-306 to Q-317). Compaction budget: 1 |
 | **Last stable point** | `version/0.1.0` at `c5c3b4e` (PR #10, T10, merged 2026-12-16 with the person's confirmation), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | Ask the person whether T12 is next (rename the branch if they pick another); T12 starts with design (`grilling`), record `docs/tasks/T12.md`. Its retro compares the review brief's findings with T10's (P2 of T10's [retro](records/retro-2026-12-16-t10.md)). Waiting apart: Petición P-tj55jk (`gw`, sent 2026-12-13): on its Entrega verify, `gvsd close P-tj55jk`, `gw-update`. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T11 and P4 (MCP). |
+| **Next step** | T12 design: the person answers round 1 (Q-306 to Q-317 in `docs/questions.md`), then round 2 and the record `docs/tasks/T12.md`. Fact checked: `gh auth login --web` prints its one-time code without a terminal (gh 2.103.3, Linux). Its retro compares the review brief's findings with T10's (P2 of T10's [retro](records/retro-2026-12-16-t10.md)). Waiting apart: Petición P-tj55jk (`gw`, sent 2026-12-13): on its Entrega verify, `gvsd close P-tj55jk`, `gw-update`. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T11 and P4 (MCP). |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
