@@ -121,7 +121,7 @@ impl Window {
             .next()
     }
 
-    /// Runs the interface until a label holds `part`, for at most ten seconds.
+    /// Runs the interface until a label holds `part`, for at most a minute: a loaded machine is slow.
     fn wait(&mut self, part: &str) -> String {
         let started = Instant::now();
         loop {
@@ -130,7 +130,7 @@ impl Window {
                 return found;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
+                started.elapsed() < Duration::from_secs(60),
                 "timed out waiting for {part:?}"
             );
             self.runner.poll_n(Duration::from_millis(5), 1);

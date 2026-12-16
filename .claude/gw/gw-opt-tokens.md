@@ -63,3 +63,6 @@ the workflow once; from then on it belongs to the project.
 - 2026-12-12, T11 (last session on `t11-git`, `10e22be8`): main 136 calls, 11.7M input, average context 86k, ceilings
   ~107k, 2 compactions; subagents 465 calls, 31.3M (73 % of 43M); fixed startup 23.4k per call (27 % of main input).
   Workers 31-88 calls; two opus `general-purpose` reviews instead of `gw-reviewer`. Retro in `docs/records/`.
+- 2026-12-16, T10 (7 sessions on `t10-terminal`, design to phase 1): main 503 calls, 43.4M input, average context
+  82-94k, ceilings 102-117k, ~6 compactions (budget 1); subagents 28 logs, 570 calls, 28.4M. Workers 31-61 calls; three
+  nested `/code-review` forks, 2.35M. Retro `docs/records/retro-2026-12-16-t10.md`.

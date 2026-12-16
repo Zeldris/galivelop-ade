@@ -8,6 +8,19 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
   `/code-review`". The skill otherwise forks a background review that nobody reads (266k in T5, 93k in T4). Drop this
   line once the workflow ships Q-111 (T5 retro, Q-125). **Every review goes to `gw-reviewer`, never `general-purpose`**
   (T11: two opus `general-purpose` reviews, startup 23.6k against 13k, 4.9M).
+- **Review brief, copied whole** (T10 retro P2: without it three reviews paid a second context, 2.35M). On trial: the
+  next task's retro compares the accepted findings with T10's. The review before the PR keeps `/code-review`.
+
+  ```text
+  Review `git diff <base>..<head>` (chunk <id> of <task>): <what it does, one sentence>.
+  Review the diff yourself, with the criteria of REVIEW.md; do not call /code-review.
+  Read the diff, then the functions it touches and their callers; of docs/tasks/<task>.md only "<sections>".
+  Known items are in docs/records/pending.md: search it, do not report what is already there.
+  Look hard at: <the risk of this chunk: races, data loss, Windows paths, checks that fail open>.
+  Change nothing, and build nothing unless a finding needs it to be confirmed.
+  Return each finding with file:line, severity (serious, medium, minor), the input or state that breaks it and the fix;
+  then what you read and did not read. No findings is a valid answer.
+  ```
 
 ## Git while dealing
 

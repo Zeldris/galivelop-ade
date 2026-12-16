@@ -57,3 +57,7 @@ commands in PowerShell. Untested by hand: it is pending the Windows machine (Q-4
 `bash .claude/gw/scripts/check.sh` runs the project's check, which includes `cargo fmt --all --check`,
 `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` through
 `tools/cargo.sh`.
+
+The worktree where `pre-push` checks a commit other than the current clean tree builds in `target/pre-push` of the main
+checkout, apart from `target/debug`. A push of the current commit with a clean tree is checked in the main checkout
+itself: build nothing there meanwhile.

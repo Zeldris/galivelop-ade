@@ -271,8 +271,7 @@
   "checkOutputGrace": 5,
   "worktreeLinks": [
     "node_modules",
-    ".venv",
-    "target"
+    ".venv"
   ],
   "worktreeDir": "",
   "reviewMark": "docs/records/reviewed.txt",
