@@ -3,6 +3,8 @@
 
 /// CI status of the last pushed commit (Q-316).
 pub mod ci;
+/// Creating a pull request: prefill, refusals, guards (Q-312 to Q-315).
+pub mod create;
 /// Who is signed in, and signing in through the browser.
 pub mod login;
 /// Reading pull requests: list, one, and the branch's (Q-310, Q-322).

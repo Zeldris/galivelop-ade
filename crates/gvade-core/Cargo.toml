@@ -75,3 +75,8 @@ harness = false
 name = "github_pulls"
 # The test binary re-runs itself as a fake `gh`.
 harness = false
+
+[[test]]
+name = "github_create"
+# The test binary re-runs itself as a fake `gh`.
+harness = false
