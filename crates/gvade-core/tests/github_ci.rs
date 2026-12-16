@@ -42,6 +42,21 @@ fn fake(mode: &str) {
             eprint!("{}", var("FAKE_SCRIPT_ERR"));
             process::exit(var("FAKE_SCRIPT_EXIT").parse().unwrap_or(0));
         }
+        // A script that leaves a child holding its pipes, then hangs.
+        "spawner" => {
+            let mut late = process::Command::new(env::current_exe().unwrap())
+                .env("GVADE_FAKE_CHILD", "late")
+                .spawn()
+                .unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            let _ = late.wait();
+        }
+        // The child left behind: it marks that it is still alive after a while.
+        "late" => {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            fs::write(var("FAKE_MARKER"), "alive").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
         _ => process::exit(99),
     }
 }
@@ -288,6 +303,47 @@ fn the_script_failing_to_read_is_unknown_with_its_message() {
     assert!(unknown_reason(&missing).contains("could not start"));
 }
 
+fn a_stopped_script_leaves_no_process_behind() {
+    use std::time::{Duration, Instant};
+    for cancelled in [false, true] {
+        let marker = log_path(if cancelled {
+            "late-cancel"
+        } else {
+            "late-limit"
+        });
+        let _ = fs::remove_file(&marker);
+        let script = CiScript::new(env::current_exe().unwrap(), Vec::new())
+            .with_env("GVADE_FAKE_CHILD", "spawner")
+            .with_env("FAKE_MARKER", &marker)
+            .with_limit(Duration::from_millis(if cancelled { 30_000 } else { 300 }));
+        let cancel = Cancel::new();
+        if cancelled {
+            let cancel = cancel.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                cancel.cancel();
+            });
+        }
+        let started = Instant::now();
+        let status = ci_status(
+            &gh(),
+            Some(&script),
+            &repo(),
+            Path::new("."),
+            Some("abc123"),
+            &cancel,
+        );
+        let reason = unknown_reason(&status);
+        assert!(
+            reason.contains(if cancelled { "cancelled" } else { "too long" }),
+            "{reason}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(!marker.exists(), "the script's child outlived it");
+    }
+}
+
 fn main() {
     harness::main(
         fake,
@@ -301,6 +357,7 @@ fn main() {
             the_script_decides_in_a_workflow_repo_and_ignored_checks_are_marked,
             the_scripts_exit_one_still_carries_its_verdict,
             the_script_failing_to_read_is_unknown_with_its_message,
+            a_stopped_script_leaves_no_process_behind,
         ],
     );
 }

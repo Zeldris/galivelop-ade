@@ -125,7 +125,11 @@ fn closed_and_merged_are_two_calls_merged_by_date_and_cut_at_50() {
         .collect();
     let got = list(
         &gh()
-            .with_env("FAKE_OUT_CLOSED", format!("[{}]", closed.join(",")))
+            // Like the real `gh`, `--state closed` includes the merged ones.
+            .with_env(
+                "FAKE_OUT_CLOSED",
+                format!("[{},{}]", closed.join(","), merged.join(",")),
+            )
             .with_env("FAKE_OUT_MERGED", format!("[{}]", merged.join(",")))
             .with_env("FAKE_LOG", &log),
         &repo(),
@@ -140,6 +144,10 @@ fn closed_and_merged_are_two_calls_merged_by_date_and_cut_at_50() {
         "{ran}"
     );
     assert_eq!(got.len(), 50);
+    let mut numbers: Vec<u64> = got.iter().map(|p| p.number).collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    assert_eq!(numbers.len(), 50, "a pull request is listed twice");
     assert!(got.windows(2).all(|w| w[0].updated_at >= w[1].updated_at));
     assert!(got.iter().any(|p| p.state == PullState::Merged));
     assert!(got.iter().any(|p| p.state == PullState::Closed));

@@ -346,6 +346,9 @@ pub fn list(
             all
         }
     };
+    // `--state closed` already includes the merged ones: each pull request is kept once.
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|pull| seen.insert(pull.number));
     all.sort_by_key(|pull| Reverse(pull.updated_at.clone()));
     all.truncate(LIST_LIMIT);
     Ok(all)

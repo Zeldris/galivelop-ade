@@ -184,6 +184,8 @@ impl Gh {
         for (name, value) in &self.env {
             command.env(name, value);
         }
+        // Only github.com is supported: a person's `GH_HOST` must not redirect `-R` or `gh api`.
+        command.env("GH_HOST", "github.com");
         command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

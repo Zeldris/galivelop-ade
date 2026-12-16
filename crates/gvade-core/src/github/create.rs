@@ -80,7 +80,8 @@ pub fn template(root: &Path) -> Option<String> {
             .flatten()
             .filter(|e| {
                 e.file_name().to_string_lossy().to_ascii_lowercase() == "pull_request_template.md"
-                    && e.path().is_file()
+                    // A symlink could point outside the repo: only a plain file is read.
+                    && fs::symlink_metadata(e.path()).is_ok_and(|m| m.file_type().is_file())
             })
             .collect();
         found.sort_by_key(|e| e.file_name());
@@ -230,6 +231,10 @@ fn refuse(facts: &Facts, request: &Request) -> Option<Refusal> {
     match &facts.upstream {
         None => return Some(Refusal::NotPushed),
         Some(up) if up.gone => return Some(Refusal::NotPushed),
+        // Only origin's branch of the same name is the head `gh pr create` will use.
+        Some(up) if up.name != format!("origin/{}", facts.branch) => {
+            return Some(Refusal::NotPushed);
+        }
         Some(up) if up.ahead > 0 => return Some(Refusal::Ahead { count: up.ahead }),
         Some(_) => {}
     }
@@ -303,17 +308,17 @@ pub fn create(
         }
         GuardResult::NoObjection { .. } => {}
         GuardResult::Decided(d) => match d.verdict {
-            Verdict::Allow => {
-                if !outcome.notices().is_empty() {
-                    return Err(CreateError::GuardsUnchecked("a hook gave no answer".into()));
-                }
-            }
             Verdict::Deny => {
                 return Err(CreateError::Denied {
                     guard: d.guard.clone(),
                     message: d.message.clone(),
                 });
             }
+            // A hook that gave no answer leaves nothing to allow or to confirm.
+            _ if !outcome.notices().is_empty() => {
+                return Err(CreateError::GuardsUnchecked("a hook gave no answer".into()));
+            }
+            Verdict::Allow => {}
             Verdict::Ask => {
                 return Ok(Outcome::NeedsConfirmation(Pending {
                     argv,

@@ -155,6 +155,52 @@ fn hook(root: &Path, script: &str) -> Guards {
     Guards::load_untrusted(root)
 }
 
+/// Settings with two `Bash` hooks, one asking and one failing.
+#[cfg(unix)]
+fn ask_and_failing_hooks(root: &Path) -> Guards {
+    let ask = r#"echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"sure?"}}'"#;
+    let dir = root.join(".claude/hooks");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("ask.sh"), format!("cat > /dev/null\n{ask}\n")).unwrap();
+    fs::write(dir.join("fail.sh"), "cat > /dev/null\nexit 1\n").unwrap();
+    let hooks: Vec<Value> = ["ask.sh", "fail.sh"]
+        .iter()
+        .map(|f| json!({"type": "command", "command": format!("bash '{}'", dir.join(f).display())}))
+        .collect();
+    let settings = json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": hooks}]}});
+    fs::write(
+        root.join(".claude/settings.json"),
+        serde_json::to_vec(&settings).unwrap(),
+    )
+    .unwrap();
+    Guards::load_untrusted(root)
+}
+
+#[cfg(unix)]
+fn an_asking_guard_with_a_failing_hook_leaves_nothing_to_confirm() {
+    let env = env_new();
+    let facts = env.facts();
+    let guards = ask_and_failing_hooks(&facts.root);
+    let got = run(&env, &facts, &guards);
+    assert!(
+        matches!(got, Err(CreateError::GuardsUnchecked(_))),
+        "{got:?}"
+    );
+    assert_eq!(env.creations(), 0);
+}
+
+#[cfg(unix)]
+fn a_symlinked_template_is_not_read() {
+    let env = env_new();
+    let facts = env.facts();
+    let outside = env.dir.path().join("secret.md");
+    fs::write(&outside, "secret\n").unwrap();
+    let folder = facts.root.join(".github");
+    fs::create_dir_all(&folder).unwrap();
+    std::os::unix::fs::symlink(&outside, folder.join("pull_request_template.md")).unwrap();
+    assert_eq!(prefill(&facts, &[]).body, "");
+}
+
 #[cfg(unix)]
 fn hook_ran(root: &Path) -> bool {
     root.join(".claude/hooks/guard.sh.in").exists()
@@ -220,6 +266,14 @@ fn each_refusal_starts_no_process() {
             ..upstream(0)
         });
         cases.push((facts, request(), Refusal::NotPushed));
+        for other in ["origin/main", "fork/feat"] {
+            let mut facts = env.facts();
+            facts.upstream = Some(Upstream {
+                name: other.into(),
+                ..upstream(0)
+            });
+            cases.push((facts, request(), Refusal::NotPushed));
+        }
         let mut facts = env.facts();
         facts.upstream = Some(upstream(3));
         cases.push((facts, request(), Refusal::Ahead { count: 3 }));
@@ -457,6 +511,17 @@ fn main() {
             the_shell_line_quotes_what_needs_it,
         ),
     ];
+    #[cfg(unix)]
+    tests.extend_from_slice(&[
+        (
+            "an_asking_guard_with_a_failing_hook_leaves_nothing_to_confirm",
+            an_asking_guard_with_a_failing_hook_leaves_nothing_to_confirm as fn(),
+        ),
+        (
+            "a_symlinked_template_is_not_read",
+            a_symlinked_template_is_not_read,
+        ),
+    ]);
     #[cfg(unix)]
     tests.extend_from_slice(&[
         (

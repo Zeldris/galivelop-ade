@@ -27,6 +27,7 @@ fn fake_gh(mode: &str) {
                 "NO_COLOR",
                 "CLICOLOR",
                 "GH_NO_UPDATE_NOTIFIER",
+                "GH_HOST",
             ] {
                 println!("{name}={}", var(name));
             }
@@ -157,6 +158,19 @@ fn the_environment_is_fixed() {
     assert!(out.stdout.contains("CLICOLOR=0\n"), "{}", out.stdout);
 }
 
+fn the_host_is_always_github_com() {
+    // An extra variable stands in for a person's own `GH_HOST`: it must not win either.
+    let out = gh("env")
+        .with_env("GH_HOST", "ghe.example.org")
+        .run(None, &["x"], &Cancel::new())
+        .unwrap();
+    assert!(
+        out.stdout.contains("GH_HOST=github.com\n"),
+        "{}",
+        out.stdout
+    );
+}
+
 fn the_repo_is_passed_explicitly_and_stdin_is_empty() {
     let repo = Repo {
         owner: "o".into(),
@@ -254,6 +268,7 @@ fn main() {
             another_failure_keeps_the_last_lines,
             a_missing_gh_is_not_installed,
             the_environment_is_fixed,
+            the_host_is_always_github_com,
             the_repo_is_passed_explicitly_and_stdin_is_empty,
             a_call_over_its_limit_is_killed,
             a_cancelled_call_ends,

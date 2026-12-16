@@ -62,6 +62,7 @@ pub struct CiScript {
     program: PathBuf,
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
+    limit: Duration,
 }
 
 impl CiScript {
@@ -70,7 +71,14 @@ impl CiScript {
             program: program.into(),
             args,
             env: Vec::new(),
+            limit: SCRIPT_LIMIT,
         }
+    }
+
+    /// Another time limit than [`SCRIPT_LIMIT`].
+    pub fn with_limit(mut self, limit: Duration) -> Self {
+        self.limit = limit;
+        self
     }
 
     pub fn with_env(mut self, name: impl Into<OsString>, value: impl Into<OsString>) -> Self {
@@ -91,9 +99,9 @@ impl CiScript {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = command
-            .spawn()
+        let (mut child, group) = crate::job::platform::spawn(&mut command)
             .map_err(|error| format!("could not start ci-status.py: {error}"))?;
+        drop(command);
         let mut out = child.stdout.take().expect("piped");
         let mut err = child.stderr.take().expect("piped");
         let (send, recv) = mpsc::channel();
@@ -115,7 +123,8 @@ impl CiScript {
                 Ok(None) => {}
                 Err(error) => return Err(format!("ci-status.py: {error}")),
             }
-            if cancel.cancelled() || started.elapsed() >= SCRIPT_LIMIT {
+            if cancel.cancelled() || started.elapsed() >= self.limit {
+                group.kill();
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(if cancel.cancelled() {
@@ -126,6 +135,8 @@ impl CiScript {
             }
             thread::sleep(Duration::from_millis(20));
         };
+        // What it left behind may hold the pipes.
+        group.kill();
         let (mut stdout, mut stderr) = (String::new(), String::new());
         for _ in 0..2 {
             match recv.recv_timeout(Duration::from_secs(1)) {
