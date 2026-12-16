@@ -497,22 +497,22 @@ impl Job {
 }
 
 #[cfg(unix)]
-mod platform {
+pub(crate) mod platform {
     use std::io;
     use std::os::unix::process::CommandExt;
     use std::process::{Child, Command};
 
     /// The process group the job's process leads.
-    pub(super) struct Group(Option<i32>);
+    pub(crate) struct Group(Option<i32>);
 
-    pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
+    pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
         let child = command.process_group(0).spawn()?;
         let group = Group(i32::try_from(child.id()).ok());
         Ok((child, group))
     }
 
     impl Group {
-        pub(super) fn kill(&self) {
+        pub(crate) fn kill(&self) {
             if let Some(group) = self.0 {
                 // SAFETY: `kill` takes plain integers; a negative pid signals the group.
                 unsafe {
@@ -524,7 +524,7 @@ mod platform {
 }
 
 #[cfg(windows)]
-mod platform {
+pub(crate) mod platform {
     use std::io;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::os::windows::process::CommandExt;
@@ -543,9 +543,9 @@ mod platform {
     };
 
     /// The job object holding the job's process and what it starts. Closing it kills nothing, as on Unix.
-    pub(super) struct Group(OwnedHandle);
+    pub(crate) struct Group(OwnedHandle);
 
-    pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
+    pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
         // SAFETY: no security attributes and no name.
         let handle = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
         if handle.is_null() {
@@ -612,7 +612,7 @@ mod platform {
     }
 
     impl Group {
-        pub(super) fn kill(&self) {
+        pub(crate) fn kill(&self) {
             // SAFETY: an open job object handle.
             unsafe {
                 TerminateJobObject(self.0.as_raw_handle(), 1);

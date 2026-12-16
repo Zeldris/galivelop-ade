@@ -1,0 +1,23 @@
+//! GitHub through the person's `gh` as a child process (ADR 0008): the runner and its typed errors, the repo of the
+//! `origin` remote, and the redaction that keeps a token out of anything stored or shown.
+
+/// The repo of the `origin` remote, on github.com only (Q-308).
+pub mod repo;
+/// Running `gh` off the UI thread, with a limit and a cancel, and reading its failures.
+pub mod run;
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+
+pub use repo::{OriginError, Repo, parse_remote_url, repo_from_origin};
+pub use run::{Cancel, Gh, GhError, GhOutput};
+
+/// `text` with every GitHub token replaced by `***`: `gh[pousr]_…` and `github_pat_…`.
+pub fn redact(text: &str) -> String {
+    static TOKEN: OnceLock<Regex> = OnceLock::new();
+    let token = TOKEN.get_or_init(|| {
+        Regex::new(r"gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+").expect("a valid pattern")
+    });
+    token.replace_all(text, "***").into_owned()
+}
