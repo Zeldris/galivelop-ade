@@ -2857,35 +2857,45 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-318
 - Refs: T12
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: Squash merges: does the cleanup view take a merged pull request as merged?
 - Recommendation: a) Yes, without ever using branch -D: a session whose branch tip is the head of a merged pull request shows 'merged by PR #n' and can be removed; the branch goes with git branch -d, which accepts it while its pushed upstream ref exists, and when git refuses the branch stays and the view says so. b) Leave it as not merged; the person cleans it up from a terminal
+- Answer: a
+- Answered: 2026-12-16
 
 ## Q-319
 - Refs: T12
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: After the login, is git set up to use it?
 - Recommendation: a) The login dialog has a box, ticked, 'Use this login for git push and fetch too', which runs gh auth setup-git (it writes gh's credential helper for github.com into the person's global git config); unticked, git is left as it is. b) Never touch the git config; T11's error keeps saying what to run
+- Answer: a
+- Answered: 2026-12-16
 
 ## Q-320
 - Refs: T12
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: What happens to the CI status and the Pull requests button under 1200 px?
 - Recommendation: a) The CI glyph and word stay beside the branch; the Pull requests button folds into the Git menu with Fetch, Bring in and Push. b) Both fold into the Git menu
+- Answer: a
+- Answered: 2026-12-16
 
 ## Q-321
 - Refs: T12
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: Where does the own login without gh (left out by Q-306) go?
 - Recommendation: a) T45 in 0.3 (GitHub), after T13 brings the system keyring; it needs the person to register an OAuth app. b) No task: gh is a requirement for GitHub for good
+- Answer: a
+- Answered: 2026-12-16
 
 ## Q-322
 - Refs: T12
-- Status: open
+- Status: answered
 - Asked: 2026-12-16
 - Question: What if the current branch already has an open pull request?
 - Recommendation: a) The button of the current branch says 'PR #n' and opens it instead of the create form; GitHub allows one open pull request per branch and base, so a second one to another base is made on the web. b) Allow a second one from the ADE when the base differs
+- Answer: a
+- Answered: 2026-12-16

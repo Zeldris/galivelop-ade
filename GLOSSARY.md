@@ -88,6 +88,11 @@ _Avoid_: task, process, run
 Merge an upstream branch, or the workflow's protected branch, into the current branch; never a rebase (T11).
 _Avoid_: pull, sync, update
 
+**CI status**:
+GitHub's verdict on the last pushed commit of a branch: green, red, pending, none or unknown; as against the Check,
+which runs on this machine (T12).
+_Avoid_: build, pipeline, check status
+
 **Cleanup view**:
 The view that lists a workspace's ended agent sessions, with whether each is merged, dirty or unpushed, plus foreign
 and orphan worktrees, and removes or forgets them.
