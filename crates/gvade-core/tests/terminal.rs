@@ -157,9 +157,35 @@ mod ending {
 
     use gvade_core::terminal::end;
 
+    /// A zombie is gone, as `end` counts it: on a loaded machine init takes a while to reap an orphan.
     fn alive(pid: u32) -> bool {
+        // The state follows the name, which is in parentheses and can hold any byte.
+        if let Ok(stat) = std::fs::read(format!("/proc/{pid}/stat"))
+            && let Some(name_end) = stat.iter().rposition(|byte| *byte == b')')
+            && let Some(b'Z' | b'X') = stat.get(name_end + 2)
+        {
+            return false;
+        }
         // SAFETY: signal 0 only looks.
         unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_ended_process_nobody_reaped_yet_is_not_alive() {
+        let mut shell = Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .expect("spawns");
+        let before = alive(shell.id());
+        let ended = end(shell.id(), Duration::from_secs(5));
+        let after = alive(shell.id());
+        let _ = shell.kill();
+        let _ = shell.wait();
+        assert!(before, "it ran");
+        assert!(ended, "told as gone");
+        assert!(!after, "a zombie is gone");
     }
 
     /// A shell leading its own group with a child `sleep`; `script` runs first. Returns both pids; the shell is reaped
