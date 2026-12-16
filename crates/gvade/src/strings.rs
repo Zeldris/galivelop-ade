@@ -235,6 +235,53 @@ pub const REFRESH: &str = "Refresh";
 /// The header's note of a merge waiting to be committed or aborted.
 pub const MERGE_IN_PROGRESS: &str = "merge in progress";
 
+/// The header's button that reads GitHub again (pull requests and CI).
+pub const REFRESH_GITHUB: &str = "Refresh GitHub";
+/// The same button while a read runs: it ends it.
+pub const CANCEL_GITHUB: &str = "Cancel GitHub read";
+/// What the refresh button shows, short because the header is tight; the long text is its name.
+pub const REFRESH_GITHUB_SHORT: &str = "GitHub";
+/// What the cancel button shows.
+pub const CANCEL_GITHUB_SHORT: &str = "Stop";
+/// The name of the list of the CI's checks.
+pub const CI_LIST: &str = "CI checks";
+/// A check of the list that `ciIgnore` leaves out of the verdict.
+pub const CI_IGNORED: &str = "ignored";
+/// The CI list's note when the commit has no check.
+pub const CI_NO_CHECKS: &str = "No checks";
+/// The button of a check's link.
+pub const CI_OPEN_LINK: &str = "Open";
+/// What the header's CI mark says, as glyph and word, never colour alone (Q-309, Q-316).
+pub fn ci_mark(shown: &crate::github::CiShown) -> String {
+    use crate::github::CiShown;
+    match shown {
+        CiShown::NotRead => "\u{2026} CI".to_owned(),
+        CiShown::Passing => "\u{2713} CI passing".to_owned(),
+        CiShown::Failing => "\u{2717} CI failing".to_owned(),
+        CiShown::Pending => "\u{25cb} CI pending".to_owned(),
+        CiShown::NoCi => "\u{2013} no CI".to_owned(),
+        CiShown::Unknown(_) => "? CI unknown".to_owned(),
+    }
+}
+/// The spoken form of the CI mark, with the reason when it is not known.
+pub fn ci_spoken(shown: &crate::github::CiShown) -> String {
+    use crate::github::CiShown;
+    match shown {
+        CiShown::Unknown(why) => format!("{}: {why}", ci_mark(shown)),
+        _ => ci_mark(shown),
+    }
+}
+/// A check's state as a word.
+pub fn check_state(state: gvade_core::github::pulls::CheckState) -> &'static str {
+    use gvade_core::github::pulls::CheckState;
+    match state {
+        CheckState::Passed => "passing",
+        CheckState::Failed => "failing",
+        CheckState::Pending => "pending",
+        CheckState::Skipped => "skipped",
+    }
+}
+
 pub const FETCH: &str = "Fetch";
 pub const BRING_IN: &str = "Bring in";
 pub const PUSH: &str = "Push";

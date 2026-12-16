@@ -54,6 +54,19 @@ impl Component for Header {
                 .child(line(head_text, LETRA_85, OSCURO.tinta_2))
         };
         // Each part has its share of the line, so that a long one cuts itself and pushes nothing out.
+        let github = read.github();
+        let ci = github
+            .filter(|github| matches!(github.repo, Some(Ok(_))))
+            .map(|github| {
+                let shown = github.shown(std::time::Instant::now());
+                rect()
+                    .a11y_focusable(true)
+                    .a11y_role(AccessibilityRole::Button)
+                    .a11y_alt(strings::ci_spoken(&shown))
+                    .on_press(move |_| model.write().toggle_ci_list())
+                    .child(line(strings::ci_mark(&shown), LETRA_85, OSCURO.tinta))
+            });
+        let reading = github.is_some_and(|github| github.reading());
         let first = rect()
             .width(Size::fill())
             .horizontal()
@@ -61,7 +74,8 @@ impl Component for Header {
             .spacing(ESPACIO_8)
             .child(line(open.name.clone(), LETRA_100, OSCURO.tinta).max_width(Size::percent(45.)))
             .child(head)
-            .maybe_child(mark);
+            .maybe_child(mark)
+            .maybe_child(ci);
         let words = rect()
             .width(Size::flex(1.))
             .overflow(Overflow::Clip)
@@ -154,6 +168,19 @@ impl Component for Header {
             .maybe_child(untrusted)
             .maybe_child(buttons)
             .maybe_child(changes)
+            .maybe_child(repo.map(|_| {
+                if reading {
+                    action(strings::CANCEL_GITHUB_SHORT, move || {
+                        model.write().github_cancel()
+                    })
+                    .named(strings::CANCEL_GITHUB.to_owned())
+                } else {
+                    action(strings::REFRESH_GITHUB_SHORT, move || {
+                        model.write().github_refresh()
+                    })
+                    .named(strings::REFRESH_GITHUB.to_owned())
+                }
+            }))
             .child(action(strings::REFRESH, move || model.write().refresh()))
     }
 }

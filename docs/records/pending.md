@@ -462,3 +462,7 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T12 A: `refuse_token` also scans the pull request's title and body, so a body starting with `--show-token` refuses with an odd message.
 - T12 A: on Windows `find_in` accepts `gh.cmd`; batch-file argument escaping may reject a multi-line `--body`.
 - T12 A: `repo_from_origin` runs `git` with no time limit and no `CREATE_NO_WINDOW`.
+- T12 B1: the 30 s poll of a pending CI reads `is_app_focused` on the 250 ms tick; the header's CI mark and list, the refresh and Cancel buttons have no freya-testing view test (the model code is tested in `tests/github_read.rs`).
+- T12 B1: `last_pushed_sha` runs plain `git rev-parse` of the upstream (no `GitCli`, no time limit); a read for a branch whose upstream was force-moved shows the CI of the new tip only after the next read.
+- T12 B1: the list of open pull requests is read with every refresh although nothing shows it until B3; "Closed" is not read.
+- T12 B1: the CI list opens any `http(s)` check link (an external CI's too), not only `https://github.com/`.

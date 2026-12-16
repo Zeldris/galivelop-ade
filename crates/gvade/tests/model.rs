@@ -314,10 +314,14 @@ fn refreshes_asked_while_one_is_on_its_way_become_a_single_one_after_it() {
 
     model.apply(first);
     let mut jobs = model.take_jobs();
+    // The scan's end also starts the GitHub read; it is not a scan.
+    jobs.retain(|job| !job.is_github());
     assert_eq!(jobs.len(), 1);
     assert!(model.active().expect("active").loading);
     model.apply(jobs.pop().expect("a job").run());
-    assert!(!model.has_jobs());
+    let mut rest = model.take_jobs();
+    rest.retain(|job| !job.is_github());
+    assert!(rest.is_empty());
     assert!(rows(&model).contains(&"later.txt".to_string()));
 }
 

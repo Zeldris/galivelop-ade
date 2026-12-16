@@ -16,6 +16,7 @@ use views::keyboard;
 use views::welcome::Welcome;
 use views::workspace::Workspace;
 
+pub mod github;
 pub mod model;
 pub mod sessions;
 pub mod strings;
@@ -72,6 +73,7 @@ impl ExitGate {
 const SESSION_TICK: std::time::Duration = std::time::Duration::from_millis(250);
 
 fn use_session_ticks(mut model: State<Model>, exit: Option<ExitGate>) {
+    let focused = Platform::get().current_window().is_app_focused;
     use_hook(move || {
         spawn_in_window(async move {
             loop {
@@ -84,6 +86,11 @@ fn use_session_ticks(mut model: State<Model>, exit: Option<ExitGate>) {
                         Platform::get().exit();
                         return;
                     }
+                }
+                // A pending CI is read again every 30 s while the window has the focus (Q-317).
+                let now = std::time::Instant::now();
+                if model.peek().github_due(now, *focused.peek()) {
+                    model.write().github_poll(now, true);
                 }
                 // The lines a git job streamed since the last tick.
                 if model.peek().git_output_changed() {
@@ -255,6 +262,11 @@ fn app_in(
                         .active()
                         .is_some_and(|open| open.actions.git_menu_open))
                 .then_some(views::git_actions::GitMenu),
+            )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace
+                    && model.read().github().is_some_and(|github| github.ci_open))
+                .then_some(views::git_actions::CiList),
             )
             .maybe_child(
                 (model.read().screen() == Screen::Workspace

@@ -22,3 +22,8 @@ rfd = "0.17"
 [dev-dependencies]
 freya-testing = { version = "=0.5.4" }
 tempfile = "3"
+
+[[test]]
+name = "github_read"
+# The test binary re-runs itself as a fake `gh`.
+harness = false
