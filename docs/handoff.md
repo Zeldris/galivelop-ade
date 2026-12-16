@@ -8,12 +8,12 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t10-terminal`, from `version/0.1.0` at `68dbf63`. Goes back by PR into `version/0.1.0` |
-| **Phase / task** | `0.1` (shell). T4-T9, T11, T37 and T42's sweep done (T11 closed 2026-12-14 with Q-291, machine checks pending). Current task: **T10** (terminal pane), chosen by the person 2026-12-14; it starts with design. Compaction budget: 1 |
-| **Last stable point** | `version/0.1.0` at `68dbf63` (PR #9, T11's Q-291, merged 2026-12-14 with the person's confirmation), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `t12-github`, from `version/0.1.0` at `c5c3b4e`. Goes back by PR into `version/0.1.0` |
+| **Phase / task** | `0.1` (shell). T4-T11, T37 and T42's sweep done (T10 closed 2026-12-16, machine checks pending). Next in roadmap order: **T12** (GitHub login, pull requests, CI status), not started; the person confirms it or picks another. Compaction budget: 1 |
+| **Last stable point** | `version/0.1.0` at `c5c3b4e` (PR #10, T10, merged 2026-12-16 with the person's confirmation), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T10 ([record](tasks/T10.md)): PR #10 into `version/0.1.0` open since 2026-12-16 (phases 1-3 done, retro applied). Its first Windows run failed in clippy: three test helpers used only on Unix, gated now. Read the new Windows run (T10's tests run there for the first time), fix any red, then a new `reviewed.sh` mark, the person confirms the merge, and a `/clear`. Waiting apart: Petición P-tj55jk (`gw`, sent 2026-12-13): on its Entrega verify, `gvsd close P-tj55jk`, `gw-update`. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T11 and P4 (MCP). |
-| **Check** | CI green on PR #9 (`36e340c`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-14 |
+| **Next step** | Ask the person whether T12 is next (rename the branch if they pick another); T12 starts with design (`grilling`), record `docs/tasks/T12.md`. Its retro compares the review brief's findings with T10's (P2 of T10's [retro](records/retro-2026-12-16-t10.md)). Waiting apart: Petición P-tj55jk (`gw`, sent 2026-12-13): on its Entrega verify, `gvsd close P-tj55jk`, `gw-update`. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T11 and P4 (MCP). |
+| **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
 
