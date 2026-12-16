@@ -1,6 +1,8 @@
 //! GitHub through the person's `gh` as a child process (ADR 0008): the runner and its typed errors, the repo of the
 //! `origin` remote, and the redaction that keeps a token out of anything stored or shown.
 
+/// Who is signed in, and signing in through the browser.
+pub mod login;
 /// The repo of the `origin` remote, on github.com only (Q-308).
 pub mod repo;
 /// Running `gh` off the UI thread, with a limit and a cancel, and reading its failures.
@@ -10,6 +12,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+pub use login::{Account, AuthStatus, LoginError, TokenSource, auth_status, login_web};
 pub use repo::{OriginError, Repo, parse_remote_url, repo_from_origin};
 pub use run::{Cancel, Gh, GhError, GhOutput};
 

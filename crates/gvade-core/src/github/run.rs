@@ -108,7 +108,7 @@ impl Cancel {
         self.0.store(true, Ordering::SeqCst);
     }
 
-    fn cancelled(&self) -> bool {
+    pub(super) fn cancelled(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
 }
@@ -166,14 +166,9 @@ impl Gh {
         &self.program
     }
 
-    /// Runs `gh args`, with `-R owner/name` added when `repo` is given (not for subcommands without `-R`, like
-    /// `gh api`). Blocks until it ends, `cancel` is used or the limit passes.
-    pub fn run(
-        &self,
-        repo: Option<&Repo>,
-        args: &[&str],
-        cancel: &Cancel,
-    ) -> Result<GhOutput, GhError> {
+    /// The command for `gh args` as every call runs it: fixed environment, no stdin, piped output. Refuses the
+    /// arguments that ask for a token.
+    pub(super) fn command(&self, repo: Option<&Repo>, args: &[&str]) -> Result<Command, GhError> {
         refuse_token(args)?;
         let mut command = Command::new(&self.program);
         command.args(args);
@@ -193,6 +188,18 @@ impl Gh {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        Ok(command)
+    }
+
+    /// Runs `gh args`, with `-R owner/name` added when `repo` is given (not for subcommands without `-R`, like
+    /// `gh api`). Blocks until it ends, `cancel` is used or the limit passes.
+    pub fn run(
+        &self,
+        repo: Option<&Repo>,
+        args: &[&str],
+        cancel: &Cancel,
+    ) -> Result<GhOutput, GhError> {
+        let mut command = self.command(repo, args)?;
         let (mut child, group) = platform::spawn(&mut command).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
                 GhError::NotInstalled
