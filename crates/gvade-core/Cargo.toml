@@ -67,6 +67,11 @@ name = "github_login"
 harness = false
 
 [[test]]
+name = "github_ci"
+# The test binary re-runs itself as a fake `gh` and a fake `ci-status.py`.
+harness = false
+
+[[test]]
 name = "github_pulls"
 # The test binary re-runs itself as a fake `gh`.
 harness = false
