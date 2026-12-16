@@ -414,3 +414,72 @@ pub fn for_branch(
             }),
     )
 }
+
+#[derive(Deserialize)]
+struct RawMerged {
+    number: u64,
+    #[serde(rename = "headRefName")]
+    head: Option<String>,
+    #[serde(rename = "baseRefName")]
+    base: Option<String>,
+    #[serde(rename = "headRefOid")]
+    head_oid: Option<String>,
+    #[serde(rename = "headRepository")]
+    head_repository: Option<RepoName>,
+    #[serde(rename = "headRepositoryOwner")]
+    head_owner: Option<Login>,
+}
+
+/// The number of a merged pull request into `base` whose head is `branch` of THIS repo (never a fork's, never one
+/// whose head repo GitHub does not say) and whose head commit is exactly `tip` (Q-318). `Ok(None)` when there is
+/// none; a payload without `headRefOid` is an error, never "none".
+pub fn merged_with_head(
+    gh: &Gh,
+    repo: &Repo,
+    base: &str,
+    branch: &str,
+    tip: &str,
+    cancel: &Cancel,
+) -> Result<Option<u64>, GhError> {
+    let args = [
+        "pr",
+        "list",
+        "--state",
+        "merged",
+        "--base",
+        base,
+        "--head",
+        branch,
+        "--limit",
+        "100",
+        "--json",
+        "number,headRefName,baseRefName,headRefOid,headRepository,headRepositoryOwner",
+    ];
+    let out = gh.run(Some(repo), &args, cancel)?;
+    let items: Vec<RawMerged> = serde_json::from_str(&out.stdout)
+        .map_err(|error| unreadable("merged pull request list", &error))?;
+    let own = repo.to_string().to_ascii_lowercase();
+    for raw in items {
+        let Some(oid) = raw.head_oid.as_deref() else {
+            return Err(GhError::Other(vec![
+                "`gh` gave a merged pull request without its head commit".to_owned(),
+            ]));
+        };
+        let from_here = match (
+            raw.head_owner.as_ref().and_then(|o| o.login.as_ref()),
+            raw.head_repository.as_ref().and_then(|r| r.name.as_ref()),
+        ) {
+            (Some(owner), Some(name)) => format!("{owner}/{name}").to_ascii_lowercase() == own,
+            _ => false,
+        };
+        if from_here
+            && raw.base.as_deref() == Some(base)
+            && raw.head.as_deref() == Some(branch)
+            && !tip.is_empty()
+            && oid.eq_ignore_ascii_case(tip)
+        {
+            return Ok(Some(raw.number));
+        }
+    }
+    Ok(None)
+}

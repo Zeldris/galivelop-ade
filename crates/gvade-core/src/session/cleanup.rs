@@ -16,6 +16,9 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::git::{GitCli, GitError, line, path_from};
 
+use crate::github::pulls::merged_with_head;
+use crate::github::{Cancel, Gh, Repo};
+
 use super::lock::{UnlockOutcome, lock_reason, locked_worktrees, unlock_worktree};
 use super::{SessionRecord, worktrees_dir};
 
@@ -275,11 +278,16 @@ fn on_a_branch(git: &GitCli, root: &Path, commit: &str) -> Result<bool, GitError
     Ok(!text_of(&out).is_empty())
 }
 
-fn plain_refusals(git: &GitCli, subject: &Subject) -> Result<Vec<Refusal>, GitError> {
+fn plain_refusals(
+    git: &GitCli,
+    subject: &Subject,
+    by_pull: bool,
+) -> Result<Vec<Refusal>, GitError> {
     let root = subject.root;
     let mut reasons = Vec::new();
     if let Some(branch) = subject.branch {
         match merged_of(git, root, branch, subject.base_branch)? {
+            Merged::No if by_pull => {}
             Merged::No => reasons.push(Refusal::NotMerged),
             Merged::BaseMissing => reasons.push(Refusal::BaseMissing),
             Merged::Yes | Merged::BranchMissing => {}
@@ -299,7 +307,9 @@ fn plain_refusals(git: &GitCli, subject: &Subject) -> Result<Vec<Refusal>, GitEr
     {
         reasons.push(Refusal::HeadOnNoBranch);
     }
+    // A pull request's merge leaves the tip outside the base: `git branch -d` is then tried and may refuse.
     if reasons.is_empty()
+        && !by_pull
         && let Some(branch) = subject.branch
         && let Some(tip) = branch_tip(git, root, branch)?
     {
@@ -547,7 +557,7 @@ pub fn removal_refusals(
     pid: u32,
 ) -> Result<Vec<Refusal>, GitError> {
     let subject = session_subject(record, pid);
-    let reasons = plain_refusals(git, &subject)?;
+    let reasons = plain_refusals(git, &subject, false)?;
     if !reasons.is_empty() {
         return Ok(reasons);
     }
@@ -569,7 +579,7 @@ pub fn removal_refusals(
 fn execute(git: &GitCli, subject: &Subject, forced: bool) -> Result<RemoveOutcome, GitError> {
     let root = subject.root;
     if !forced {
-        let reasons = plain_refusals(git, subject)?;
+        let reasons = plain_refusals(git, subject, false)?;
         if !reasons.is_empty() {
             return Ok(RemoveOutcome::Refused(reasons));
         }
@@ -892,4 +902,133 @@ fn remove_unlisted(
         source,
     })?;
     Ok(RemoveOutcome::Removed)
+}
+
+/// How a session branch counts as merged by a pull request (Q-318).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullMerge {
+    /// A merged pull request of this repo into the session's base has the branch's current tip as its head.
+    Merged(u64),
+    /// None has.
+    NotMerged,
+    /// GitHub could not be read (or the session has no base branch): as not merged.
+    Unknown,
+}
+
+/// Whether a branch that is not in its base was merged by a pull request. Any [`crate::github::GhError`] is
+/// `Unknown`, which the callers treat as "not merged".
+pub fn merged_by_pull(
+    git: &GitCli,
+    record: &SessionRecord,
+    gh: &Gh,
+    repo: &Repo,
+    cancel: &Cancel,
+) -> Result<PullMerge, GitError> {
+    let root = &record.workspace_root;
+    let Some(base) = record.base_branch.as_deref() else {
+        return Ok(PullMerge::Unknown);
+    };
+    let Some(tip) = branch_tip(git, root, &record.branch)? else {
+        return Ok(PullMerge::NotMerged);
+    };
+    Ok(
+        match merged_with_head(gh, repo, base, &record.branch, &tip, cancel) {
+            Ok(Some(number)) => PullMerge::Merged(number),
+            Ok(None) => PullMerge::NotMerged,
+            Err(_) => PullMerge::Unknown,
+        },
+    )
+}
+
+/// [`status`] with the pull request as a second source: a branch that is not in its base but was merged by a pull
+/// request reads as [`Merged::Yes`].
+pub fn status_with_pulls(
+    git: &GitCli,
+    record: &SessionRecord,
+    gh: &Gh,
+    repo: &Repo,
+    cancel: &Cancel,
+) -> Result<CleanupStatus, GitError> {
+    let mut got = status(git, record)?;
+    if got.merged == Merged::No
+        && let PullMerge::Merged(_) = merged_by_pull(git, record, gh, repo, cancel)?
+    {
+        got.merged = Merged::Yes;
+    }
+    Ok(got)
+}
+
+/// What [`remove_with_pulls`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PullRemoval {
+    /// The worktree and the branch are gone.
+    Removed,
+    /// The worktree is gone but `git branch -d` refused, so the branch stays (never `-D`).
+    BranchKept {
+        /// What git said.
+        reason: String,
+    },
+    /// Nothing was removed, for these reasons.
+    Refused(Vec<Refusal>),
+}
+
+/// [`remove`], with a merged pull request counting as merged (Q-318). Everything else still refuses (uncommitted
+/// changes, commits not pushed, a lock). The branch goes with `git branch -d` only; when git refuses it stays and
+/// the answer is [`PullRemoval::BranchKept`]. When GitHub cannot be read this is [`remove`].
+pub fn remove_with_pulls(
+    git: &GitCli,
+    record: &SessionRecord,
+    pid: u32,
+    gh: &Gh,
+    repo: &Repo,
+    cancel: &Cancel,
+) -> Result<PullRemoval, GitError> {
+    let in_base = merged_of(
+        git,
+        &record.workspace_root,
+        &record.branch,
+        record.base_branch.as_deref(),
+    )?;
+    let by_pull = in_base == Merged::No
+        && matches!(
+            merged_by_pull(git, record, gh, repo, cancel)?,
+            PullMerge::Merged(_)
+        );
+    if !by_pull {
+        return Ok(match remove(git, record, pid)? {
+            RemoveOutcome::Removed => PullRemoval::Removed,
+            RemoveOutcome::Refused(reasons) => PullRemoval::Refused(reasons),
+        });
+    }
+    let subject = session_subject(record, pid);
+    let reasons = plain_refusals(git, &subject, true)?;
+    if !reasons.is_empty() {
+        return Ok(PullRemoval::Refused(reasons));
+    }
+    let root = subject.root;
+    if let Some(lock) = locked_worktrees(git, root)?
+        .into_iter()
+        .find(|lock| same_path(&lock.worktree, subject.worktree))
+    {
+        let ours = lock_reason(pid, &record.id);
+        if lock.reason.as_deref() != Some(ours.as_str()) {
+            return Ok(PullRemoval::Refused(vec![Refusal::Locked {
+                reason: lock.reason,
+            }]));
+        }
+        if let UnlockOutcome::HeldByOther { reason } =
+            unlock_worktree(git, root, subject.worktree, pid, &record.id)?
+        {
+            return Ok(PullRemoval::Refused(vec![Refusal::Locked { reason }]));
+        }
+    }
+    drop_worktree(git, root, subject.worktree, false)?;
+    let out = git.run(root, &["branch", "-d", record.branch.as_str()])?;
+    Ok(if out.status.success() {
+        PullRemoval::Removed
+    } else {
+        PullRemoval::BranchKept {
+            reason: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        }
+    })
 }
