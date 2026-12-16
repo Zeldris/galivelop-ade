@@ -3,6 +3,8 @@
 
 /// Who is signed in, and signing in through the browser.
 pub mod login;
+/// Reading pull requests: list, one, and the branch's (Q-310, Q-322).
+pub mod pulls;
 /// The repo of the `origin` remote, on github.com only (Q-308).
 pub mod repo;
 /// Running `gh` off the UI thread, with a limit and a cancel, and reading its failures.
