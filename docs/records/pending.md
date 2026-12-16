@@ -5,7 +5,7 @@ What is still open; the log only points here. Add and remove items in this file.
 ## Pending
 
 - T11 (A3c review, minor): `merge_made` reads HEAD after the job slot is freed.
-- T7: before opening a PR, run `clippy` for the Windows target too (`bash tools/cargo.sh clippy -p gvade-core --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`): an unused `mut` outside Unix reached PR #10's Windows run.
+- T7: before opening a PR, run `clippy` for the Windows target too (`bash tools/cargo.sh clippy -p gvade-core --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`): an unused `mut` outside Unix reached PR #10's Windows run. `gvade` does not build for that target here (Skia needs Visual C++); for its tests, swap `#[cfg(unix)]` for `#[cfg(any())]`, run `clippy` on that test and put it back (T10: three unused helpers).
 - Public docs review, minor: `CHANGELOG.md` has a `0.0.0 (untagged)` heading with no link target; add one when `v0.0.0` or `v0.1.0` is tagged.
 - Public docs review, minor: `CHANGELOG.md` lists T8 as added while `docs/roadmap.md` on `version/0.1.0` still shows it `pending`; fix the roadmap row there.
 - Public docs review, minor: `CONTRIBUTING.md` branch flow does not mention the docs-only exception that goes straight to `main`; decide whether to name it.
@@ -140,7 +140,7 @@ What is still open; the log only points here. Add and remove items in this file.
 ## T7 C4a (minor, from the review)
 
 - `views/session_pane.rs`: after Stop the tracker stays Working until the agent's `TurnEnded`, so Stop stays shown and each click sends another interrupt; if the agent never ends the turn, Send stays disabled. Add a "Stopping" state with Stop disabled.
-- `model.rs` `send_prompt` and `cancel_turn` run under `model.write()` on the UI thread and `claude.rs` writes the stdin line synchronously: a stuck child or a very large prompt can freeze the window. A Job cannot hold the `LiveSession` today; give the agent a send queue.
+- `model.rs` `send_prompt` and `cancel_turn` run under `model.write()` on the UI thread and `claude.rs` writes the stdin line synchronously: a stuck child or a very large prompt can freeze the window. A Job cannot hold the `LiveSession` today; give the agent a send queue (T44).
 - `views/widgets.rs` `Field::render`: the box-follows-model clear writes the editor during render when `value` is empty and the editor holds text; a paste or IME commit that bypasses `value.set_if_modified` would be wiped. Drive the clear from the `Sent` result.
 - `views/keyboard.rs`: Ctrl+C with no selection and no turn is swallowed; Enter with Ctrl or Alt also sends (only Shift is checked).
 - Observation (T7 C4a): the input has no rendered UI test (multiline height, wrapping, emptying after Send are untried by hand).
@@ -159,7 +159,7 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## T7 C4b1 (minor, from the review)
 
-- `model.rs` `select()` writes the answer to the agent's stdin under `model.write()` on the UI thread (a stuck child freezes the window), like `send_prompt`.
+- `model.rs` `select()` writes the answer to the agent's stdin under `model.write()` on the UI thread (a stuck child freezes the window), like `send_prompt` (T44).
 - A request the agent withdrew is not detectable: the box keeps showing it until answered, and the answer is then not delivered.
 
 ## T7 D1 (minor, from the review)
@@ -219,7 +219,7 @@ What is still open; the log only points here. Add and remove items in this file.
 - D2b minors (review `4993b56`): `Model::new` and `app`/`app_with`/`app_offering` default to `TrustGate::Off` (fail open for a new constructor; default to `Unavailable`, tests opt into `Off`); Gemini system settings paths in `sessions.rs` cite only Q-229, no date or source (check on real installs, also `system-defaults.json`/`GEMINI_CLI_SYSTEM_DEFAULTS_PATH` and `%ProgramData%`); `trust.json` path built by hand beside the state file instead of `TrustStore::in_config_dir`, `trust_gate()` untested.
 - D2b leftovers (`85eb6de`): a start whose gate answer arrives after `end_all` can open the dialog during exit and leave its worktree; the trust-after-close and late-start discard paths in `model.rs` have no test red without them; no gate `TrustError` test after the worktree is prepared; the core trust unit test uses a fixed temp folder per process; trust records from before the worktree entries ask once more.
 - E1 minors (review of `agent/T8-e1-policy`, `b38cbf5`): `RuleSet::notices()` is never surfaced, so an unreadable settings file silently turns its allows off (forward to `Model::notices` in E2); `session_policy.rs` leaves NoAllowOnce, deny without reject-once (cancel) and Unmapped untested, and the production loader `sessions::session_rules` is never exercised (tests inject their own).
-- E2a minors (review of `agent/T8-e2a-always`): keeping an ended session's last rule notices (`model.rs`, taken before the queue removal) has no test; the rules file is written synchronously on the UI thread on an Always press (small file, but a slow config folder would stall the pane).
+- E2a minors (review of `agent/T8-e2a-always`): keeping an ended session's last rule notices (`model.rs`, taken before the queue removal) has no test; the rules file is written synchronously on the UI thread on an Always press (small file, but a slow config folder would stall the pane; T44).
 - T8 B2 review: when a session's guard queue is dropped, jobs still waiting load settings and run their hooks before `queue.upgrade()` fails, so the cancel arrives n×timeout late; check the weak ref before `(guards.load)()` (`gvade/src/sessions.rs` ~359).
 - T8 B2 review: no test reaches the production wiring (`launch_with` passing agent id and trust to `session_guards`); add one through `launch_trusted` with an untrusted settings file (hook not run, request NotChecked).
 - T8 B2 review: `Model::trust` defaults to `TrustGate::Off`, which now also runs untrusted repo hooks; make the default `Unavailable` and set Off only in test builders (`gvade/src/model.rs` ~850). The real app is safe (`window()` uses `trust_gate`).
@@ -404,3 +404,56 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - Session tab: `crates/gvade/src/views/changes.rs` passes `concludes_merge: false`, so with `MERGE_HEAD` in a session worktree and nothing accepted its Commit stays disabled while the core would commit (done-when 11 parity).
 - Workspace view: with unmerged paths and nothing accepted it says "Nothing accepted" when the reason is the unresolved conflicts.
 - `merging` in `crates/gvade-core/src/commit.rs` duplicates `git/merge.rs`; other modules inline the same `MERGE_HEAD` check: one `pub(crate)` helper.
+
+## T10 chunk B (2026-12-14)
+
+- T10 `gvade_core::terminal`, Windows, not run there (CI runs the core on Windows only for what `check` covers; the PATH lookup is injected in tests): the person checks on their Windows machine that pwsh installed by MSI and from the Store (app execution alias in `WindowsApps`, `is_file()` may not see it), Windows PowerShell alone and `%COMSPEC%` alone each start a terminal.
+- T10 `Place` (`terminal.rs`) hashes the path as given: build it only from `Workspace.root` or `SessionRecord.worktree`, or two spellings of one folder get two terminals.
+- T10 Windows with no `pwsh`, no `powershell` and empty or unset `COMSPEC` returns `TerminalError::NoShell` (not decided in Q-294; no `cmd.exe` fallback).
+
+## T10 chunk A2 (2026-12-14): minor findings of the review, not fixed
+
+- T10 palette test (`theme.rs`) only goes through `map_ansi_color_with`: chunk C1 adds a headless test that mounts `Terminal` with `.palette(...)` and checks the painted colour of a cell and the cursor (`element.rs`, `rendering.rs` wiring); the `cursor_text` assertion only reads back our own conversion.
+- T10 done-when 3 asks for `red-without-fix.sh`: against the unpatched crate it only fails to compile, so the red run was a manual mutation of the vendored `map_ansi_color_with` with no recorded diff or commit (record, "Measurements").
+- T10 "upstream issue not filed yet" (ADR 0006, `vendor/freya-terminal/PATCH.md`) carries no date: true on 2026-12-14; done-when 17 replaces it with the link.
+- T10 record sizes mix units (1.39 MB is 10^6 bytes; the 30.6 MB of ADR 0006 looks like MiB), and the "with terminal" build used uncommitted code: done-when 16 measures again with the real panel.
+
+## T10 chunk C1a (2026-12-14): review findings not fixed
+
+- T10 `Model::set_terminal_height` writes the state file on the UI thread when a drag ends, like the other 15 `self.save()` calls of `model.rs`; REVIEW.md forbids blocking I/O under `model.write()`: T44 moves every state write off the UI thread.
+- T10 Ctrl+\` matches `Key::Character` only, without Shift: on a layout where \` is a dead key (Spanish) or needs Shift (German) it may never fire; chunk C2 (keys) and the person's keyboard check it.
+- T10 the Terminal button of the job strip also shows with no active workspace; chunk C1b handles a panel with no place.
+- T10 the job strip button and the panel title share the accessible name "Terminal" (`tests/terminal_panel.rs` looks the button up by it); C1b names the title after the place.
+
+## T10 chunk C1b (2026-12-14): review observations not fixed
+
+- T10 `views/terminal_panel.rs` takes `OSCURO.terminal` directly, so the terminal follows the theme only while the app is dark-only; read the theme from the model when a light theme lands.
+- T10 the title test of `tests/terminal_panel.rs` runs the person's `$SHELL` with a POSIX command (`printf`, `sleep`): it fails under a non-POSIX shell.
+
+## T10 chunk C2 (2026-12-15): review observations not fixed
+
+- T10 `terminal_panel.rs`: a shell that failed to start shows only the notice bar, with no focusable node, so Enter cannot restart it (only the button); done-when 12 says "same Restart".
+- T10 `tests/terminal_panel.rs` (~516-526): the Escape check only asserts the panel is still there; with no session pane open it passes even if Escape reaches the ADE. Open a session pane or assert the model state.
+- T10 `held` (Ctrl state) only changes on key events: released while the window has no focus (Alt+Tab), the next plain click on a link opens it.
+- T10 `on_pointer_down` starts a selection for the right and middle buttons too.
+- T10 a double Enter before the next render starts two shells (the first is dropped, harmless).
+- T10 `Live` asks `handle.write(&[])` whether the shell ended when it mounts: it also drops the selection and snaps the view to the bottom, once per mount (the vendored `write_raw` is private). Replace it with a pub "is closed" accessor if upstream (F) or the patch gets one.
+- T10 not verified headless: the release of a drag outside the terminal (`on_global_pointer_up`), the wheel in mouse mode and alt screen, AltGr on Windows. The person checks them with the "Pending outside the tests".
+- T10 `gvade --test workflow_check` is flaky under load: its 10 s waits (`Window::wait`) time out when the machine runs many cargo jobs at once (load average 21: 3-4 of 8 failed in `merge-branch` and `pre-push`); with `--test-threads=1` all 8 pass. Raise the wait or serialise those tests.
+
+## T10 chunk D (2026-12-15): review observations not fixed
+
+- T10 `PtyBackend` `Drop` calls `kill()` on a pid the reader thread may already have reaped: a pid-reuse window of milliseconds. Idea: a shared `AtomicBool` "reaped" that makes `process_id()` return `None` and the drop skip the kill.
+- T10 no test runs the real `PtyBackend` `process_id`, `Drop` or the `setsid` of the shell: the tests use a stub backend and plain `sh`. Add a unix smoke test.
+- T10 `Model::close(root)` does not end that workspace's terminals (only the ADE's exit does); maybe intended.
+
+## T10 review of `0398081` (2026-12-16): minors not fixed
+
+- T10 a forced removal that fails after the terminal was ended (a worktree git cannot read, the branch that cannot be kept) leaves the session without its terminal; Restart brings it back.
+- T10 `terminal.rs`: with the shared grace, a pid reused within 1.5 s could match `pid == shell` in a later look (only plausible).
+- T10 macOS has no `/proc`: only the shell's own group is ended, so a job in its own group that ignores the hang-up survives.
+- T10 on exit the wait for the terminals runs on the UI thread (up to 1.5 s + 2 s) and walks `/proc` once per terminal.
+- T10 the result of `terminal::end` is ignored: the removal goes ahead even when something of the terminal is still alive.
+- T10 on Windows `kill_group` waits for `taskkill` with no limit, and `terminal::end` waits for the shell only: a slow child could hold the folder for a moment.
+- T10 `model.rs`: the doc comment of `unlocking` ("Undoes a stale lock…") sits above `same_worktree` (T40).
+- Workflow: `worktreeLinks` shares `target` between the main checkout and the `pre-push` worktree; a build during a push mixes the test binaries (2026-12-16, a false red of `bfc12da`). For T10's retro.

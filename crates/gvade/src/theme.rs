@@ -3,11 +3,27 @@ use freya::engine::prelude::{Paint, PaintStyle, PathBuilder, SkColor, SkRect};
 use freya::prelude::{Color, Fill, Shadow};
 // brand: allowed, the one place the brand draws by hand: the grid and the chamfer
 use freya::prelude::{FillRenderContext, RenderCallback, RenderTarget};
-use gvade_core::tokens::{CHAFLAN_PEQUENO, ESPACIO_4, OSCURO, RETICULA, Rgba, Sombra};
+use freya::terminal::Palette;
+use gvade_core::tokens::{CHAFLAN_PEQUENO, ESPACIO_4, OSCURO, RETICULA, Rgba, Sombra, Terminal};
 
 /// Converts a brand colour into Freya's colour.
 pub fn color(c: Rgba) -> Color {
     Color::from_argb(c.a, c.r, c.g, c.b)
+}
+
+/// The palette of the terminal panel, from the `terminal` tokens of a theme.
+pub fn terminal_palette(terminal: Terminal) -> Palette {
+    Palette {
+        ansi: terminal.ansi.map(color),
+        cursor: color(terminal.cursor),
+        cursor_text: color(terminal.cursor_text),
+    }
+}
+
+/// The selection of the terminal panel: the token, see-through, because the widget paints it over the text.
+pub fn terminal_selection(terminal: Terminal) -> Color {
+    // brand: allowed, only the opacity changes, so that the selected text stays readable
+    color(terminal.selection_background).with_a(0x80)
 }
 
 /// Builds Freya's shadow from the `sombra` token, the only shadow of the brand.
@@ -84,7 +100,50 @@ pub fn chamfer(ground: Rgba, focused: bool) -> Fill {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gvade_core::tokens::OSCURO;
+    use freya::terminal::{AnsiColor, NamedColor, map_ansi_color_with};
+    use gvade_core::tokens::{CLARO, OSCURO};
+
+    #[test]
+    fn patched_terminal_maps_named_colours_and_cursor_to_the_brand_of_both_themes() {
+        // In ANSI order, the order of the `ansi` token.
+        let names = [
+            NamedColor::Black,
+            NamedColor::Red,
+            NamedColor::Green,
+            NamedColor::Yellow,
+            NamedColor::Blue,
+            NamedColor::Magenta,
+            NamedColor::Cyan,
+            NamedColor::White,
+            NamedColor::LightBlack,
+            NamedColor::LightRed,
+            NamedColor::LightGreen,
+            NamedColor::LightYellow,
+            NamedColor::LightBlue,
+            NamedColor::LightMagenta,
+            NamedColor::LightCyan,
+            NamedColor::LightWhite,
+        ];
+        for (theme_name, theme) in [("oscuro", OSCURO), ("claro", CLARO)] {
+            let tokens = theme.terminal;
+            let palette = terminal_palette(tokens);
+            let (fg, bg) = (color(tokens.foreground), color(tokens.background));
+            let map = |name| map_ansi_color_with(AnsiColor::Named(name), fg, bg, Some(&palette));
+            for (name, expected) in names.into_iter().zip(tokens.ansi) {
+                assert_eq!(map(name), color(expected), "{theme_name} {name:?}");
+            }
+            assert_eq!(
+                map(NamedColor::Cursor),
+                color(tokens.cursor),
+                "{theme_name} cursor"
+            );
+            assert_eq!(
+                palette.cursor_text,
+                color(tokens.cursor_text),
+                "{theme_name} cursor text"
+            );
+        }
+    }
 
     #[test]
     #[rustfmt::skip]

@@ -78,6 +78,13 @@ impl Component for CleanupView {
                 ink,
             ));
             let busy = model.read().changes_status(&row.id).busy;
+            if model.read().session_terminal_alive(&row.id) {
+                list = list.child(text(
+                    &strings::cleanup_terminal_ends(&row.name),
+                    LETRA_90,
+                    OSCURO.tinta_2,
+                ));
+            }
             if busy {
                 list = list.child(text(
                     &strings::cleanup_busy(&row.name),

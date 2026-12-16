@@ -123,6 +123,11 @@ fn region(runner: &TestingRunner, scale: f32, name: &str) -> Bounds {
     bounds(runner, scale, name).unwrap_or_else(|| panic!("region {name:?} missing"))
 }
 
+/// The top of the job strip, which before the first git job holds only the Terminal button.
+fn strip_top(runner: &TestingRunner, scale: f32) -> f32 {
+    region(runner, scale, strings::TERMINAL).top - tokens::ESPACIO_8
+}
+
 fn shows(runner: &TestingRunner, text: &str) -> bool {
     runner
         .find(|_, element| Label::try_downcast(element).filter(|label| label.text == text))
@@ -173,17 +178,26 @@ fn the_regions_fit_every_window_size_and_scale() {
             assert!(near(tree.left, sidebar.right), "{at}: {tree:?}");
             assert!(near(tree.width(), tokens::ARBOL_ANCHO), "{at}: {tree:?}");
             assert!(near(tree.top, header.bottom), "{at}: {tree:?}");
-            assert!(near(tree.bottom, size.1), "{at}: {tree:?}");
+            assert!(
+                near(tree.bottom, strip_top(&runner, scale)),
+                "{at}: {tree:?}"
+            );
             assert!(near(view.left, tree.right), "{at}: {view:?}");
             assert!(near(view.right, size.0), "{at}: {view:?}");
             assert!(near(view.top, header.bottom), "{at}: {view:?}");
-            assert!(near(view.bottom, size.1), "{at}: {view:?}");
+            assert!(
+                near(view.bottom, strip_top(&runner, scale)),
+                "{at}: {view:?}"
+            );
 
             let handle = region(&runner, scale, strings::RESIZE_TREE);
             assert!(near(handle.width(), tokens::OBJETIVO_TACTIL), "{at}");
             assert!(near(handle.left, tree.right), "{at}: {handle:?}");
             assert!(near(handle.top, tree.top), "{at}: {handle:?}");
-            assert!(near(handle.bottom, size.1), "{at}: {handle:?}");
+            assert!(
+                near(handle.bottom, strip_top(&runner, scale)),
+                "{at}: {handle:?}"
+            );
         }
     }
 }
@@ -453,7 +467,7 @@ fn with_the_tree_hidden_the_view_takes_its_room_at_every_size_and_scale() {
             assert!(near(view.left, sidebar.right), "{at}: {view:?}");
             assert!(near(view.top, header.bottom), "{at}: {view:?}");
             assert!(
-                near(view.right, size.0) && near(view.bottom, size.1),
+                near(view.right, size.0) && near(view.bottom, strip_top(&runner, scale)),
                 "{at}"
             );
         }
@@ -615,7 +629,10 @@ fn the_workflow_band_fits_every_window_size_and_scale_folded_and_open() {
                 assert!(near(band.right, size.0), "{at}: {band:?}");
                 assert!(near(tree.top, band.bottom), "{at}: {tree:?}");
                 assert!(near(view.top, band.bottom), "{at}: {view:?}");
-                assert!(near(view.bottom, size.1), "{at}: {view:?}");
+                assert!(
+                    near(view.bottom, strip_top(&runner, scale)),
+                    "{at}: {view:?}"
+                );
                 let height = band.bottom - band.top;
                 if open {
                     assert!(height <= size.1 / 2. + 0.5, "over half the window, {at}");

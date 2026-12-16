@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use freya::terminal::TerminalHandle;
 use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::changes::ActionError;
@@ -28,8 +29,8 @@ use gvade_core::git::session_merge::{
 use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
 use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::session::cleanup::{
-    CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, list_unrecorded,
-    remove, remove_forced, status,
+    CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, forget_refusal,
+    list_unrecorded, removal_refusals, remove, remove_forced, status,
 };
 use gvade_core::session::lock::{
     StaleLock, UnlockOutcome, lock_reason, locked_worktrees, stale_locks, unlock_stale,
@@ -46,6 +47,7 @@ use gvade_core::job::{Job as GitJob, JobError, JobEvent, Jobs};
 use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
+use gvade_core::terminal::{self, Place};
 use gvade_core::tree::{self, Kind, Move, Tree, TreeState};
 use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
@@ -571,11 +573,14 @@ enum Work {
         record: Box<SessionRecord>,
         forced: bool,
         ticket: u64,
+        /// The shell of the session's terminal, ended before the worktree is touched (Q-300).
+        ended: Option<u32>,
     },
     /// Drops git's entry of an ended session whose worktree folder is gone (the record goes after it).
     Forget {
         record: Box<SessionRecord>,
         ticket: u64,
+        ended: Option<u32>,
     },
     /// Undoes a lock that names a `gvade` pid no longer running, after the person asked.
     Unlock {
@@ -907,15 +912,19 @@ impl Job {
                 record,
                 forced,
                 ticket,
+                ended,
             } => Answer::Removal {
-                result: removal(&record, forced),
+                result: removal(&record, forced, ended),
                 record,
                 forced,
                 ticket,
             },
-            Work::Forget { record, ticket } => Answer::Forgotten {
-                result: forget(&GitCli::default(), &record)
-                    .map_err(|error| strings::git_error(&error)),
+            Work::Forget {
+                record,
+                ticket,
+                ended,
+            } => Answer::Forgotten {
+                result: forgetting(&record, ended),
                 record,
                 ticket,
             },
@@ -1231,6 +1240,10 @@ pub struct Model {
     state: AppState,
     /// What the state file holds, as far as the model knows.
     saved: AppState,
+    /// Whether the terminal panel is open; it starts closed and is not saved.
+    terminal_open: bool,
+    /// The terminal of each place that was shown, or why it did not start; kept while the panel is closed.
+    terminals: HashMap<Place, Result<TerminalHandle, String>>,
     screen: Screen,
     sessions: BTreeMap<PathBuf, OpenWorkspace>,
     presences: BTreeMap<PathBuf, Presence>,
@@ -1488,6 +1501,8 @@ impl Model {
             state_file,
             saved,
             state,
+            terminal_open: false,
+            terminals: HashMap::new(),
             screen: Screen::Workspace,
             closing: None,
             exiting: false,
@@ -1925,6 +1940,7 @@ impl Model {
             SystemTime::now(),
         );
         self.requests.clear();
+        self.end_terminals();
         self.exiting = false;
         // A start held back by the trust dialog owns a locked worktree and a branch: they go before the window does.
         if let Some(ask) = self.trust_ask.take() {
@@ -2134,6 +2150,87 @@ impl Model {
     /// The last check of the active workspace that said how it went, with the commit it ran on (Q-273).
     pub fn last_check(&self) -> Option<CheckReport> {
         self.git_jobs.last_check(&self.active()?.root)
+    }
+
+    /// Whether the terminal panel is open; not remembered between runs.
+    pub fn terminal_open(&self) -> bool {
+        self.terminal_open
+    }
+
+    /// Opens or closes the terminal panel (Ctrl+` and the job strip's button).
+    pub fn toggle_terminal(&mut self) {
+        self.terminal_open = !self.terminal_open;
+    }
+
+    /// The place whose terminal the panel shows, with its name: the open session's worktree, else the active
+    /// workspace's root; `None` with neither.
+    pub fn terminal_place(&self) -> Option<(Place, &str)> {
+        let session = self
+            .opened_session()
+            .and_then(|open| self.state.session(&open.id));
+        if let Some(record) = session {
+            return Some((Place::Session(record.worktree.clone()), &record.name));
+        }
+        let open = self.active()?;
+        Some((Place::Workspace(open.root.clone()), &open.name))
+    }
+
+    /// The terminal of `place`, or why it did not start; `None` until it is shown for the first time.
+    pub fn terminal(&self, place: &Place) -> Option<&Result<TerminalHandle, String>> {
+        self.terminals.get(place)
+    }
+
+    /// Keeps what starting the terminal of `place` came to.
+    pub fn add_terminal(&mut self, place: Place, started: Result<TerminalHandle, String>) {
+        self.terminals.insert(place, started);
+    }
+
+    /// Whether the shell of session `id`'s terminal is running; its removal or forgetting ends it first (Q-300).
+    pub fn session_terminal_alive(&self, id: &str) -> bool {
+        self.state.session(id).is_some_and(|record| {
+            matches!(
+                self.terminals.get(&Place::Session(record.worktree.clone())),
+                Some(Ok(handle)) if handle.process_id().is_some()
+            )
+        })
+    }
+
+    /// The pid of the shell of the terminal of the session worktree `worktree`, when it is alive: the job that
+    /// removes the worktree ends it, and only once git will not refuse (Q-300).
+    fn session_terminal_pid(&self, worktree: &Path) -> Option<u32> {
+        let Some(Ok(handle)) = self.terminals.get(&Place::Session(worktree.to_path_buf())) else {
+            return None;
+        };
+        handle.process_id()
+    }
+
+    /// Drops the terminal of the session worktree `worktree`, its backend first.
+    fn drop_session_terminal(&mut self, worktree: &Path) {
+        if let Some(Ok(handle)) = self
+            .terminals
+            .remove(&Place::Session(worktree.to_path_buf()))
+        {
+            handle.end();
+        }
+    }
+
+    /// Ends every terminal without asking (Q-299): all are hung up first, then waited for, killed after the grace.
+    fn end_terminals(&mut self) {
+        let mut pids = Vec::new();
+        for handle in self.terminals.values().filter_map(|one| one.as_ref().ok()) {
+            if let Some(pid) = handle.process_id() {
+                terminal::hangup(pid);
+                pids.push(pid);
+            }
+            handle.end();
+        }
+        terminal::end_all(&pids, terminal::GRACE);
+    }
+
+    /// Remembers the height of the terminal panel, in logical pixels.
+    pub fn set_terminal_height(&mut self, height: u32) {
+        self.state.set_terminal_height(height);
+        self.save();
     }
 
     /// Opens or folds the job strip of the active workspace.
@@ -3008,8 +3105,13 @@ impl Model {
         view.refused = None;
         let ticket = view.ticket;
         let record = Box::new(record.clone());
+        let ended = self.session_terminal_pid(&record.worktree);
         self.removing = Some(id.to_owned());
-        self.queue(Work::Forget { record, ticket });
+        self.queue(Work::Forget {
+            record,
+            ticket,
+            ended,
+        });
     }
 
     /// The record goes only after git's entry is gone (or was never there); a refusal or an error keeps it.
@@ -3023,6 +3125,7 @@ impl Model {
         let root = &record.workspace_root;
         let told = match result {
             Ok(ForgetOutcome::Forgotten) if self.state.forget_missing_session(&record.id) => {
+                self.drop_session_terminal(&record.worktree);
                 self.save();
                 self.drop_stale_pane();
                 if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
@@ -3146,11 +3249,13 @@ impl Model {
         view.refused = None;
         let ticket = view.ticket;
         let record = Box::new(record.clone());
+        let ended = self.session_terminal_pid(&record.worktree);
         self.removing = Some(id.to_owned());
         self.queue(Work::Remove {
             record,
             forced,
             ticket,
+            ended,
         });
     }
 
@@ -3167,6 +3272,7 @@ impl Model {
         match result {
             Ok(RemoveOutcome::Removed) => {
                 self.state.forget_missing_session(&record.id);
+                self.drop_session_terminal(&record.worktree);
                 self.save();
                 self.drop_stale_pane();
                 if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
@@ -3678,34 +3784,97 @@ impl Model {
     }
 }
 
-/// Runs the removal. Core looks at the lock only after the plain refusals, so another's lock is looked for here too:
-/// a locked worktree is never offered to force.
-fn removal(record: &SessionRecord, forced: bool) -> Result<RemoveOutcome, String> {
+/// The job's order when a worktree goes (T10 done-when 15): with a live terminal `pid`, `check` first, and what it
+/// answers or its error is the result, with nothing ended and `act` not called; else the shell is ended, then `act`.
+/// `act` checks again: going on after a refusal could take the worktree with the shell alive.
+fn ending_first<T>(
+    pid: Option<u32>,
+    check: impl FnOnce() -> Result<Option<T>, String>,
+    act: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if let Some(pid) = pid {
+        if let Some(refused) = check()? {
+            return Ok(refused);
+        }
+        terminal::end(pid, terminal::GRACE);
+    }
+    act()
+}
+
+/// Runs the removal, once the session's terminal `shell` is ended. Before a forced one only another's lock is looked
+/// for: nothing else refuses it.
+fn removal(
+    record: &SessionRecord,
+    forced: bool,
+    shell: Option<u32>,
+) -> Result<RemoveOutcome, String> {
     let git = GitCli::default();
     let pid = std::process::id();
     let told = |error| strings::git_error(&error);
-    if forced {
-        return remove_forced(&git, record, pid).map_err(told);
-    }
-    let outcome = remove(&git, record, pid).map_err(told)?;
-    if outcome == RemoveOutcome::Removed {
-        return Ok(outcome);
-    }
+    ending_first(
+        shell,
+        || {
+            if forced {
+                let lock = others_lock(&git, record)?;
+                return Ok(lock.map(|lock| RemoveOutcome::Refused(vec![lock])));
+            }
+            let reasons = removal_refusals(&git, record, pid).map_err(told)?;
+            if reasons.is_empty() {
+                return Ok(None);
+            }
+            refused(&git, record, reasons).map(Some)
+        },
+        || {
+            if forced {
+                return remove_forced(&git, record, pid).map_err(told);
+            }
+            match remove(&git, record, pid).map_err(told)? {
+                RemoveOutcome::Removed => Ok(RemoveOutcome::Removed),
+                RemoveOutcome::Refused(reasons) => refused(&git, record, reasons),
+            }
+        },
+    )
+}
+
+/// Drops git's entry of a worktree whose folder is gone, once the session's terminal `shell` is ended.
+fn forgetting(record: &SessionRecord, shell: Option<u32>) -> Result<ForgetOutcome, String> {
+    let git = GitCli::default();
+    let told = |error| strings::git_error(&error);
+    ending_first(
+        shell,
+        || forget_refusal(&git, record).map_err(told),
+        || forget(&git, record).map_err(told),
+    )
+}
+
+/// The refusal of a removal that is not forced. Core looks at the lock only after the plain refusals, so another's
+/// lock is looked for here too: a locked worktree is never offered to force.
+fn refused(
+    git: &GitCli,
+    record: &SessionRecord,
+    reasons: Vec<Refusal>,
+) -> Result<RemoveOutcome, String> {
+    let reasons = match others_lock(git, record)? {
+        Some(lock) => vec![lock],
+        None => reasons,
+    };
+    Ok(RemoveOutcome::Refused(reasons))
+}
+
+/// The lock on the session's worktree that is not this process's for this session, as a refusal.
+fn others_lock(git: &GitCli, record: &SessionRecord) -> Result<Option<Refusal>, String> {
     let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let ours = lock_reason(pid, &record.id);
-    let theirs = locked_worktrees(&git, &record.workspace_root)
-        .map_err(told)?
+    let ours = lock_reason(std::process::id(), &record.id);
+    Ok(locked_worktrees(git, &record.workspace_root)
+        .map_err(|error| strings::git_error(&error))?
         .into_iter()
         .find(|lock| {
             real(&lock.worktree) == real(&record.worktree)
                 && lock.reason.as_deref() != Some(ours.as_str())
-        });
-    Ok(match theirs {
-        Some(lock) => RemoveOutcome::Refused(vec![Refusal::Locked {
+        })
+        .map(|lock| Refusal::Locked {
             reason: lock.reason,
-        }]),
-        None => outcome,
-    })
+        }))
 }
 
 /// The locks that name a `gvade` that no longer holds them: its pid is not running, or a process that started after

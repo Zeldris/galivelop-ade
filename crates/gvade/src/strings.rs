@@ -185,6 +185,20 @@ pub const TREE: &str = "Files";
 pub const FILE_VIEW: &str = "File";
 /// The handle that resizes the tree pane.
 pub const RESIZE_TREE: &str = "Resize the file tree";
+/// The terminal panel's button and title.
+pub const TERMINAL: &str = "Terminal";
+/// The terminal panel.
+pub const TERMINAL_PANEL: &str = "Terminal panel";
+/// The title of the panel with no workspace to start a terminal in.
+pub const NO_TERMINAL_PLACE: &str = "No workspace open";
+/// Before the reason why a terminal did not start.
+pub const TERMINAL_FAILED: &str = "The terminal did not start:";
+/// The line under the last screen of a shell that ended.
+pub const SHELL_ENDED: &str = "The shell ended";
+/// The action that starts the shell of a place again.
+pub const RESTART: &str = "Restart";
+/// The handle that resizes the terminal panel.
+pub const RESIZE_TERMINAL: &str = "Resize the terminal panel";
 
 /// The section of what was opened before.
 pub const RECENT: &str = "Recent";
@@ -711,6 +725,11 @@ pub fn cleanup_remove_named(name: &str) -> String {
 /// Why a session cannot be removed or forgotten while an action on its changes or a commit runs.
 pub fn cleanup_busy(name: &str) -> String {
     format!("{name} cannot be removed until the work on its changes ends.")
+}
+
+/// One line under a session of the cleanup view whose terminal is running.
+pub fn cleanup_terminal_ends(name: &str) -> String {
+    format!("The terminal of {name} is running: it ends first.")
 }
 
 /// The disabled Remove button of a busy session, for assistive technology.

@@ -271,8 +271,7 @@
   "checkOutputGrace": 5,
   "worktreeLinks": [
     "node_modules",
-    ".venv",
-    "target"
+    ".venv"
   ],
   "worktreeDir": "",
   "reviewMark": "docs/records/reviewed.txt",
@@ -630,7 +629,8 @@
   "privateCheck": {
     "emails": true,
     "allowEmails": [
-      "alvarogarciagrana@gmail.com"
+      "alvarogarciagrana@gmail.com",
+      "mespinsanz@gmail.com"
     ],
     "maxHits": 10,
     "localEnv": "GW_LOCAL_JSON",

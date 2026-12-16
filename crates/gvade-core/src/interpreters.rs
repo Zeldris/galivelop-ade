@@ -131,6 +131,11 @@ impl Lookup {
             .ok_or(MissingInterpreter(Interpreter::Python3))
     }
 
+    /// The program called `name` in the folders of `PATH`, with `.exe` on Windows.
+    pub(crate) fn program(&self, name: &str) -> Option<PathBuf> {
+        self.on_path(name, false)
+    }
+
     fn folders(&self) -> Vec<PathBuf> {
         self.path
             .iter()
