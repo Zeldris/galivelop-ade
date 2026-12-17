@@ -18,6 +18,7 @@ use views::workspace::Workspace;
 
 pub mod github;
 pub mod github_login;
+pub mod github_pulls;
 pub mod model;
 pub mod sessions;
 pub mod strings;

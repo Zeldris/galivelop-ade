@@ -283,7 +283,15 @@ impl Component for GitMenu {
             ))
             .child(item(strings::FETCH, GitAction::Fetch))
             .child(item(strings::BRING_IN, GitAction::BringIn))
-            .child(item(strings::PUSH, GitAction::Push));
+            .child(item(strings::PUSH, GitAction::Push))
+            .child(action(
+                super::header::pulls_button_text(read.github()),
+                move || {
+                    let mut model = model.write();
+                    model.toggle_git_menu();
+                    model.open_pulls_view();
+                },
+            ));
         if !trusted {
             card = card.child(text(
                 strings::TRUST_FIRST.to_owned(),

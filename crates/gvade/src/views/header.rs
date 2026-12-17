@@ -153,6 +153,13 @@ impl Component for Header {
                 .child(button(strings::FETCH, GitAction::Fetch, blocked))
                 .child(button(strings::BRING_IN, GitAction::BringIn, blocked))
                 .child(button(strings::PUSH, GitAction::Push, blocked))
+                // With a notice in the row (untrusted, merge in progress) there is no room for it:
+                // the branch menu would be pushed out of reach.
+                .maybe_child((!blocked).then(|| {
+                    action(pulls_button_text(github), move || {
+                        model.write().open_pulls_view()
+                    })
+                }))
         });
         let untrusted = repo.filter(|_| !trusted).map(|_| {
             rect()
@@ -213,4 +220,15 @@ fn line(text: String, size: f32, ink: Rgba) -> Label {
         .text_overflow(TextOverflow::Ellipsis)
         .font_size(size)
         .color(theme::color(ink))
+}
+
+/// The Pull requests button's text: "PR #n" when the branch has an open one (Q-322), else "Pull requests".
+pub fn pulls_button_text(github: Option<&crate::github::RootGithub>) -> String {
+    github
+        .and_then(|github| github.branch_pull.data.as_ref())
+        .and_then(|pull| pull.as_ref())
+        .map_or_else(
+            || strings::PULLS_BUTTON.to_owned(),
+            |pull| strings::pulls_button_branch(pull.number),
+        )
 }

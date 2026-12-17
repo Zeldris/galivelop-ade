@@ -42,7 +42,7 @@ impl<T> Default for Read<T> {
 }
 
 impl<T> Read<T> {
-    fn take(&mut self, answer: Result<T, String>, at: SystemTime) {
+    pub(crate) fn take(&mut self, answer: Result<T, String>, at: SystemTime) {
         match answer {
             Ok(data) => {
                 self.data = Some(data);

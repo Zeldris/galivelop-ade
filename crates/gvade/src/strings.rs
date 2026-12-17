@@ -490,6 +490,77 @@ pub fn change_count(count: usize) -> String {
 pub const CLOSE_CHANGES: &str = "Back to the file";
 pub const WORKSPACE_CHANGES: &str = "Workspace changes";
 
+/// The Pull requests view (T12 B3a): the header's button, the view's name, the switch, the rows and their words.
+pub const PULLS_BUTTON: &str = "Pull requests";
+/// The header's button when the branch has an open pull request.
+pub fn pulls_button_branch(number: u64) -> String {
+    format!("PR #{number}")
+}
+pub const PULLS_VIEW: &str = "Pull requests";
+pub const PULLS_BACK: &str = "Back to the file";
+pub const PULLS_OPEN: &str = "Open";
+pub const PULLS_CLOSED: &str = "Closed";
+pub const PULLS_OPEN_NAME: &str = "Show the open pull requests";
+pub const PULLS_CLOSED_NAME: &str = "Show the closed and merged pull requests";
+pub const PULLS_REFRESH: &str = "Refresh";
+pub const PULLS_REFRESH_NAME: &str = "Refresh the pull requests";
+pub const PULLS_SELECT: &str = "Select a pull request";
+pub const PULLS_DETAIL: &str = "Pull request detail";
+pub const PULLS_READING: &str = "Reading pull requests\u{2026}";
+pub const PULLS_NONE_OPEN: &str = "No open pull requests";
+pub const PULLS_NONE_CLOSED: &str = "No closed or merged pull requests";
+/// The row of the current branch's pull request.
+pub const PULLS_CURRENT: &str = "\u{25c6} current branch";
+pub const PULLS_DRAFT: &str = "draft";
+pub const PULLS_BROWSER: &str = "Open in browser";
+/// The list's note when the last read failed and what is listed is the one before (or nothing).
+pub fn pulls_read_failed(why: &str) -> String {
+    format!("The last read failed: {why}")
+}
+pub fn pull_number(number: u64) -> String {
+    format!("#{number}")
+}
+pub fn pull_by(author: &str) -> String {
+    format!("by {author}")
+}
+pub fn pull_branches(head: &str, base: &str) -> String {
+    format!("{head} \u{2192} {base}")
+}
+pub fn pull_state(state: gvade_core::github::pulls::PullState) -> &'static str {
+    use gvade_core::github::pulls::PullState;
+    match state {
+        PullState::Open => "open",
+        PullState::Closed => "closed",
+        PullState::Merged => "merged",
+    }
+}
+/// The checks of a pull request as glyph and words, never colour alone.
+pub fn pull_checks(checks: &gvade_core::github::pulls::CheckSummary) -> String {
+    if checks.total() == 0 {
+        "\u{2013} no checks".to_owned()
+    } else if checks.failed > 0 {
+        format!("\u{2717} {} of {} failing", checks.failed, checks.total())
+    } else if checks.pending > 0 {
+        format!("\u{25cb} {} of {} pending", checks.pending, checks.total())
+    } else {
+        format!("\u{2713} {} passing", checks.passed + checks.skipped)
+    }
+}
+/// The review decision as glyph and words.
+pub fn pull_review(review: gvade_core::github::pulls::ReviewDecision) -> &'static str {
+    use gvade_core::github::pulls::ReviewDecision;
+    match review {
+        ReviewDecision::Approved => "\u{2713} approved",
+        ReviewDecision::ChangesRequested => "\u{2717} changes requested",
+        ReviewDecision::ReviewRequired => "\u{25cb} review required",
+        ReviewDecision::None => "\u{2013} no review decision",
+    }
+}
+/// The spoken name of a row's Open in browser button.
+pub fn pull_browser_name(number: u64) -> String {
+    format!("Open pull request #{number} in the browser")
+}
+
 /// The commits to push and to bring in.
 pub fn ahead_behind(ahead: usize, behind: usize) -> String {
     format!("\u{2191}{ahead} \u{2193}{behind}")

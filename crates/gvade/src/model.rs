@@ -57,6 +57,7 @@ use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustProof, TrustSto
 
 use crate::github::{GithubModel, Inputs, Key, ReadJob, ReadResult};
 use crate::github_login::{Dialog, Login, LoginJob};
+use crate::github_pulls::{ClosedJob, ClosedResult, PullsModel, PullsShown};
 use crate::sessions::{
     self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
 };
@@ -482,7 +483,10 @@ pub struct Job {
 impl Job {
     /// Whether this job reads GitHub, not the disk.
     pub fn is_github(&self) -> bool {
-        matches!(self.work, Work::Github(_) | Work::GithubLogin(_))
+        matches!(
+            self.work,
+            Work::Github(_) | Work::GithubLogin(_) | Work::GithubClosed(_)
+        )
     }
 }
 
@@ -545,6 +549,8 @@ enum Work {
     Github(Box<ReadJob>),
     /// Runs `gh auth login --web` until it ends or is cancelled (T12 B2).
     GithubLogin(Box<LoginJob>),
+    /// Reads the Closed list of the Pull requests view (T12 B3a).
+    GithubClosed(Box<ClosedJob>),
     /// Records the list the trust dialog showed.
     GitRecord {
         root: PathBuf,
@@ -666,6 +672,12 @@ enum Answer {
         root: PathBuf,
         ticket: u64,
         result: Box<ReadResult>,
+    },
+    /// The Closed list of the workspace at `root`, for the read of `ticket`.
+    GithubClosed {
+        root: PathBuf,
+        ticket: u64,
+        result: Box<ClosedResult>,
     },
     GitDone {
         root: PathBuf,
@@ -855,6 +867,14 @@ impl Job {
             Work::Github(job) => {
                 let (root, ticket, result) = job.run();
                 Answer::Github {
+                    root,
+                    ticket,
+                    result,
+                }
+            }
+            Work::GithubClosed(job) => {
+                let (root, ticket, result) = job.run();
+                Answer::GithubClosed {
                     root,
                     ticket,
                     result,
@@ -1333,6 +1353,8 @@ pub struct Model {
     git_jobs: Jobs,
     /// What GitHub says of each workspace (T12).
     github: GithubModel,
+    /// The Pull requests view of each workspace (T12 B3a).
+    pulls: PullsModel,
     /// The GitHub dialog (state of the workspace, login), when open (T12 B2).
     github_dialog: Option<Dialog>,
     login_tickets: u64,
@@ -1553,6 +1575,7 @@ impl Model {
             git_ask: None,
             git_jobs: Jobs::new(),
             github: GithubModel::default(),
+            pulls: PullsModel::default(),
             github_dialog: None,
             login_tickets: 0,
             exit_discard: None,
@@ -1681,6 +1704,11 @@ impl Model {
                 ticket,
                 result,
             } => self.github_done(&root, ticket, *result),
+            Answer::GithubClosed {
+                root,
+                ticket,
+                result,
+            } => self.pulls_closed_done(&root, ticket, *result),
             Answer::GithubLogin { ticket, result } => self.login_done(ticket, result),
             Answer::GitDone {
                 root,
@@ -1996,6 +2024,7 @@ impl Model {
         // The login child runs in its own process group and GitHub reads in their own: they would outlive the window.
         self.close_github_dialog();
         self.github.cancel_all();
+        self.pulls.cancel_all();
         self.exiting = false;
         // A start held back by the trust dialog owns a locked worktree and a branch: they go before the window does.
         if let Some(ask) = self.trust_ask.take() {
@@ -2017,6 +2046,7 @@ impl Model {
             return;
         }
         self.github.forget(root);
+        self.pulls.forget(root);
         let ids: Vec<String> = self
             .state
             .sessions()
@@ -2102,6 +2132,70 @@ impl Model {
     pub fn toggle_ci_list(&mut self) {
         if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
             self.github.toggle_ci(&root);
+        }
+    }
+
+    /// The Pull requests view of the active workspace, when it has been opened.
+    pub fn pulls(&self) -> Option<&crate::github_pulls::RootPulls> {
+        self.pulls.of(self.state.active_workspace()?)
+    }
+
+    /// Shows the Pull requests view in the place of the file view; the Open list is the one GitHub's read holds.
+    pub fn open_pulls_view(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        if let Some(session) = self.ready() {
+            session.changes_requested = false;
+        }
+        self.pulls.set_open(&root, true);
+    }
+
+    /// Leaves the Pull requests view for the file view.
+    pub fn close_pulls_view(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.pulls.set_open(&root, false);
+        }
+    }
+
+    /// Switches the view's list. The Closed one is read on every switch to it; what it held stays shown meanwhile.
+    pub fn set_pulls_shown(&mut self, shown: PullsShown) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        self.pulls.set_shown(&root, shown);
+        if shown == PullsShown::Closed {
+            self.pulls_closed_start(&root);
+        }
+    }
+
+    /// Reads the shown list again: the Open one with GitHub's read, the Closed one with its own.
+    pub fn pulls_refresh(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        match self.pulls.of(&root).map(|one| one.shown) {
+            Some(PullsShown::Closed) => self.pulls_closed_start(&root),
+            _ => self.github_refresh(),
+        }
+    }
+
+    fn pulls_closed_start(&mut self, root: &Path) {
+        let Some(inputs) = self.github_inputs(root) else {
+            return;
+        };
+        if let Some(job) = self.pulls.begin(root, inputs.key, self.github.gh()) {
+            self.queue(Work::GithubClosed(Box::new(job)));
+        }
+    }
+
+    fn pulls_closed_done(&mut self, root: &Path, ticket: u64, result: ClosedResult) {
+        let current = self.github_inputs(root).map(|inputs| inputs.key);
+        if self
+            .pulls
+            .finish(root, ticket, result, current.as_ref(), SystemTime::now())
+        {
+            self.pulls_closed_start(root);
         }
     }
 
@@ -2680,6 +2774,7 @@ impl Model {
 
     /// Records that the person asked for the active workspace's Changes view.
     pub fn request_changes_view(&mut self) {
+        self.close_pulls_view();
         if let Some(session) = self.ready() {
             session.changes_requested = true;
         }
@@ -2919,6 +3014,7 @@ impl Model {
                 // A file asked for is shown where the Changes view was.
                 session.changes_requested = false;
                 session.show(read(&session.root, path.to_path_buf()));
+                self.close_pulls_view();
             }
             None => {}
         }
