@@ -41,6 +41,9 @@ fn fake(mode: &str) {
     }
     let out = if joined.starts_with("auth status") {
         AUTH.to_owned()
+    } else if joined.starts_with("pr view") {
+        let number = env::args().nth(3).unwrap_or_default();
+        var(&format!("FAKE_VIEW_{number}"))
     } else if joined.starts_with("pr list") {
         if joined.contains("--head") {
             var("FAKE_HEAD")
@@ -131,6 +134,19 @@ fn gh() -> Gh {
                 "CHANGES_REQUESTED",
             )]),
         )
+}
+
+/// What `pr view <number>` prints: a description with Markdown that must stay literal, two checks, a commit, a
+/// file and the mergeable state.
+fn view_of(number: u64, title: &str, mergeable: &str) -> String {
+    format!(
+        r#"{{"number":{number},"title":"{title}","author":{{"login":"ana"}},"headRefName":"main","baseRefName":"trunk","isDraft":false,"state":"OPEN","reviewDecision":"","updatedAt":"2026-12-01T10:00:00Z","headRepository":{{"name":"app"}},"headRepositoryOwner":{{"login":"me"}},"url":"https://github.com/me/app/pull/{number}","body":"Does **bold** things\n- and `code`","mergeable":"{mergeable}","statusCheckRollup":[{{"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-01T10:00:00Z","completedAt":"2026-12-01T10:02:05Z"}},{{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-01T10:00:00Z","completedAt":"2026-12-01T10:00:09Z"}}],"commits":[{{"oid":"abcdef0123456789","messageHeadline":"first change"}}],"files":[{{"path":"src/lib.rs","additions":3,"deletions":1}}]}}"#
+    )
+}
+
+fn gh_with_views() -> Gh {
+    gh().with_env("FAKE_VIEW_7", view_of(7, "mine", "CONFLICTING"))
+        .with_env("FAKE_VIEW_3", view_of(3, "other", "MERGEABLE"))
 }
 
 #[derive(Clone, Default)]
@@ -328,6 +344,9 @@ impl Window {
                 .is_some_and(|github| github.pulls.data.is_some())
         });
         self.model.write().open_pulls_view();
+        // The header's "PR #n" opens it with the branch's pull request selected (tested apart): these tests
+        // look at the list alone.
+        self.model.write().select_pull(None);
         self.settle();
     }
 }
@@ -557,6 +576,10 @@ fn under_1200_the_button_folds_into_the_git_menu_and_the_list_shows_alone() {
         !narrow.model.peek().active().unwrap().actions.git_menu_open,
         "the menu closes"
     );
+    // The button opens the branch's pull request selected: the detail alone, with Back.
+    narrow.wait(strings::PULLS_DETAIL_BACK);
+    assert_eq!(narrow.labels("#3"), 0, "one pane at a time");
+    narrow.click(strings::PULLS_DETAIL_BACK);
     narrow.wait("#3");
     assert_eq!(narrow.labels(strings::PULLS_SELECT), 0, "the list alone");
 
@@ -564,6 +587,167 @@ fn under_1200_the_button_folds_into_the_git_menu_and_the_list_shows_alone() {
     wide.open_view();
     wide.wait("#3");
     assert_eq!(wide.labels(strings::PULLS_SELECT), 1, "the detail's place");
+}
+
+fn selecting_a_row_shows_the_detail_fields() {
+    let mut window = start("detail", 1280., gh_with_views());
+    window.open_view();
+    window.wait("#3");
+    assert_eq!(window.labels(strings::PULLS_SELECT), 1);
+    window.click(&strings::pull_row_name(3));
+    window.wait("\u{2713} no conflicts with the base");
+    for text in [
+        "\u{2713} build: passing, 2m 5s",
+        "\u{2717} lint: failing, 9s",
+        "abcdef0 first change",
+        "src/lib.rs +3 \u{2212}1",
+        &strings::pull_checks_title(2),
+        &strings::pull_commits_title(1),
+        &strings::pull_files_title(1),
+    ] {
+        assert_eq!(window.labels(text), 1, "no label {text:?}");
+    }
+    assert_eq!(window.labels(strings::PULLS_SELECT), 0);
+    // Another row: its own conflict state, in words.
+    window.click(&strings::pull_row_name(7));
+    window.wait("\u{2717} conflicts with the base");
+    assert_eq!(window.labels("\u{2713} no conflicts with the base"), 0);
+}
+
+fn the_description_is_plain_text() {
+    let mut window = start("plain", 1280., gh_with_views());
+    window.open_view();
+    window.wait("#3");
+    window.click(&strings::pull_row_name(3));
+    window.wait("Does **bold** things\n- and `code`");
+    assert_eq!(window.labels("Does bold things"), 0);
+}
+
+fn the_header_button_opens_the_branchs_pull_request_selected() {
+    let mut window = start("button-detail", 1280., gh_with_views());
+    window.open_view_wait_only();
+    window.click("PR #7");
+    window.wait("\u{2717} conflicts with the base");
+    assert_eq!(window.model.peek().pulls().unwrap().selected, Some(7));
+    assert_eq!(
+        window.labels(strings::PULLS_DETAIL_BACK),
+        0,
+        "wide: both panes"
+    );
+    assert_eq!(window.labels("#3"), 1, "the list stays beside it");
+}
+
+fn narrow_shows_the_detail_with_back_and_wide_both_panes() {
+    let mut narrow = start("detail-narrow", 1000., gh_with_views());
+    narrow.open_view();
+    narrow.wait("#3");
+    narrow.click(&strings::pull_row_name(3));
+    narrow.wait("\u{2713} no conflicts with the base");
+    assert_eq!(narrow.labels(strings::PULLS_DETAIL_BACK), 1);
+    assert_eq!(narrow.labels("#7"), 0, "the list is replaced");
+    narrow.click(strings::PULLS_DETAIL_BACK);
+    narrow.wait("#7");
+    assert_eq!(narrow.labels(strings::PULLS_DETAIL_BACK), 0);
+    let mut wide = start("detail-wide", 1280., gh_with_views());
+    wide.open_view();
+    wide.wait("#3");
+    wide.click(&strings::pull_row_name(3));
+    wide.wait("\u{2713} no conflicts with the base");
+    assert_eq!(wide.labels("#7"), 1, "the list stays");
+    assert_eq!(wide.labels(strings::PULLS_DETAIL_BACK), 0);
+}
+
+fn a_failed_detail_read_keeps_the_last_detail_with_its_reason() {
+    let mut window = start("detail-failed", 1280., gh_with_views());
+    window.open_view();
+    window.wait("#3");
+    window.click(&strings::pull_row_name(3));
+    window.wait("\u{2713} no conflicts with the base");
+    window
+        .model
+        .write()
+        .set_gh(gh().with_env("FAKE_EXIT", "1").with_env("FAKE_ERR", "blip"));
+    window.click(strings::PULLS_REFRESH_NAME);
+    window.until("the reason", |window| window.has_text_with("blip"));
+    assert_eq!(window.labels("\u{2713} no conflicts with the base"), 1);
+    assert!(window.has_text_with("Shown as read at"));
+    let model = window.model.peek();
+    let read = model.pulls().unwrap().detail().unwrap();
+    assert!(read.error.as_deref().unwrap().contains("blip"));
+    assert!(read.at.is_some() && read.data.is_some());
+}
+
+fn an_answer_for_a_pull_request_no_longer_selected_is_dropped() {
+    let root = Path::new("/w");
+    let mut pulls = PullsModel::default();
+    pulls.set_open(root, true);
+    pulls.select(root, Some(3));
+    let one = pulls.begin_detail(root, key("a"), None).unwrap();
+    assert!(
+        pulls.begin_detail(root, key("a"), None).is_none(),
+        "one read at a time"
+    );
+    // Another one was selected meanwhile: the answer is dropped, and a read of the new one follows.
+    pulls.select(root, Some(7));
+    let again = pulls.finish_detail(
+        root,
+        one.ticket,
+        Err("late".into()),
+        Some(&key("a")),
+        SystemTime::now(),
+    );
+    assert!(again, "the selected one is read next");
+    assert!(pulls.of(root).unwrap().details.is_empty(), "dropped");
+    assert!(!pulls.of(root).unwrap().reading_detail());
+    // A replaced read: its old ticket is not taken.
+    let first = pulls.begin_detail(root, key("a"), None).unwrap();
+    pulls.select(root, Some(8));
+    let second = pulls.begin_detail(root, key("a"), None).unwrap();
+    assert!(!pulls.finish_detail(
+        root,
+        first.ticket,
+        Err("old".into()),
+        Some(&key("a")),
+        SystemTime::now()
+    ));
+    assert!(pulls.of(root).unwrap().details.is_empty());
+    assert!(pulls.of(root).unwrap().reading_detail());
+    // Another branch meanwhile: dropped as well.
+    assert!(pulls.finish_detail(
+        root,
+        second.ticket,
+        Err("branch".into()),
+        Some(&key("b")),
+        SystemTime::now()
+    ));
+    assert!(pulls.of(root).unwrap().details.is_empty());
+}
+
+fn a_stale_detail_answer_does_not_reach_the_model() {
+    let root = repo("stale-detail");
+    let mut model = Model::load(Arc::new(GitCli::default()), None);
+    model.set_gh(gh_with_views());
+    model.open(&root).expect("opens");
+    settle(&mut model);
+    model.select_pull(Some(3));
+    let held: Vec<_> = model.take_jobs().into_iter().map(|job| job.run()).collect();
+    assert_eq!(held.len(), 1, "the detail read");
+    // Another pull request is selected before the answer comes.
+    model.select_pull(Some(7));
+    for outcome in held {
+        model.apply(outcome);
+    }
+    settle(&mut model);
+    let pulls = model.pulls().unwrap();
+    assert!(!pulls.details.contains_key(&3), "dropped");
+    assert_eq!(
+        pulls
+            .details
+            .get(&7)
+            .and_then(|read| read.data.as_ref())
+            .map(|d| d.summary.title.as_str()),
+        Some("mine")
+    );
 }
 
 fn the_browser_opens_only_github_https_addresses() {
@@ -615,6 +799,13 @@ fn main() {
             the_header_button_says_pr_number_with_a_branch_pull_and_pull_requests_without,
             under_1200_the_button_folds_into_the_git_menu_and_the_list_shows_alone,
             the_browser_opens_only_github_https_addresses,
+            selecting_a_row_shows_the_detail_fields,
+            the_description_is_plain_text,
+            the_header_button_opens_the_branchs_pull_request_selected,
+            narrow_shows_the_detail_with_back_and_wide_both_panes,
+            a_failed_detail_read_keeps_the_last_detail_with_its_reason,
+            an_answer_for_a_pull_request_no_longer_selected_is_dropped,
+            a_stale_detail_answer_does_not_reach_the_model,
         ],
     );
 }

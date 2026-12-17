@@ -556,6 +556,74 @@ pub fn pull_review(review: gvade_core::github::pulls::ReviewDecision) -> &'stati
         ReviewDecision::None => "\u{2013} no review decision",
     }
 }
+/// The spoken name of a row, which shows its detail.
+pub fn pull_row_name(number: u64) -> String {
+    format!("Show pull request #{number}")
+}
+pub const PULLS_DETAIL_BACK: &str = "Back to the list";
+pub const PULLS_DETAIL_READING: &str = "Reading the pull request\u{2026}";
+pub const PULLS_NO_DESCRIPTION: &str = "No description";
+pub const PULLS_DESCRIPTION: &str = "Description";
+pub const PULLS_NO_CHECKS: &str = "No checks";
+pub fn pull_checks_title(count: usize) -> String {
+    format!("Checks ({count})")
+}
+pub fn pull_commits_title(count: usize) -> String {
+    format!("Commits ({count})")
+}
+pub fn pull_files_title(count: usize) -> String {
+    format!("Changed files ({count})")
+}
+/// One check: glyph, name, state in words and how long it took.
+pub fn pull_check_line(check: &gvade_core::github::pulls::Check) -> String {
+    use gvade_core::github::pulls::CheckState;
+    let glyph = match check.state {
+        CheckState::Passed => "\u{2713}",
+        CheckState::Failed => "\u{2717}",
+        CheckState::Pending => "\u{25cb}",
+        CheckState::Skipped => "\u{2013}",
+    };
+    let took = check
+        .seconds
+        .map(|seconds| format!(", {}", pull_duration(seconds)))
+        .unwrap_or_default();
+    format!("{glyph} {}: {}{took}", check.name, check_state(check.state))
+}
+pub fn pull_duration(seconds: u64) -> String {
+    if seconds >= 3600 {
+        format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
+    } else if seconds >= 60 {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{seconds}s")
+    }
+}
+pub fn pull_commit_line(commit: &gvade_core::github::pulls::Commit) -> String {
+    let short: String = commit.sha.chars().take(7).collect();
+    format!("{short} {}", commit.headline)
+}
+pub fn pull_file_line(file: &gvade_core::github::pulls::ChangedFile) -> String {
+    format!(
+        "{} +{} \u{2212}{}",
+        file.path, file.additions, file.deletions
+    )
+}
+/// Whether the pull request conflicts with its base, as glyph and words.
+pub fn pull_mergeable(mergeable: gvade_core::github::pulls::Mergeable) -> &'static str {
+    use gvade_core::github::pulls::Mergeable;
+    match mergeable {
+        Mergeable::Clean => "\u{2713} no conflicts with the base",
+        Mergeable::Conflicting => "\u{2717} conflicts with the base",
+        Mergeable::Unknown => "\u{25cb} conflicts not known yet",
+    }
+}
+/// The detail's note when its last read failed and what is shown is the one before (or nothing), with its time.
+pub fn pull_detail_failed(why: &str, last_read: Option<&str>) -> String {
+    match last_read {
+        Some(at) => format!("The last read failed: {why}. Shown as read at {at}."),
+        None => format!("The last read failed: {why}"),
+    }
+}
 /// The spoken name of a row's Open in browser button.
 pub fn pull_browser_name(number: u64) -> String {
     format!("Open pull request #{number} in the browser")

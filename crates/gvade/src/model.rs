@@ -57,7 +57,9 @@ use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustProof, TrustSto
 
 use crate::github::{GithubModel, Inputs, Key, ReadJob, ReadResult};
 use crate::github_login::{Dialog, Login, LoginJob};
-use crate::github_pulls::{ClosedJob, ClosedResult, PullsModel, PullsShown};
+use crate::github_pulls::{
+    ClosedJob, ClosedResult, DetailJob, DetailResult, PullsModel, PullsShown,
+};
 use crate::sessions::{
     self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
 };
@@ -485,7 +487,7 @@ impl Job {
     pub fn is_github(&self) -> bool {
         matches!(
             self.work,
-            Work::Github(_) | Work::GithubLogin(_) | Work::GithubClosed(_)
+            Work::Github(_) | Work::GithubLogin(_) | Work::GithubClosed(_) | Work::GithubDetail(_)
         )
     }
 }
@@ -551,6 +553,8 @@ enum Work {
     GithubLogin(Box<LoginJob>),
     /// Reads the Closed list of the Pull requests view (T12 B3a).
     GithubClosed(Box<ClosedJob>),
+    /// Reads one pull request of the Pull requests view (T12 B3b).
+    GithubDetail(Box<DetailJob>),
     /// Records the list the trust dialog showed.
     GitRecord {
         root: PathBuf,
@@ -678,6 +682,12 @@ enum Answer {
         root: PathBuf,
         ticket: u64,
         result: Box<ClosedResult>,
+    },
+    /// One pull request's detail of the workspace at `root`, for the read of `ticket`.
+    GithubDetail {
+        root: PathBuf,
+        ticket: u64,
+        result: Box<DetailResult>,
     },
     GitDone {
         root: PathBuf,
@@ -875,6 +885,14 @@ impl Job {
             Work::GithubClosed(job) => {
                 let (root, ticket, result) = job.run();
                 Answer::GithubClosed {
+                    root,
+                    ticket,
+                    result,
+                }
+            }
+            Work::GithubDetail(job) => {
+                let (root, ticket, _number, result) = job.run();
+                Answer::GithubDetail {
                     root,
                     ticket,
                     result,
@@ -1709,6 +1727,11 @@ impl Model {
                 ticket,
                 result,
             } => self.pulls_closed_done(&root, ticket, *result),
+            Answer::GithubDetail {
+                root,
+                ticket,
+                result,
+            } => self.pulls_detail_done(&root, ticket, *result),
             Answer::GithubLogin { ticket, result } => self.login_done(ticket, result),
             Answer::GitDone {
                 root,
@@ -2149,6 +2172,44 @@ impl Model {
             session.changes_requested = false;
         }
         self.pulls.set_open(&root, true);
+        // With a pull request of the branch (the header's "PR #n"), it opens selected.
+        let own = self
+            .github
+            .of(&root)
+            .and_then(|github| github.branch_pull.data.as_ref())
+            .and_then(|pull| pull.as_ref())
+            .map(|pull| pull.number);
+        if let Some(number) = own {
+            self.select_pull(Some(number));
+        }
+    }
+
+    /// Shows the detail of pull request `number`, or none (Back); it is read at once.
+    pub fn select_pull(&mut self, number: Option<u64>) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        self.pulls.select(&root, number);
+        self.pulls_detail_start(&root);
+    }
+
+    fn pulls_detail_start(&mut self, root: &Path) {
+        let Some(inputs) = self.github_inputs(root) else {
+            return;
+        };
+        if let Some(job) = self.pulls.begin_detail(root, inputs.key, self.github.gh()) {
+            self.queue(Work::GithubDetail(Box::new(job)));
+        }
+    }
+
+    fn pulls_detail_done(&mut self, root: &Path, ticket: u64, result: DetailResult) {
+        let current = self.github_inputs(root).map(|inputs| inputs.key);
+        if self
+            .pulls
+            .finish_detail(root, ticket, result, current.as_ref(), SystemTime::now())
+        {
+            self.pulls_detail_start(root);
+        }
     }
 
     /// Leaves the Pull requests view for the file view.
@@ -2178,6 +2239,7 @@ impl Model {
             Some(PullsShown::Closed) => self.pulls_closed_start(&root),
             _ => self.github_refresh(),
         }
+        self.pulls_detail_start(&root);
     }
 
     fn pulls_closed_start(&mut self, root: &Path) {

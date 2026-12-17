@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use gvade_core::github::pulls::{self, PullFilter, PullRequest};
+use gvade_core::github::pulls::{self, PullDetail, PullFilter, PullRequest};
 use gvade_core::github::{Cancel, Gh, Repo, repo_from_origin};
 
 use crate::github::{Key, Read};
@@ -73,9 +73,35 @@ pub struct RootPulls {
     /// The Closed list; a failed read keeps the last one with its reason.
     pub closed: Read<Vec<PullRequest>>,
     reading: Option<Reading>,
+    /// The pull request whose detail is shown (T12 B3b); under 1200 px it replaces the list.
+    pub selected: Option<u64>,
+    /// What was read of each pull request's detail; a failed read keeps the last one with its reason.
+    pub details: BTreeMap<u64, Read<PullDetail>>,
+    detail_reading: Option<DetailReading>,
 }
 
+#[derive(Debug)]
+struct DetailReading {
+    ticket: u64,
+    key: Key,
+    number: u64,
+    cancel: Cancel,
+}
+
+/// The details kept at most; the selected one always stays.
+const DETAILS_KEPT: usize = 20;
+
 impl RootPulls {
+    /// The detail read is on its way.
+    pub fn reading_detail(&self) -> bool {
+        self.detail_reading.is_some()
+    }
+
+    /// What was read of the selected pull request.
+    pub fn detail(&self) -> Option<&Read<PullDetail>> {
+        self.details.get(&self.selected?)
+    }
+
     /// The Closed read is on its way.
     pub fn reading(&self) -> bool {
         self.reading.is_some()
@@ -109,6 +135,36 @@ impl ClosedJob {
         };
         pulls::list(&gh, &repo, PullFilter::ClosedAndMerged, &self.cancel)
             .map_err(|error| error.to_string())
+    }
+}
+
+/// A read of one pull request to run, handed to the model's job queue.
+#[derive(Debug)]
+pub struct DetailJob {
+    pub root: PathBuf,
+    pub ticket: u64,
+    pub number: u64,
+    gh: Option<Gh>,
+    cancel: Cancel,
+}
+
+/// What the detail read found.
+pub type DetailResult = Result<PullDetail, String>;
+
+impl DetailJob {
+    /// Blocks.
+    pub fn run(self) -> (PathBuf, u64, u64, Box<DetailResult>) {
+        let result = self.read();
+        (self.root, self.ticket, self.number, Box::new(result))
+    }
+
+    fn read(&self) -> DetailResult {
+        let repo = repo_from_origin(&self.root).map_err(|error| error.to_string())?;
+        let gh = match &self.gh {
+            Some(gh) => gh.clone(),
+            None => Gh::find().map_err(|error| error.to_string())?,
+        };
+        pulls::view(&gh, &repo, self.number, &self.cancel).map_err(|error| error.to_string())
     }
 }
 
@@ -183,12 +239,86 @@ impl PullsModel {
         false
     }
 
+    /// Selects pull request `number` (or none) in the view of `root`.
+    pub fn select(&mut self, root: &Path, number: Option<u64>) {
+        let one = self.by_root.entry(root.to_path_buf()).or_default();
+        one.selected = number;
+        if let Some(number) = number {
+            while one.details.len() >= DETAILS_KEPT {
+                let Some(old) = one.details.keys().find(|n| **n != number).copied() else {
+                    break;
+                };
+                one.details.remove(&old);
+            }
+        }
+    }
+
+    /// Starts the read of the selected pull request for `key`. One reads at a time per workspace: the same pull
+    /// request and key already reading starts nothing; another read is ended and replaced.
+    pub fn begin_detail(&mut self, root: &Path, key: Key, gh: Option<Gh>) -> Option<DetailJob> {
+        let one = self.by_root.get_mut(root)?;
+        let number = one.selected?;
+        if let Some(reading) = &one.detail_reading {
+            if reading.key == key && reading.number == number {
+                return None;
+            }
+            reading.cancel.cancel();
+        }
+        self.tickets += 1;
+        let cancel = Cancel::new();
+        one.detail_reading = Some(DetailReading {
+            ticket: self.tickets,
+            key,
+            number,
+            cancel: cancel.clone(),
+        });
+        Some(DetailJob {
+            root: root.to_path_buf(),
+            ticket: self.tickets,
+            number,
+            gh,
+            cancel,
+        })
+    }
+
+    /// Takes in a detail answer, unless it is not the read on its way, or its workspace branch is no longer
+    /// `current`, or its pull request is no longer the selected one. Returns whether another read should start.
+    pub fn finish_detail(
+        &mut self,
+        root: &Path,
+        ticket: u64,
+        result: DetailResult,
+        current: Option<&Key>,
+        at: SystemTime,
+    ) -> bool {
+        let Some(one) = self.by_root.get_mut(root) else {
+            return false;
+        };
+        let Some(reading) = one
+            .detail_reading
+            .take_if(|reading| reading.ticket == ticket)
+        else {
+            return false;
+        };
+        if current != Some(&reading.key) || one.selected != Some(reading.number) {
+            return current.is_some() && one.open && one.selected.is_some();
+        }
+        one.details
+            .entry(reading.number)
+            .or_default()
+            .take(result, at);
+        false
+    }
+
     /// Ends the read of `root`; its answer will be dropped.
     pub fn cancel(&mut self, root: &Path) {
-        if let Some(one) = self.by_root.get_mut(root)
-            && let Some(reading) = one.reading.take()
-        {
-            reading.cancel.cancel();
+        if let Some(one) = self.by_root.get_mut(root) {
+            if let Some(reading) = one.reading.take() {
+                reading.cancel.cancel();
+            }
+            if let Some(reading) = one.detail_reading.take() {
+                reading.cancel.cancel();
+            }
         }
     }
 
