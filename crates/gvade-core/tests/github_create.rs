@@ -214,6 +214,7 @@ fn seen_command(root: &Path) -> String {
     value["tool_input"]["command"].as_str().unwrap().to_owned()
 }
 
+#[cfg(unix)]
 fn run(env: &Env, facts: &Facts, guards: &Guards) -> Result<Outcome, CreateError> {
     create(
         &env.gh(),
@@ -478,6 +479,7 @@ fn a_hook_that_could_not_be_checked_refuses() {
 }
 
 fn main() {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut tests: Vec<(&str, fn())> = vec![
         (
             "the_base_is_the_last_one_while_origin_has_it_else_the_default",
