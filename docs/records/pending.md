@@ -474,3 +474,9 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T12 B review: `Job::is_github` is used only by `tests/model.rs` (to drop GitHub jobs); keep or replace it with a test helper.
 - T12 B review: `a_cancelled_read_changes_nothing` cancels before the job runs; no test cancels a `gh` that is running.
 - T12 B review: after a failed read the header keeps the last CI mark (e.g. passing) and only the CI list shows the failure reason; the mark itself does not say "stale".
+- T12 B review: removal asks `gh` twice (`merged_pull_number` pre-check, then `remove_with_pulls`); a passing failure of the second after the terminal ended falls back to plain remove = Refused NotMerged. Check git's merged state first and pass the decision in (`model.rs` removal).
+- T12 B review: the cleanup and removal `gh` calls (`github_pulls.rs` `merged_pull_number`, `model.rs` removal) use `Cancel::new()`, not cancelled at exit; 30 s x rows can stall. Use the app's exit cancel.
+- T12 B review: `github_create.rs` `git()` builds its own `Command::new("git")` without `GIT_NO_LAZY_FETCH`, `GIT_ALLOW_PROTOCOL=""`, inherited `GIT_DIR` cleared, `CREATE_NO_WINDOW` or a time limit, and `read_prefill` runs it in untrusted checkouts. Go through `GitCli`.
+- T12 B review: the form's fields and draft toggle stay editable while a guard's question is shown, and `remember_base` stores the edited base. Disable them; remember the pending request's base.
+- T12 B review: `finish_prefill` for another branch leaves the prefill `NotRead` and the form on "Reading the branch…"; read again for the current branch.
+- T12 B review: `gvade-core` `github/create.rs` `refuse` does not refuse an empty base: `--base ""` uses the default branch and is not remembered.

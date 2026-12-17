@@ -200,6 +200,10 @@ struct Window {
 }
 
 fn start(name: &str, width: f32, gh: Gh) -> Window {
+    start_trusting(name, width, gh, true)
+}
+
+fn start_trusting(name: &str, width: f32, gh: Gh, trusted: bool) -> Window {
     let root = repo(name);
     let state_file = StateFile::at(scratch().join(format!("{name}-config")).join("recent.json"));
     let mut seeded = Model::load(Arc::new(GitCli::default()), Some(state_file.clone()));
@@ -210,7 +214,7 @@ fn start(name: &str, width: f32, gh: Gh) -> Window {
     let store = Arc::new(
         TrustStore::at(scratch().join(format!("{name}-config")).join("trust.json")).with_home(home),
     );
-    if let GitGate::Ask(shown) = store.git_gate(&root).expect("the gate") {
+    if trusted && let GitGate::Ask(shown) = store.git_gate(&root).expect("the gate") {
         store.record(&shown).expect("records");
     }
     let shell = Shell {
@@ -785,6 +789,73 @@ fn the_browser_opens_only_github_https_addresses() {
     assert!(pull_page(&hostile, 1).is_err());
 }
 
+fn the_pull_requests_button_stays_in_an_untrusted_wide_window() {
+    let mut window = start_trusting("untrusted-button", 1280., gh(), false);
+    window.wait(strings::TRUST_FIRST);
+    assert_eq!(window.labels(strings::PULLS_BUTTON_SHORT), 1);
+    // The branch menu is still in reach: the row fits.
+    assert_eq!(
+        window.labels(strings::BRANCH_MENU),
+        0,
+        "it is named, not a label"
+    );
+    window.click(strings::PULLS_BUTTON_SHORT);
+    assert!(window.model.peek().pulls().is_some_and(|pulls| pulls.open));
+}
+
+fn a_closed_read_that_ended_in_the_background_is_read_again_on_return() {
+    let a = repo("return-a");
+    let b = repo("return-b");
+    let mut model = Model::load(Arc::new(GitCli::default()), None);
+    model.set_gh(gh_with_views());
+    model.open(&a).expect("opens");
+    settle(&mut model);
+    model.open_pulls_view();
+    model.set_pulls_shown(PullsShown::Closed);
+    let held: Vec<_> = model.take_jobs().into_iter().map(|job| job.run()).collect();
+    // Another workspace is shown while it reads, and its answer comes there.
+    model.open(&b).expect("opens");
+    settle(&mut model);
+    for outcome in held {
+        model.apply(outcome);
+    }
+    settle(&mut model);
+    model.activate_previous();
+    settle(&mut model);
+    let closed = &model.pulls().unwrap().closed;
+    assert!(closed.data.is_some(), "read again on return: {closed:?}");
+}
+
+fn a_detail_read_that_ended_in_the_background_is_read_again_on_return() {
+    let a = repo("return-detail-a");
+    let b = repo("return-detail-b");
+    let mut model = Model::load(Arc::new(GitCli::default()), None);
+    model.set_gh(gh_with_views());
+    model.open(&a).expect("opens");
+    settle(&mut model);
+    model.open_pulls_view();
+    settle(&mut model);
+    model.select_pull(Some(3));
+    let held: Vec<_> = model.take_jobs().into_iter().map(|job| job.run()).collect();
+    model.open(&b).expect("opens");
+    settle(&mut model);
+    for outcome in held {
+        model.apply(outcome);
+    }
+    settle(&mut model);
+    model.activate_previous();
+    settle(&mut model);
+    let pulls = model.pulls().unwrap();
+    assert!(
+        pulls
+            .details
+            .get(&3)
+            .is_some_and(|read| read.data.is_some()),
+        "read again on return: {:?}",
+        pulls.details
+    );
+}
+
 fn main() {
     harness::main(
         fake,
@@ -806,6 +877,9 @@ fn main() {
             a_failed_detail_read_keeps_the_last_detail_with_its_reason,
             an_answer_for_a_pull_request_no_longer_selected_is_dropped,
             a_stale_detail_answer_does_not_reach_the_model,
+            the_pull_requests_button_stays_in_an_untrusted_wide_window,
+            a_closed_read_that_ended_in_the_background_is_read_again_on_return,
+            a_detail_read_that_ended_in_the_background_is_read_again_on_return,
         ],
     );
 }

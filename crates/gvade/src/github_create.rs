@@ -79,6 +79,11 @@ impl Form {
         self.creating.is_some()
     }
 
+    /// The form was opened for `branch`.
+    pub fn is_for(&self, branch: &str) -> bool {
+        self.branch.as_deref() == Some(branch)
+    }
+
     /// What `Create` would ask for.
     pub fn request(&self) -> Request {
         Request {
@@ -382,7 +387,7 @@ impl CreateModel {
         gh: Option<Gh>,
     ) -> Option<CreateJob> {
         let form = self.by_root.get_mut(root)?;
-        if form.creating.is_some() || form.confirm.is_some() {
+        if form.creating.is_some() || form.confirm.is_some() || !form.is_for(&facts.branch) {
             return None;
         }
         let request = form.request();
@@ -434,7 +439,7 @@ impl CreateModel {
         gh: Option<Gh>,
     ) -> Option<CreateJob> {
         let form = self.by_root.get_mut(root)?;
-        if form.creating.is_some() {
+        if form.creating.is_some() || !form.is_for(&facts.branch) {
             return None;
         }
         let confirm = form.confirm.take()?;

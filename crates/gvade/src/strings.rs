@@ -492,6 +492,8 @@ pub const WORKSPACE_CHANGES: &str = "Workspace changes";
 
 /// The Pull requests view (T12 B3a): the header's button, the view's name, the switch, the rows and their words.
 pub const PULLS_BUTTON: &str = "Pull requests";
+/// The same, cut short where the header has no room (untrusted, merge in progress).
+pub const PULLS_BUTTON_SHORT: &str = "PRs";
 /// The header's button when the branch has an open pull request.
 pub fn pulls_button_branch(number: u64) -> String {
     format!("PR #{number}")

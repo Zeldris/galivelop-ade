@@ -783,6 +783,80 @@ fn a_stale_creation_answer_is_dropped_and_one_runs_at_a_time() {
     assert_eq!(model.of(&root).unwrap().title, "");
 }
 
+/// A model over the repos `names` (each opened in turn, the last one active), `gh` set and every workspace trusted.
+fn model_over(names: &[&str], gh: Gh) -> (Model, Vec<PathBuf>) {
+    let mut model = Model::load(Arc::new(GitCli::default()), None);
+    model.set_gh(gh);
+    let home = scratch().join("model-home");
+    fs::create_dir_all(&home).unwrap();
+    let store = Arc::new(TrustStore::at(scratch().join("model-trust.json")).with_home(home));
+    model.set_trust(TrustGate::Store(store.clone()));
+    let mut roots = Vec::new();
+    for name in names {
+        let root = repo(name, &Setup::new());
+        if let GitGate::Ask(shown) = store.git_gate(&root).expect("the gate") {
+            store.record(&shown).expect("records");
+        }
+        model.open(&root).expect("opens");
+        settle(&mut model);
+        roots.push(root);
+    }
+    (model, roots)
+}
+
+fn settle(model: &mut Model) {
+    while model.has_jobs() {
+        for job in model.take_jobs() {
+            model.apply(job.run());
+        }
+    }
+}
+
+fn a_creation_answer_of_a_workspace_in_the_background_is_still_taken_in() {
+    let (mut model, roots) = model_over(&["bg-a", "bg-b"], gh("bg"));
+    model.activate_previous();
+    settle(&mut model);
+    assert_eq!(model.create_facts().unwrap().root, roots[0]);
+    model.open_create_form();
+    settle(&mut model);
+    model.create_pull();
+    let held: Vec<_> = model.take_jobs().into_iter().map(|job| job.run()).collect();
+    assert_eq!(held.len(), 1, "the creation");
+    // The person goes to the other workspace while it runs.
+    model.activate_next();
+    settle(&mut model);
+    for outcome in held {
+        model.apply(outcome);
+    }
+    settle(&mut model);
+    model.activate_previous();
+    settle(&mut model);
+    assert_eq!(
+        model.pulls().and_then(|pulls| pulls.selected),
+        Some(9),
+        "the created pull request is the selected one"
+    );
+    assert_eq!(model.create_form().unwrap().title, "", "the form was reset");
+}
+
+fn a_form_for_another_branch_does_not_create_with_its_text() {
+    let (mut model, roots) = model_over(&["branch-a"], gh("branch"));
+    model.open_create_form();
+    settle(&mut model);
+    model.set_create_field(Field::Title, "Mine".into());
+    // The checkout moves to another branch in the terminal.
+    git(&roots[0], &["switch", "-q", "-c", "other"]);
+    model.refresh();
+    settle(&mut model);
+    model.create_pull();
+    settle(&mut model);
+    let log = fs::read_to_string(scratch().join("branch.log")).unwrap_or_default();
+    assert!(!log.contains("pr create"), "nothing was created: {log}");
+    let form = model.create_form().unwrap();
+    assert_ne!(form.title, "Mine", "the form started again for `other`");
+    assert!(!form.creating());
+}
+
 fn main() {
     harness::main(
         fake,
@@ -794,6 +868,8 @@ fn main() {
             typed_text_survives_a_failure_and_a_switch_of_view,
             a_created_pull_request_opens_and_the_list_is_read_again,
             a_stale_creation_answer_is_dropped_and_one_runs_at_a_time,
+            a_creation_answer_of_a_workspace_in_the_background_is_still_taken_in,
+            a_form_for_another_branch_does_not_create_with_its_text,
         ],
     );
     #[cfg(unix)]

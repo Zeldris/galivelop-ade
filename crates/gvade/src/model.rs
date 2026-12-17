@@ -2259,6 +2259,8 @@ impl Model {
             session.changes_requested = false;
         }
         self.pulls.set_open(&root, true);
+        // What a workspace in the background could not read is read now.
+        self.pulls_reread(&root);
         // With a pull request of the branch (the header's "PR #n"), it opens selected.
         let own = self
             .github
@@ -2282,6 +2284,18 @@ impl Model {
         }
         self.pulls.select(&root, number);
         self.pulls_detail_start(&root);
+    }
+
+    /// Starts the reads the open view of `root` is missing (the Closed list, the detail); a read that is already on
+    /// its way for the same branch starts nothing.
+    fn pulls_reread(&mut self, root: &Path) {
+        let Some(one) = self.pulls.of(root).filter(|one| one.open) else {
+            return;
+        };
+        if one.shown == PullsShown::Closed {
+            self.pulls_closed_start(root);
+        }
+        self.pulls_detail_start(root);
     }
 
     fn pulls_detail_start(&mut self, root: &Path) {
@@ -2370,6 +2384,16 @@ impl Model {
         ) else {
             return;
         };
+        // The checkout moved to another branch since the form was opened: the form starts again for this one
+        // instead of creating with the old branch's text.
+        if self
+            .create
+            .of(&root)
+            .is_some_and(|form| !form.is_for(&facts.branch))
+        {
+            self.open_create_form();
+            return;
+        }
         let gate = self.trust.clone();
         if let Some(job) = self.create.begin(&root, facts, gate, self.github.gh()) {
             self.queue(Work::GithubCreate(Box::new(job)));
@@ -2400,8 +2424,26 @@ impl Model {
         }
     }
 
+    /// The branch `root`'s checkout is on, whether or not the workspace is the active one: `None` without a git
+    /// state, `Some(None)` on a detached `HEAD`.
+    fn checkout_branch(&self, root: &Path) -> Option<Option<String>> {
+        let status = self
+            .sessions
+            .get(root)?
+            .git
+            .as_ref()?
+            .status
+            .as_ref()
+            .ok()?;
+        Some(match &status.head {
+            gvade_core::git::Head::Branch(name) => Some(name.clone()),
+            gvade_core::git::Head::Detached(_) => None,
+        })
+    }
+
     fn create_done(&mut self, root: &Path, ticket: u64, done: CreateDone) {
-        let current = self.github_inputs(root).map(|inputs| inputs.key.branch);
+        // The workspace may have gone to the background meanwhile: its answer still counts, on its own branch.
+        let current = self.checkout_branch(root);
         let Some(created) = self.create.finish(root, ticket, done, current.as_ref()) else {
             return;
         };
@@ -2650,6 +2692,7 @@ impl Model {
             if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
                 self.github.want(&root);
                 self.github_start(&root);
+                self.pulls_reread(&root);
             }
         }
     }

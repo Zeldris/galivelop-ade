@@ -147,19 +147,29 @@ impl Component for Header {
                     model.write().toggle_git_menu()
                 }));
             }
+            // With a notice in the row (untrusted, merge in progress) there is no room for the long text next to
+            // the branch menu: the button is cut short and keeps its full name. It stays, as the view is read-only
+            // and holds the trust offer of the create form.
+            let pulls = if blocked
+                && github.is_none_or(|github| {
+                    github.branch_pull.data.as_ref().is_none_or(Option::is_none)
+                }) {
+                action(strings::PULLS_BUTTON_SHORT, move || {
+                    model.write().open_pulls_view()
+                })
+                .named(strings::PULLS_BUTTON.to_owned())
+            } else {
+                action(pulls_button_text(github), move || {
+                    model.write().open_pulls_view()
+                })
+            };
             rect()
                 .horizontal()
                 .spacing(ESPACIO_6)
                 .child(button(strings::FETCH, GitAction::Fetch, blocked))
                 .child(button(strings::BRING_IN, GitAction::BringIn, blocked))
                 .child(button(strings::PUSH, GitAction::Push, blocked))
-                // With a notice in the row (untrusted, merge in progress) there is no room for it:
-                // the branch menu would be pushed out of reach.
-                .maybe_child((!blocked).then(|| {
-                    action(pulls_button_text(github), move || {
-                        model.write().open_pulls_view()
-                    })
-                }))
+                .child(pulls)
         });
         let untrusted = repo.filter(|_| !trusted).map(|_| {
             rect()

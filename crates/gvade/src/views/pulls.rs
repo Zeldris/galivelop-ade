@@ -394,6 +394,8 @@ impl Component for PullsView {
             let text = match (reading, shown) {
                 (true, _) => strings::PULLS_READING,
                 (false, PullsShown::Open) => strings::PULLS_NONE_OPEN,
+                // "None" only after a successful read: an unread list is not an empty one.
+                (false, PullsShown::Closed) if list.is_none() => strings::PULLS_READING,
                 (false, PullsShown::Closed) => strings::PULLS_NONE_CLOSED,
             };
             rows = rows.child(words(text, LETRA_90, OSCURO.tinta_2));
