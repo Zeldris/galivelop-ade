@@ -44,16 +44,11 @@ the basics of GitHub.
 | T9 | Diff view of a session's changes, with accept, reject and commit ([record](tasks/T9.md)) | done (2026-12-10) |
 | T10 | Terminal pane with the GVTerm palette ([record](tasks/T10.md)) | done (2026-12-16) |
 | T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts ([ADR 0007](adr/0007-git-through-the-workflow.md), [record](tasks/T11.md)) | done (2026-12-14) |
-| T12 | GitHub through the person's `gh`: login, pull requests (list, create, view) and CI status ([ADR 0008](adr/0008-github-through-gh.md), [record](tasks/T12.md)) | in progress |
+| T12 | GitHub through the person's `gh`: login, pull requests (list, create, view) and CI status ([ADR 0008](adr/0008-github-through-gh.md), [record](tasks/T12.md)) | done (2026-12-17) |
 | T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | pending |
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
 | T15 | Interface in Spanish and English, following the system language | pending |
 | T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit; the size and idle RAM measurement saved under `tools/` with a pointer in `docs/build.md`, from `docs/records/measure-draft-T16.md` (Q-138) | pending |
-| T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md` | pending |
-| T33 | Brand scan sweep: the five open minors of `crates/gvade/tests/brand.rs` in `docs/records/pending.md`, each with its must-flag and must-pass samples | pending |
-| T34 | `tools/tokens.py` sweep: tests first (one per `validate` message, the `compare` parsers), then the five open minors in `docs/records/pending.md` | pending |
-| T35 | Fuzzy quick open (Ctrl+P) over the active workspace's files (left out of T4, Q-96) | pending |
-| T42 | Syntax highlighting with `freya-code-editor` (tree-sitter) in the file view and the diff view, with the binary size and idle RAM it adds measured against the limits (moved out of T9, Q-255) | pending |
 
 ## `0.2` — Local models
 
@@ -121,3 +116,15 @@ Several agents and sessions side by side.
 - macOS.
 - Steam Deck game mode and gamepad.
 - Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
+
+### Moved out of `0.1` (2026-12-17)
+
+Left out so `0.1` closes after T13-T16 (process study, `docs/records/study-process-2026-12-17.md`). Each keeps its id and goes back into a version when its turn comes.
+
+| Id | Task | Status |
+|---|---|---|
+| T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md` | pending |
+| T33 | Brand scan sweep: the five open minors of `crates/gvade/tests/brand.rs` in `docs/records/pending.md`, each with its must-flag and must-pass samples | pending |
+| T34 | `tools/tokens.py` sweep: tests first (one per `validate` message, the `compare` parsers), then the five open minors in `docs/records/pending.md` | pending |
+| T35 | Fuzzy quick open (Ctrl+P) over the active workspace's files (left out of T4, Q-96) | pending |
+| T42 | Syntax highlighting with `freya-code-editor` (tree-sitter) in the file view and the diff view, with the binary size and idle RAM it adds measured against the limits (moved out of T9, Q-255) | pending |

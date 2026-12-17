@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `t12-github`, from `version/0.1.0` at `c5c3b4e`. Goes back by PR into `version/0.1.0` |
-| **Phase / task** | `0.1` (shell). T4-T11, T37 and T42's sweep done (T10 closed 2026-12-16, machine checks pending). Next in roadmap order: **T12** (GitHub login, pull requests, CI status), design closed 2026-12-16 (Q-306 to Q-322, all as recommended; [record](tasks/T12.md)), A1-A6, B1, B2 done. Compaction budget: 2 |
-| **Last stable point** | `version/0.1.0` at `c5c3b4e` (PR #10, T10, merged 2026-12-16 with the person's confirmation), CI green on Linux and Windows. `main` at `34a8c6d` (PR #2: MIT licence, CI green). `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Branch** | `claude/process-study`, from `version/0.1.0` at `1398835`. Goes back by PR into `version/0.1.0` |
+| **Phase / task** | `0.1` (shell). T4-T12 and T37 done (T12 merged 2026-12-17, PR #11). Process study done ([record](records/study-process-2026-12-17.md)); `0.1` now closes after **T13-T16**: T32, T33, T34, T35 and T42 moved out (roadmap, 2026-12-17). The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
+| **Last stable point** | `version/0.1.0` at `1398835` (PR #11, T12, merged 2026-12-17), CI green on Linux and Windows. `main` at `34a8c6d`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | PR #11 open; its Windows CI failed on clippy (unused `run` and `mut` in `gvade-core/tests/github_create.rs`), fixed in the next commit: check CI, then merge only on the person's word. Before: T12 block review of B3a-B5 done and its four medium findings fixed (2026-12-17; minor ones in the pending file); retro approved and applied (`docs/records/retro-2026-12-17-t12.md`; P4 sweep of the T12 minors still to be created), then `reviewed.sh` and the PR into `version/0.1.0`. Waiting: Petición P-tj55jk (`gw`): verify its Entrega, `gvsd close P-tj55jk`, `gw-update`. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T11 and P4. Accepted, task not yet created: Petición P-1wrxaf (`zeldris/galivelop-marketplace`): cleanup script at PR close and `debug = "line-tables-only"` measure; deliver with `gvsd deliver P-1wrxaf --commit <sha>` after T12. |
+| **Next step** | Commit this branch and PR it. Then the accepted proposals, each shown to the person before it is applied: **P1** (script the worker call cap and the dirty ledger; touches `.claude/gw/scripts/`, ask first) and **P4** (one pass over `pending.md`, the dropped list shown first). P2 goes to the `0.1` retro. Then T14 (spend per session and task), T13, T15, T16. Waiting: P-tj55jk (verify its Entrega, `gvsd close`, `gw-update`); P-1wrxaf (`gvsd deliver P-1wrxaf --commit <sha>`, cleanup script and `debug = "line-tables-only"`). |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
