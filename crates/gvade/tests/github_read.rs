@@ -387,9 +387,10 @@ fn closing_the_active_workspace_reads_the_one_shown_next() {
     let log = log_of("close");
     let (mut model, _first) = opened("close-a", gh());
     settle(&mut model);
-    let second = repo("close-b");
-    model.open(&second).expect("opens");
+    model.open(&repo("close-b")).expect("opens");
     settle(&mut model);
+    // The model keeps the root git reports, which on Windows is not the `\\?\` form `repo` canonicalizes to.
+    let second = model.active().expect("the second is shown").root.clone();
     model.set_gh(gh().with_env("FAKE_LOG", &log));
     model.close(&second);
     settle(&mut model);
