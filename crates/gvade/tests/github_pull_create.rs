@@ -816,7 +816,11 @@ fn a_creation_answer_of_a_workspace_in_the_background_is_still_taken_in() {
     let (mut model, roots) = model_over(&["bg-a", "bg-b"], gh("bg"));
     model.activate_previous();
     settle(&mut model);
-    assert_eq!(model.create_facts().unwrap().root, roots[0]);
+    // The model keeps the canonical path (`\\?\` form on Windows), the helper the one it was given.
+    assert_eq!(
+        fs::canonicalize(&model.create_facts().unwrap().root).unwrap(),
+        fs::canonicalize(&roots[0]).unwrap()
+    );
     model.open_create_form();
     settle(&mut model);
     model.create_pull();
