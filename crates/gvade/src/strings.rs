@@ -235,6 +235,115 @@ pub const REFRESH: &str = "Refresh";
 /// The header's note of a merge waiting to be committed or aborted.
 pub const MERGE_IN_PROGRESS: &str = "merge in progress";
 
+/// The header's button that reads GitHub again (pull requests and CI).
+pub const REFRESH_GITHUB: &str = "Refresh GitHub";
+/// The same button while a read runs: it ends it.
+pub const CANCEL_GITHUB: &str = "Cancel GitHub read";
+/// What the refresh button shows, short because the header is tight; the long text is its name.
+pub const REFRESH_GITHUB_SHORT: &str = "GitHub";
+/// What the cancel button shows.
+pub const CANCEL_GITHUB_SHORT: &str = "Stop";
+/// The name of the list of the CI's checks.
+pub const CI_LIST: &str = "CI checks";
+/// A check of the list that `ciIgnore` leaves out of the verdict.
+pub const CI_IGNORED: &str = "ignored";
+/// The CI list's note when the commit has no check.
+pub const CI_NO_CHECKS: &str = "No checks";
+/// The CI list's note when nothing was read yet.
+pub const CI_NOT_READ: &str = "Not read yet";
+/// The CI list's note when it has no check to list: why, when it is not known.
+pub fn ci_list_empty(shown: &crate::github::CiShown) -> String {
+    use crate::github::CiShown;
+    match shown {
+        CiShown::NotRead => CI_NOT_READ.to_owned(),
+        CiShown::Unknown(why) => format!("CI unknown: {why}"),
+        _ => CI_NO_CHECKS.to_owned(),
+    }
+}
+/// The CI list's note when the last read failed and what is listed is the one before.
+pub fn ci_read_failed(why: &str) -> String {
+    format!("The last read failed: {why}")
+}
+/// The button of a check's link.
+pub const CI_OPEN_LINK: &str = "Open";
+/// What the header's CI mark says, as glyph and word, never colour alone (Q-309, Q-316).
+pub fn ci_mark(shown: &crate::github::CiShown) -> String {
+    use crate::github::CiShown;
+    match shown {
+        CiShown::NotRead => "\u{2026} CI".to_owned(),
+        CiShown::Passing => "\u{2713} CI passing".to_owned(),
+        CiShown::Failing => "\u{2717} CI failing".to_owned(),
+        CiShown::Pending => "\u{25cb} CI pending".to_owned(),
+        CiShown::NoCi => "\u{2013} no CI".to_owned(),
+        CiShown::Unknown(_) => "? CI unknown".to_owned(),
+    }
+}
+/// The spoken form of the CI mark, with the reason when it is not known.
+pub fn ci_spoken(shown: &crate::github::CiShown) -> String {
+    use crate::github::CiShown;
+    match shown {
+        CiShown::Unknown(why) => format!("{}: {why}", ci_mark(shown)),
+        _ => ci_mark(shown),
+    }
+}
+/// A check's state as a word.
+pub fn check_state(state: gvade_core::github::pulls::CheckState) -> &'static str {
+    use gvade_core::github::pulls::CheckState;
+    match state {
+        CheckState::Passed => "passing",
+        CheckState::Failed => "failing",
+        CheckState::Pending => "pending",
+        CheckState::Skipped => "skipped",
+    }
+}
+
+/// The GitHub dialog's name.
+pub const GITHUB_DIALOG: &str = "GitHub";
+/// The header's short label when `gh` is not installed; the long text is its name.
+pub const GH_CHIP_MISSING: &str = "No gh";
+pub const GH_CHIP_MISSING_NAME: &str = "GitHub CLI not installed: show how to get it";
+/// The header's short label when nobody is signed in.
+pub const GH_CHIP_SIGNED_OUT: &str = "Sign in";
+pub const GH_CHIP_SIGNED_OUT_NAME: &str = "Not signed in to GitHub: sign in";
+/// The header's short label when the workspace has no repo on github.com.
+pub const GH_CHIP_NO_REPO: &str = "No GitHub";
+pub const GH_CHIP_NO_REPO_NAME: &str = "This workspace has no repo on github.com: why";
+/// `gh` is missing: what it is and the next step.
+pub const GH_MISSING_TEXT: &str = "GitHub features use the GitHub CLI (`gh`), which is not installed. Install it, sign in once with it, and press Refresh.";
+pub const GH_INSTALL: &str = "Open the install page";
+/// Not signed in: what it is and the next step.
+pub const GH_SIGNED_OUT_TEXT: &str =
+    "You are not signed in to github.com. Sign in to see pull requests and CI for this repo.";
+pub const GH_SIGN_IN: &str = "Sign in";
+/// No repo on github.com: what it is and the next step; the reason follows.
+pub const GH_NO_REPO_TEXT: &str = "This workspace has no repo on github.com, so there is nothing to read from GitHub. To use it, give the repo an `origin` remote on github.com.";
+/// The workspace is not trusted: the workflow's own CI verdict is not used.
+pub const GH_UNTRUSTED_NOTE: &str = "This workspace is not trusted: the CI shown comes from GitHub's checks, not from the repo's own script. Trust the workspace to use the script.";
+/// Signed in: who and where the token is kept.
+pub fn gh_signed_in(login: &str) -> String {
+    format!("Signed in to github.com as {login}.")
+}
+/// A read of GitHub failed: the reason follows.
+pub const GH_READ_FAILED: &str = "GitHub could not be read:";
+/// The one-time code's label and the steps around it.
+pub const LOGIN_CODE: &str = "One-time code";
+pub const LOGIN_WAITING: &str = "Starting the sign-in\u{2026}";
+pub const LOGIN_STEPS: &str =
+    "Copy the code, open GitHub, type it there and approve. This window waits up to 10 minutes.";
+pub const LOGIN_COPY: &str = "Copy code";
+pub const LOGIN_OPEN_BROWSER: &str = "Open browser";
+pub const LOGIN_GIT_ON: &str = "\u{2611} Use this login for git push and fetch too";
+pub const LOGIN_GIT_OFF: &str = "\u{2610} Use this login for git push and fetch too";
+pub const LOGIN_GIT_NAME_ON: &str = "Use this login for git push and fetch too, ticked";
+pub const LOGIN_GIT_NAME_OFF: &str = "Use this login for git push and fetch too, not ticked";
+pub const LOGIN_SIGNED: &str = "Signed in.";
+pub const LOGIN_PLAIN_FILE: &str =
+    "Warning: gh kept the token in a plain file (hosts.yml), not in the system keyring.";
+pub const LOGIN_NO_GIT: &str = "Signed in, but git was not set up with this login:";
+pub fn login_failed(why: &str) -> String {
+    format!("Sign-in failed: {why}")
+}
+
 pub const FETCH: &str = "Fetch";
 pub const BRING_IN: &str = "Bring in";
 pub const PUSH: &str = "Push";
@@ -380,6 +489,147 @@ pub fn change_count(count: usize) -> String {
 /// The workspace Changes view's button back to the file view, and the region's name (T11 done-when 13).
 pub const CLOSE_CHANGES: &str = "Back to the file";
 pub const WORKSPACE_CHANGES: &str = "Workspace changes";
+
+/// The Pull requests view (T12 B3a): the header's button, the view's name, the switch, the rows and their words.
+pub const PULLS_BUTTON: &str = "Pull requests";
+/// The same, cut short where the header has no room (untrusted, merge in progress).
+pub const PULLS_BUTTON_SHORT: &str = "PRs";
+/// The header's button when the branch has an open pull request.
+pub fn pulls_button_branch(number: u64) -> String {
+    format!("PR #{number}")
+}
+pub const PULLS_VIEW: &str = "Pull requests";
+pub const PULLS_BACK: &str = "Back to the file";
+pub const PULLS_OPEN: &str = "Open";
+pub const PULLS_CLOSED: &str = "Closed";
+pub const PULLS_OPEN_NAME: &str = "Show the open pull requests";
+pub const PULLS_CLOSED_NAME: &str = "Show the closed and merged pull requests";
+pub const PULLS_REFRESH: &str = "Refresh";
+pub const PULLS_REFRESH_NAME: &str = "Refresh the pull requests";
+pub const PULLS_SELECT: &str = "Select a pull request";
+pub const PULLS_DETAIL: &str = "Pull request detail";
+pub const PULLS_READING: &str = "Reading pull requests\u{2026}";
+pub const PULLS_NONE_OPEN: &str = "No open pull requests";
+pub const PULLS_NONE_CLOSED: &str = "No closed or merged pull requests";
+/// The row of the current branch's pull request.
+pub const PULLS_CURRENT: &str = "\u{25c6} current branch";
+pub const PULLS_DRAFT: &str = "draft";
+pub const PULLS_BROWSER: &str = "Open in browser";
+/// The list's note when the last read failed and what is listed is the one before (or nothing).
+pub fn pulls_read_failed(why: &str) -> String {
+    format!("The last read failed: {why}")
+}
+pub fn pull_number(number: u64) -> String {
+    format!("#{number}")
+}
+pub fn pull_by(author: &str) -> String {
+    format!("by {author}")
+}
+pub fn pull_branches(head: &str, base: &str) -> String {
+    format!("{head} \u{2192} {base}")
+}
+pub fn pull_state(state: gvade_core::github::pulls::PullState) -> &'static str {
+    use gvade_core::github::pulls::PullState;
+    match state {
+        PullState::Open => "open",
+        PullState::Closed => "closed",
+        PullState::Merged => "merged",
+    }
+}
+/// The checks of a pull request as glyph and words, never colour alone.
+pub fn pull_checks(checks: &gvade_core::github::pulls::CheckSummary) -> String {
+    if checks.total() == 0 {
+        "\u{2013} no checks".to_owned()
+    } else if checks.failed > 0 {
+        format!("\u{2717} {} of {} failing", checks.failed, checks.total())
+    } else if checks.pending > 0 {
+        format!("\u{25cb} {} of {} pending", checks.pending, checks.total())
+    } else {
+        format!("\u{2713} {} passing", checks.passed + checks.skipped)
+    }
+}
+/// The review decision as glyph and words.
+pub fn pull_review(review: gvade_core::github::pulls::ReviewDecision) -> &'static str {
+    use gvade_core::github::pulls::ReviewDecision;
+    match review {
+        ReviewDecision::Approved => "\u{2713} approved",
+        ReviewDecision::ChangesRequested => "\u{2717} changes requested",
+        ReviewDecision::ReviewRequired => "\u{25cb} review required",
+        ReviewDecision::None => "\u{2013} no review decision",
+    }
+}
+/// The spoken name of a row, which shows its detail.
+pub fn pull_row_name(number: u64) -> String {
+    format!("Show pull request #{number}")
+}
+pub const PULLS_DETAIL_BACK: &str = "Back to the list";
+pub const PULLS_DETAIL_READING: &str = "Reading the pull request\u{2026}";
+pub const PULLS_NO_DESCRIPTION: &str = "No description";
+pub const PULLS_DESCRIPTION: &str = "Description";
+pub const PULLS_NO_CHECKS: &str = "No checks";
+pub fn pull_checks_title(count: usize) -> String {
+    format!("Checks ({count})")
+}
+pub fn pull_commits_title(count: usize) -> String {
+    format!("Commits ({count})")
+}
+pub fn pull_files_title(count: usize) -> String {
+    format!("Changed files ({count})")
+}
+/// One check: glyph, name, state in words and how long it took.
+pub fn pull_check_line(check: &gvade_core::github::pulls::Check) -> String {
+    use gvade_core::github::pulls::CheckState;
+    let glyph = match check.state {
+        CheckState::Passed => "\u{2713}",
+        CheckState::Failed => "\u{2717}",
+        CheckState::Pending => "\u{25cb}",
+        CheckState::Skipped => "\u{2013}",
+    };
+    let took = check
+        .seconds
+        .map(|seconds| format!(", {}", pull_duration(seconds)))
+        .unwrap_or_default();
+    format!("{glyph} {}: {}{took}", check.name, check_state(check.state))
+}
+pub fn pull_duration(seconds: u64) -> String {
+    if seconds >= 3600 {
+        format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
+    } else if seconds >= 60 {
+        format!("{}m {}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{seconds}s")
+    }
+}
+pub fn pull_commit_line(commit: &gvade_core::github::pulls::Commit) -> String {
+    let short: String = commit.sha.chars().take(7).collect();
+    format!("{short} {}", commit.headline)
+}
+pub fn pull_file_line(file: &gvade_core::github::pulls::ChangedFile) -> String {
+    format!(
+        "{} +{} \u{2212}{}",
+        file.path, file.additions, file.deletions
+    )
+}
+/// Whether the pull request conflicts with its base, as glyph and words.
+pub fn pull_mergeable(mergeable: gvade_core::github::pulls::Mergeable) -> &'static str {
+    use gvade_core::github::pulls::Mergeable;
+    match mergeable {
+        Mergeable::Clean => "\u{2713} no conflicts with the base",
+        Mergeable::Conflicting => "\u{2717} conflicts with the base",
+        Mergeable::Unknown => "\u{25cb} conflicts not known yet",
+    }
+}
+/// The detail's note when its last read failed and what is shown is the one before (or nothing), with its time.
+pub fn pull_detail_failed(why: &str, last_read: Option<&str>) -> String {
+    match last_read {
+        Some(at) => format!("The last read failed: {why}. Shown as read at {at}."),
+        None => format!("The last read failed: {why}"),
+    }
+}
+/// The spoken name of a row's Open in browser button.
+pub fn pull_browser_name(number: u64) -> String {
+    format!("Open pull request #{number} in the browser")
+}
 
 /// The commits to push and to bring in.
 pub fn ahead_behind(ahead: usize, behind: usize) -> String {
@@ -798,6 +1048,25 @@ pub fn cleanup_in(workspace: &str) -> String {
 /// One ended session in the cleanup view: its branch, base and the three states.
 pub fn cleanup_row(name: &str, branch: &str, base: &str, state: &str) -> String {
     format!("{name}: {branch} (base {base}) \u{2014} {state}")
+}
+
+/// [`cleanup_state`] of a branch that counts as merged through pull request `number` (T12 B5).
+pub fn cleanup_state_pulled(
+    status: &gvade_core::session::cleanup::CleanupStatus,
+    number: u64,
+) -> String {
+    let plain = cleanup_state(status);
+    match plain.strip_prefix("merged") {
+        Some(rest) => format!("merged by PR #{number}{rest}"),
+        None => plain,
+    }
+}
+
+/// What the cleanup view says when the worktree went but `git branch -d` refused, so the branch stays.
+pub fn cleanup_branch_kept(name: &str, reason: &str) -> String {
+    format!(
+        "{name}: the worktree was removed but the branch was kept, git refused to delete it: {reason}"
+    )
 }
 
 /// The three states of an ended session, in words.
@@ -1309,3 +1578,64 @@ pub fn commits_from_merge_base(gone: bool) -> &'static str {
         "The session base is not an ancestor of HEAD: commits listed from the merge base"
     }
 }
+
+// The create form of the Pull requests view (T12 B4).
+pub const PULL_NEW: &str = "New pull request";
+pub const PULL_NEW_NAME: &str = "Open the form for a new pull request";
+pub const PULL_FORM: &str = "New pull request form";
+pub const PULL_FORM_TITLE: &str = "Title";
+pub const PULL_FORM_BODY: &str = "Description";
+pub const PULL_FORM_BASE: &str = "Base branch";
+pub const PULL_FORM_DRAFT: &str = "Draft pull request";
+pub const PULL_FORM_BACK: &str = "Back";
+pub const PULL_FORM_CREATE: &str = "Create";
+pub const PULL_FORM_CREATE_NAME: &str = "Create the pull request";
+pub const PULL_FORM_PUSH_NAME: &str = "Push the branch";
+pub const PULL_FORM_TRUST_NAME: &str = "Trust the workspace";
+pub const PULL_FORM_CREATING: &str = "Creating the pull request\u{2026}";
+pub const PULL_FORM_PREFILLING: &str = "Reading the branch\u{2026}";
+pub const PULL_FORM_CONFIRM: &str = "Confirm and create";
+pub const PULL_FORM_CANCEL_CONFIRM: &str = "Do not create";
+pub const PULL_FORM_TRUST: &str = "Trust this workspace\u{2026}";
+pub const PULL_FORM_PUSH: &str = "Push";
+pub const PULL_FORM_UNTRUSTED: &str =
+    "The workspace is not trusted: trust it before a pull request is created";
+
+/// The button of the draft box, ticked or not.
+pub fn pull_form_draft(on: bool) -> String {
+    format!(
+        "{} {PULL_FORM_DRAFT}",
+        if on { "\u{2611}" } else { "\u{2610}" }
+    )
+}
+
+/// Why Create is disabled while commits are not on `origin`.
+pub fn pull_form_unpushed(count: usize) -> String {
+    match count {
+        1 => "1 commit is not pushed: push it before creating the pull request".to_owned(),
+        n => format!("{n} commits are not pushed: push them before creating the pull request"),
+    }
+}
+
+/// Why Create is disabled while the branch has no upstream of its own on `origin`.
+pub const PULL_FORM_NOT_PUSHED: &str =
+    "The branch is not on origin: push it before creating the pull request";
+
+/// What a refusal or a failure of the creation says; nothing was created.
+pub fn pull_form_failed(why: &str) -> String {
+    format!("No pull request was created: {why}")
+}
+
+/// What a guard that asks wants the person to confirm.
+pub fn pull_form_guard_ask(guard: &str, message: &str) -> String {
+    format!("The guard `{guard}` asks before this runs: {message}")
+}
+
+/// The command the guards saw, shown before it is confirmed.
+pub fn pull_form_command(command: &str) -> String {
+    format!("Command: {command}")
+}
+
+/// Said in the form when the checkout has no branch.
+pub const PULL_FORM_DETACHED: &str =
+    "No branch is checked out: switch to a branch to create a pull request";

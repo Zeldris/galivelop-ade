@@ -283,7 +283,15 @@ impl Component for GitMenu {
             ))
             .child(item(strings::FETCH, GitAction::Fetch))
             .child(item(strings::BRING_IN, GitAction::BringIn))
-            .child(item(strings::PUSH, GitAction::Push));
+            .child(item(strings::PUSH, GitAction::Push))
+            .child(action(
+                super::header::pulls_button_text(read.github()),
+                move || {
+                    let mut model = model.write();
+                    model.toggle_git_menu();
+                    model.open_pulls_view();
+                },
+            ));
         if !trusted {
             card = card.child(text(
                 strings::TRUST_FIRST.to_owned(),
@@ -306,4 +314,93 @@ impl Component for GitMenu {
 
 fn text(text: String, size: f32, ink: Rgba) -> Label {
     label().text(text).font_size(size).color(theme::color(ink))
+}
+
+/// The list of the CI's checks of the last pushed commit, each with its link (T12 done-when 8).
+#[derive(PartialEq)]
+pub struct CiList;
+
+impl Component for CiList {
+    fn render(&self) -> impl IntoElement {
+        let mut model = use_consume::<State<Model>>();
+        let read = model.read();
+        let Some(github) = read.github().filter(|github| github.ci_open) else {
+            return rect().into_element();
+        };
+        let mut list = rect().width(Size::fill()).spacing(ESPACIO_8);
+        match github.ci.data.as_ref() {
+            Some(ci) if !ci.checks.is_empty() => {
+                for check in &ci.checks {
+                    let mut words =
+                        format!("{}: {}", check.name, strings::check_state(check.state));
+                    if check.ignored {
+                        words = format!("{words} ({})", strings::CI_IGNORED);
+                    }
+                    let mut row = rect()
+                        .horizontal()
+                        .spacing(ESPACIO_8)
+                        .cross_align(Alignment::Center)
+                        .child(text(words, LETRA_90, OSCURO.tinta));
+                    if let Some(url) = check
+                        .url
+                        .clone()
+                        .filter(|url| super::terminal_panel::openable(url))
+                    {
+                        row = row
+                            .child(text(url.clone(), LETRA_85, OSCURO.tinta_2))
+                            .child(action(strings::CI_OPEN_LINK, move || {
+                                Platform::get().open_url(url.clone())
+                            }));
+                    }
+                    list = list.child(row);
+                }
+            }
+            _ => {
+                list = list.child(text(
+                    strings::ci_list_empty(&github.shown(std::time::Instant::now())),
+                    LETRA_90,
+                    OSCURO.tinta_2,
+                ))
+            }
+        }
+        if let Some(why) = &github.ci.error {
+            list = list.child(text(strings::ci_read_failed(why), LETRA_85, OSCURO.tinta_2));
+        }
+        let a11y_id = use_a11y();
+        let card = rect()
+            .a11y_id(a11y_id)
+            .a11y_focusable(true)
+            .a11y_auto_focus(true)
+            .a11y_alt(strings::CI_LIST)
+            .width(Size::px(520.))
+            .height(Size::px(360.))
+            .padding(ESPACIO_16)
+            .spacing(ESPACIO_12)
+            .background(theme::color(OSCURO.superficie))
+            .border(Border::new().fill(theme::color(OSCURO.filete)).width(1.))
+            .on_global_key_down(move |event: Event<KeyboardEventData>| {
+                if event.key == Key::Named(NamedKey::Escape) {
+                    model.write().toggle_ci_list();
+                }
+            })
+            .child(text(strings::CI_LIST.to_owned(), LETRA_100, OSCURO.tinta))
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .height(Size::flex(1.))
+                    .child(scroll(list)),
+            )
+            .child(action(strings::CANCEL, move || {
+                model.write().toggle_ci_list()
+            }));
+        rect()
+            .position(Position::new_absolute().top(0.).left(0.))
+            .width(Size::fill())
+            .height(Size::fill())
+            .layer(Layer::Overlay)
+            .cross_align(Alignment::Center)
+            .padding((48., 0.))
+            .child(card)
+            .into_element()
+    }
 }

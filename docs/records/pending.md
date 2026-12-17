@@ -457,3 +457,26 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T10 on Windows `kill_group` waits for `taskkill` with no limit, and `terminal::end` waits for the shell only: a slow child could hold the folder for a moment.
 - T10 `model.rs`: the doc comment of `unlocking` ("Undoes a stale lock…") sits above `same_worktree` (T40).
 - Workflow: `worktreeLinks` shares `target` between the main checkout and the `pre-push` worktree; a build during a push mixes the test binaries (2026-12-16, a false red of `bfc12da`). For T10's retro.
+- T12 A4: `ci.rs` reads at most 100 check runs per commit (`per_page=100`, no pagination); a commit with more is cut off. B1 builds the `CiScript` and passes the last pushed sha (None when unpushed).
+- T12 A: the `github_*` tests use only the fake `gh`; add an env-gated or `#[ignore]` smoke test against the real `gh` (`pr list --state closed --json`, `auth status --json hosts`).
+- T12 A: `refuse_token` also scans the pull request's title and body, so a body starting with `--show-token` refuses with an odd message.
+- T12 A: on Windows `find_in` accepts `gh.cmd`; batch-file argument escaping may reject a multi-line `--body`.
+- T12 A: `repo_from_origin` runs `git` with no time limit and no `CREATE_NO_WINDOW`.
+- T12 B1: the 30 s poll of a pending CI reads `is_app_focused` on the 250 ms tick; the header's CI mark and list, the refresh and Cancel buttons have no freya-testing view test (the model code is tested in `tests/github_read.rs`).
+- T12 B1: `last_pushed_sha` runs plain `git rev-parse` of the upstream (no `GitCli`, no time limit); a read for a branch whose upstream was force-moved shows the CI of the new tip only after the next read.
+- T12 B1: the list of open pull requests is read with every refresh although nothing shows it until B3; "Closed" is not read.
+- T12 B1: the CI list opens any `http(s)` check link (an external CI's too), not only `https://github.com/`.
+- T12 B2: the GitHub dialog and the header chip have no freya-testing view test (the model code is tested against a fake `gh` in `tests/github_login.rs`); the dialog's Copy and Open browser go through `Clipboard` and `Platform::open_url` unchecked.
+- T12 B2: the dialog has no per-workspace state: it stays open over a switch of workspace and shows the active one's GitHub state; a login's `gh` is not found again if `gh` is installed while the dialog is open (press Refresh).
+- T12 B2: `Phase::Failed` after the 10 minutes says "the 10 minutes ran out" (the limit is core's `LOGIN_LIMIT`, not read from it); strings are English only.
+- T12 B review: `Key` lacks `trusted`/`workflow`, so an answer read before a trust change is still taken (the next read fixes it).
+- T12 B review: `github_dialog` and `login_tickets` live in `model.rs`; move them into `GithubModel` (done-when: new state in its own file).
+- T12 B review: `Job::is_github` is used only by `tests/model.rs` (to drop GitHub jobs); keep or replace it with a test helper.
+- T12 B review: `a_cancelled_read_changes_nothing` cancels before the job runs; no test cancels a `gh` that is running.
+- T12 B review: after a failed read the header keeps the last CI mark (e.g. passing) and only the CI list shows the failure reason; the mark itself does not say "stale".
+- T12 B review: removal asks `gh` twice (`merged_pull_number` pre-check, then `remove_with_pulls`); a passing failure of the second after the terminal ended falls back to plain remove = Refused NotMerged. Check git's merged state first and pass the decision in (`model.rs` removal).
+- T12 B review: the cleanup and removal `gh` calls (`github_pulls.rs` `merged_pull_number`, `model.rs` removal) use `Cancel::new()`, not cancelled at exit; 30 s x rows can stall. Use the app's exit cancel.
+- T12 B review: `github_create.rs` `git()` builds its own `Command::new("git")` without `GIT_NO_LAZY_FETCH`, `GIT_ALLOW_PROTOCOL=""`, inherited `GIT_DIR` cleared, `CREATE_NO_WINDOW` or a time limit, and `read_prefill` runs it in untrusted checkouts. Go through `GitCli`.
+- T12 B review: the form's fields and draft toggle stay editable while a guard's question is shown, and `remember_base` stores the edited base. Disable them; remember the pending request's base.
+- T12 B review: `finish_prefill` for another branch leaves the prefill `NotRead` and the form on "Reading the branch…"; read again for the current branch.
+- T12 B review: `gvade-core` `github/create.rs` `refuse` does not refuse an empty base: `--base ""` uses the default branch and is not remembered.

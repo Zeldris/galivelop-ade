@@ -54,6 +54,38 @@ impl Component for Header {
                 .child(line(head_text, LETRA_85, OSCURO.tinta_2))
         };
         // Each part has its share of the line, so that a long one cuts itself and pushes nothing out.
+        let github = read.github();
+        let ci = github
+            .filter(|github| github.repo.data.is_some())
+            .map(|github| {
+                let shown = github.shown(std::time::Instant::now());
+                rect()
+                    .a11y_focusable(true)
+                    .a11y_role(AccessibilityRole::Button)
+                    .a11y_alt(strings::ci_spoken(&shown))
+                    .on_press(move |_| model.write().toggle_ci_list())
+                    .child(line(strings::ci_mark(&shown), LETRA_85, OSCURO.tinta))
+            });
+        // Why GitHub is out of reach, short; the long text is its name (the header is tight).
+        let chip = github
+            .and_then(|github| github.availability())
+            .and_then(|availability| match availability {
+                crate::github::Availability::Ready => None,
+                crate::github::Availability::GhMissing => {
+                    Some((strings::GH_CHIP_MISSING, strings::GH_CHIP_MISSING_NAME))
+                }
+                crate::github::Availability::SignedOut => Some((
+                    strings::GH_CHIP_SIGNED_OUT,
+                    strings::GH_CHIP_SIGNED_OUT_NAME,
+                )),
+                crate::github::Availability::NoRepo(_) => {
+                    Some((strings::GH_CHIP_NO_REPO, strings::GH_CHIP_NO_REPO_NAME))
+                }
+            })
+            .map(|(short, name)| {
+                action(short, move || model.write().open_github_dialog()).named(name.to_owned())
+            });
+        let reading = github.is_some_and(|github| github.reading());
         let first = rect()
             .width(Size::fill())
             .horizontal()
@@ -61,7 +93,9 @@ impl Component for Header {
             .spacing(ESPACIO_8)
             .child(line(open.name.clone(), LETRA_100, OSCURO.tinta).max_width(Size::percent(45.)))
             .child(head)
-            .maybe_child(mark);
+            .maybe_child(mark)
+            .maybe_child(ci)
+            .maybe_child(chip);
         let words = rect()
             .width(Size::flex(1.))
             .overflow(Overflow::Clip)
@@ -113,12 +147,29 @@ impl Component for Header {
                     model.write().toggle_git_menu()
                 }));
             }
+            // With a notice in the row (untrusted, merge in progress) there is no room for the long text next to
+            // the branch menu: the button is cut short and keeps its full name. It stays, as the view is read-only
+            // and holds the trust offer of the create form.
+            let pulls = if blocked
+                && github.is_none_or(|github| {
+                    github.branch_pull.data.as_ref().is_none_or(Option::is_none)
+                }) {
+                action(strings::PULLS_BUTTON_SHORT, move || {
+                    model.write().open_pulls_view()
+                })
+                .named(strings::PULLS_BUTTON.to_owned())
+            } else {
+                action(pulls_button_text(github), move || {
+                    model.write().open_pulls_view()
+                })
+            };
             rect()
                 .horizontal()
                 .spacing(ESPACIO_6)
                 .child(button(strings::FETCH, GitAction::Fetch, blocked))
                 .child(button(strings::BRING_IN, GitAction::BringIn, blocked))
                 .child(button(strings::PUSH, GitAction::Push, blocked))
+                .child(pulls)
         });
         let untrusted = repo.filter(|_| !trusted).map(|_| {
             rect()
@@ -154,6 +205,19 @@ impl Component for Header {
             .maybe_child(untrusted)
             .maybe_child(buttons)
             .maybe_child(changes)
+            .maybe_child(repo.map(|_| {
+                if reading {
+                    action(strings::CANCEL_GITHUB_SHORT, move || {
+                        model.write().github_cancel()
+                    })
+                    .named(strings::CANCEL_GITHUB.to_owned())
+                } else {
+                    action(strings::REFRESH_GITHUB_SHORT, move || {
+                        model.write().github_refresh()
+                    })
+                    .named(strings::REFRESH_GITHUB.to_owned())
+                }
+            }))
             .child(action(strings::REFRESH, move || model.write().refresh()))
     }
 }
@@ -166,4 +230,15 @@ fn line(text: String, size: f32, ink: Rgba) -> Label {
         .text_overflow(TextOverflow::Ellipsis)
         .font_size(size)
         .color(theme::color(ink))
+}
+
+/// The Pull requests button's text: "PR #n" when the branch has an open one (Q-322), else "Pull requests".
+pub fn pulls_button_text(github: Option<&crate::github::RootGithub>) -> String {
+    github
+        .and_then(|github| github.branch_pull.data.as_ref())
+        .and_then(|pull| pull.as_ref())
+        .map_or_else(
+            || strings::PULLS_BUTTON.to_owned(),
+            |pull| strings::pulls_button_branch(pull.number),
+        )
 }

@@ -44,7 +44,7 @@ the basics of GitHub.
 | T9 | Diff view of a session's changes, with accept, reject and commit ([record](tasks/T9.md)) | done (2026-12-10) |
 | T10 | Terminal pane with the GVTerm palette ([record](tasks/T10.md)) | done (2026-12-16) |
 | T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts ([ADR 0007](adr/0007-git-through-the-workflow.md), [record](tasks/T11.md)) | done (2026-12-14) |
-| T12 | GitHub login (reuse `gh`, else device flow; token in the system keyring), pull requests (list, create, view) and CI status | pending |
+| T12 | GitHub through the person's `gh`: login, pull requests (list, create, view) and CI status ([ADR 0008](adr/0008-github-through-gh.md), [record](tasks/T12.md)) | in progress |
 | T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | pending |
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
 | T15 | Interface in Spanish and English, following the system language | pending |
@@ -82,6 +82,7 @@ The rest of what GitHub offers for daily work, in the ADE's own views.
 | T22 | Issues: list, filter, create, comment, link to a task id | pending |
 | T23 | Actions: runs, failed jobs with the failing lines only, re-run | pending |
 | T24 | Releases and tags; notifications | pending |
+| T45 | GitHub login without `gh`: own device flow with an OAuth app the person registers, token in the system keyring (needs T13; left out of T12, Q-321) | pending |
 
 ## `0.4` — Ecosystem
 

@@ -119,3 +119,6 @@ once it exists.
   finding of it is serious, not minor (T7 retro, Q-205). (judgement)
 - An action that runs in a job: check what happens if its tab is left, or its session or worktree is removed, before
   the job ends (T9 retro, Q-260). (judgement)
+- A background answer is judged against the state of its own root (workspace, branch, pull request), not against the
+  active one; an answer dropped because its root is not active is read again on return, and "none" or "empty" shows
+  only after a read that succeeded (T12 retro, block B review findings 1, 2, 4). (judgement)

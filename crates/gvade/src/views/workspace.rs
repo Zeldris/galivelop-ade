@@ -10,6 +10,7 @@ use super::changes::WorkspaceChanges;
 use super::file_view::FileView;
 use super::header::Header;
 use super::job_strip::JobStrip;
+use super::pulls::PullsView;
 use super::session_pane::{SessionHeader, SessionPane};
 use super::sidebar::Sidebar;
 use super::terminal_panel::TerminalPanel;
@@ -82,11 +83,30 @@ impl Component for Workspace {
             (open.changes_requested && matches!(open.status, Status::Ready(_)))
                 .then(|| open.root.clone())
         });
+        let pulls_open = model.read().pulls().is_some_and(|one| one.open)
+            && model
+                .read()
+                .active()
+                .is_some_and(|open| matches!(open.status, Status::Ready(_)));
         let view =
             region(strings::FILE_VIEW, OSCURO.fondo)
                 .expanded()
                 .child(match (opened, changes_of) {
                     (Some(_), _) => SessionPane.into_element(),
+                    // Keyed by the workspace, as the Changes view is.
+                    (None, _) if pulls_open => rect()
+                        .expanded()
+                        .a11y_alt(strings::PULLS_VIEW)
+                        .key(format!(
+                            "pulls {}",
+                            model
+                                .read()
+                                .active()
+                                .map(|open| open.root.display().to_string())
+                                .unwrap_or_default()
+                        ))
+                        .child(PullsView)
+                        .into_element(),
                     // Keyed by the workspace: another one's view reads its own changes, not the last one's.
                     (None, Some(root)) => rect()
                         .expanded()

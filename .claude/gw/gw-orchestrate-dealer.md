@@ -47,3 +47,7 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
 - **After a chunk is merged and pushed, with the context past 80k, ask for a `/clear`** (log first) instead of letting
   the session compact (T6 retro, Q-158). T8 still ran to 116k ceilings with 7 compactions (budget 2); a hook that
   prints the context after `merge-branch.sh` or a push is proposed to the workflow (Q-243).
+- **A new test must fail by assertion without the fix** (revert the fix, not the signature): a compile red proves
+  little. The worker says under EVIDENCE which kind of red it got (T12 retro: B3a, B4 and B5 gave compile reds only).
+- **A `gw-reviewer` cannot create files:** its brief says "reply with the findings; the main session writes the findings
+  file" (T12 retro).

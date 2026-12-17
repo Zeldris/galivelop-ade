@@ -28,9 +28,11 @@ use gvade_core::git::session_merge::{
 };
 use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
 use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
+use gvade_core::github::Cancel;
 use gvade_core::session::cleanup::{
-    CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, forget_refusal,
-    list_unrecorded, removal_refusals, remove, remove_forced, status,
+    CleanupStatus, ForgetOutcome, Merged, PullRemoval, Refusal, RemoveOutcome, Unrecorded, forget,
+    forget_refusal, list_unrecorded, removal_refusals, remove, remove_forced, remove_with_pulls,
+    status,
 };
 use gvade_core::session::lock::{
     StaleLock, UnlockOutcome, lock_reason, locked_worktrees, stale_locks, unlock_stale,
@@ -55,6 +57,14 @@ use gvade_core::workspace::Workspace;
 
 use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustProof, TrustStore};
 
+use crate::github::{GithubModel, Inputs, Key, ReadJob, ReadResult};
+use crate::github_create::{
+    CreateJob, CreateModel, Done as CreateDone, Field as CreateField, PrefillJob,
+};
+use crate::github_login::{Dialog, Login, LoginJob};
+use crate::github_pulls::{
+    ClosedJob, ClosedResult, DetailJob, DetailResult, PullsModel, PullsShown, merged_pull_number,
+};
 use crate::sessions::{
     self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
 };
@@ -477,6 +487,21 @@ pub struct Job {
     work: Work,
 }
 
+impl Job {
+    /// Whether this job reads GitHub, not the disk.
+    pub fn is_github(&self) -> bool {
+        matches!(
+            self.work,
+            Work::Github(_)
+                | Work::GithubLogin(_)
+                | Work::GithubClosed(_)
+                | Work::GithubDetail(_)
+                | Work::GithubCreate(_)
+                | Work::GithubPrefill(_)
+        )
+    }
+}
+
 enum Work {
     /// Looks again at one workspace: whether it is there, its head, its tree and its open file.
     Scan {
@@ -532,6 +557,18 @@ enum Work {
         root: PathBuf,
         store: Arc<TrustStore>,
     },
+    /// Reads GitHub for a workspace: who is signed in, its pull requests and the CI (T12).
+    Github(Box<ReadJob>),
+    /// Runs `gh auth login --web` until it ends or is cancelled (T12 B2).
+    GithubLogin(Box<LoginJob>),
+    /// Reads the Closed list of the Pull requests view (T12 B3a).
+    GithubClosed(Box<ClosedJob>),
+    /// Reads one pull request of the Pull requests view (T12 B3b).
+    GithubDetail(Box<DetailJob>),
+    /// Creates the pull request of the form (T12 B4).
+    GithubCreate(Box<CreateJob>),
+    /// Reads the create form's prefill (T12 B4).
+    GithubPrefill(Box<PrefillJob>),
     /// Records the list the trust dialog showed.
     GitRecord {
         root: PathBuf,
@@ -567,6 +604,8 @@ enum Work {
         root: PathBuf,
         ticket: u64,
         records: Vec<SessionRecord>,
+        /// Where to ask GitHub about branches git does not find merged.
+        pulls: crate::github_pulls::PullSource,
     },
     /// Removes an ended session's worktree and branch; `forced` only after the person confirmed it.
     Remove {
@@ -575,6 +614,8 @@ enum Work {
         ticket: u64,
         /// The shell of the session's terminal, ended before the worktree is touched (Q-300).
         ended: Option<u32>,
+        /// Where to ask GitHub whether the branch was merged by a pull request (a plain removal only).
+        pulls: crate::github_pulls::PullSource,
     },
     /// Drops git's entry of an ended session whose worktree folder is gone (the record goes after it).
     Forget {
@@ -615,6 +656,8 @@ pub struct CleanupRow {
     pub gone: bool,
     /// Whether its worktree is there to show its changes.
     pub has_worktree: bool,
+    /// The merged pull request that makes the branch count as merged (T12 B5), when git alone says "not merged".
+    pub pull: Option<u64>,
 }
 
 /// The cleanup view of one workspace.
@@ -643,6 +686,41 @@ pub struct Cleanup {
 pub struct Outcome(Answer);
 
 enum Answer {
+    /// How a login ended, for the login of `ticket`.
+    GithubLogin {
+        ticket: u64,
+        result: Result<(), gvade_core::github::LoginError>,
+    },
+    /// What a GitHub read found, for the read of `ticket` of the workspace at `root`.
+    Github {
+        root: PathBuf,
+        ticket: u64,
+        result: Box<ReadResult>,
+    },
+    /// The Closed list of the workspace at `root`, for the read of `ticket`.
+    GithubClosed {
+        root: PathBuf,
+        ticket: u64,
+        result: Box<ClosedResult>,
+    },
+    /// One pull request's detail of the workspace at `root`, for the read of `ticket`.
+    GithubDetail {
+        root: PathBuf,
+        ticket: u64,
+        result: Box<DetailResult>,
+    },
+    /// What the creation of the root's form found, for the job of `ticket`.
+    GithubCreate {
+        root: PathBuf,
+        ticket: u64,
+        done: Box<CreateDone>,
+    },
+    /// The root's form prefill, for the read of `ticket`.
+    GithubPrefill {
+        root: PathBuf,
+        ticket: u64,
+        prefill: Box<gvade_core::github::create::Prefill>,
+    },
     GitDone {
         root: PathBuf,
         ticket: u64,
@@ -716,6 +794,8 @@ enum Answer {
         forced: bool,
         ticket: u64,
         result: Result<RemoveOutcome, String>,
+        /// Why `git branch -d` refused after the worktree went, so the branch stays.
+        kept: Option<String>,
     },
     Unlocked {
         root: PathBuf,
@@ -828,6 +908,46 @@ impl Job {
                 folder,
                 round,
             },
+            Work::Github(job) => {
+                let (root, ticket, result) = job.run();
+                Answer::Github {
+                    root,
+                    ticket,
+                    result,
+                }
+            }
+            Work::GithubClosed(job) => {
+                let (root, ticket, result) = job.run();
+                Answer::GithubClosed {
+                    root,
+                    ticket,
+                    result,
+                }
+            }
+            Work::GithubDetail(job) => {
+                let (root, ticket, _number, result) = job.run();
+                Answer::GithubDetail {
+                    root,
+                    ticket,
+                    result,
+                }
+            }
+            Work::GithubCreate(job) => {
+                let (root, ticket, done) = job.run();
+                Answer::GithubCreate { root, ticket, done }
+            }
+            Work::GithubPrefill(job) => {
+                let (root, ticket, prefill) = job.run();
+                Answer::GithubPrefill {
+                    root,
+                    ticket,
+                    prefill,
+                }
+            }
+            Work::GithubLogin(job) => {
+                let (ticket, result) = job.run();
+                Answer::GithubLogin { ticket, result }
+            }
             Work::Presences { state, round } => Answer::Presences {
                 found: state.presences(git),
                 round,
@@ -881,22 +1001,40 @@ impl Job {
                 root,
                 ticket,
                 records,
+                pulls,
             } => {
                 let git = GitCli::default();
+                let mut asking = None;
                 let rows = records
                     .iter()
                     .filter(|record| record.ended.is_some())
-                    .map(|record| CleanupRow {
-                        id: record.id.clone(),
-                        name: record.name.clone(),
-                        branch: record.branch.clone(),
-                        base: record
-                            .base_branch
-                            .clone()
-                            .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
-                        status: status(&git, record).map_err(|error| strings::git_error(&error)),
-                        gone: matches!(record.worktree.try_exists(), Ok(false)),
-                        has_worktree: record.worktree.is_dir(),
+                    .map(|record| {
+                        let mut status =
+                            status(&git, record).map_err(|error| strings::git_error(&error));
+                        // Only a branch git does not find merged is asked about, and GitHub is looked for once.
+                        let mut pull = None;
+                        if status.as_ref().is_ok_and(|got| got.merged == Merged::No) {
+                            let found = asking.get_or_insert_with(|| pulls.resolve(&root));
+                            pull = found
+                                .as_ref()
+                                .and_then(|found| merged_pull_number(&git, record, found));
+                            if let (Some(_), Ok(got)) = (pull, status.as_mut()) {
+                                got.merged = Merged::Yes;
+                            }
+                        }
+                        CleanupRow {
+                            id: record.id.clone(),
+                            name: record.name.clone(),
+                            branch: record.branch.clone(),
+                            base: record
+                                .base_branch
+                                .clone()
+                                .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
+                            status,
+                            gone: matches!(record.worktree.try_exists(), Ok(false)),
+                            has_worktree: record.worktree.is_dir(),
+                            pull,
+                        }
                     })
                     .collect();
                 Answer::Cleaned {
@@ -913,12 +1051,20 @@ impl Job {
                 forced,
                 ticket,
                 ended,
-            } => Answer::Removal {
-                result: removal(&record, forced, ended),
-                record,
-                forced,
-                ticket,
-            },
+                pulls,
+            } => {
+                let (result, kept) = match removal(&record, forced, ended, &pulls) {
+                    Ok((outcome, kept)) => (Ok(outcome), kept),
+                    Err(error) => (Err(error), None),
+                };
+                Answer::Removal {
+                    result,
+                    kept,
+                    record,
+                    forced,
+                    ticket,
+                }
+            }
             Work::Forget {
                 record,
                 ticket,
@@ -1295,6 +1441,14 @@ pub struct Model {
     git_ask: Option<(PathBuf, Box<TrustShown>, TrustDialog)>,
     /// The git jobs, one per workspace; they outlive a close of it.
     git_jobs: Jobs,
+    /// What GitHub says of each workspace (T12).
+    github: GithubModel,
+    /// The Pull requests view of each workspace (T12 B3a).
+    pulls: PullsModel,
+    create: CreateModel,
+    /// The GitHub dialog (state of the workspace, login), when open (T12 B2).
+    github_dialog: Option<Dialog>,
+    login_tickets: u64,
     /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
     exit_discard: Option<u64>,
     changes_epoch: u64,
@@ -1511,6 +1665,11 @@ impl Model {
             trust_ask: None,
             git_ask: None,
             git_jobs: Jobs::new(),
+            github: GithubModel::default(),
+            pulls: PullsModel::default(),
+            create: CreateModel::default(),
+            github_dialog: None,
+            login_tickets: 0,
             exit_discard: None,
             sessions: BTreeMap::new(),
             presences: BTreeMap::new(),
@@ -1548,6 +1707,7 @@ impl Model {
         for root in roots {
             model.add_session(&root, Status::Loading);
             model.queue_scan(&root);
+            model.github.want(&root);
         }
         if model.sessions.is_empty() {
             model.show_welcome();
@@ -1631,6 +1791,32 @@ impl Model {
     /// Takes in the answer of a job.
     pub fn apply(&mut self, outcome: Outcome) {
         match outcome.0 {
+            Answer::Github {
+                root,
+                ticket,
+                result,
+            } => self.github_done(&root, ticket, *result),
+            Answer::GithubClosed {
+                root,
+                ticket,
+                result,
+            } => self.pulls_closed_done(&root, ticket, *result),
+            Answer::GithubDetail {
+                root,
+                ticket,
+                result,
+            } => self.pulls_detail_done(&root, ticket, *result),
+            Answer::GithubCreate { root, ticket, done } => self.create_done(&root, ticket, *done),
+            Answer::GithubPrefill {
+                root,
+                ticket,
+                prefill,
+            } => {
+                let current = self.github_inputs(&root).map(|inputs| inputs.key.branch);
+                self.create
+                    .finish_prefill(&root, ticket, *prefill, current.as_ref());
+            }
+            Answer::GithubLogin { ticket, result } => self.login_done(ticket, result),
             Answer::GitDone {
                 root,
                 ticket,
@@ -1750,7 +1936,8 @@ impl Model {
                 forced,
                 ticket,
                 result,
-            } => self.removed(&record, forced, ticket, result),
+                kept,
+            } => self.removed(&record, forced, ticket, result, kept),
             Answer::Unlocked {
                 root,
                 ticket,
@@ -1808,6 +1995,7 @@ impl Model {
         }
         self.screen = Screen::Workspace;
         self.queue_scan(&root);
+        self.github.want(&root);
         self.save();
         Ok(())
     }
@@ -1941,6 +2129,11 @@ impl Model {
         );
         self.requests.clear();
         self.end_terminals();
+        // The login child runs in its own process group and GitHub reads in their own: they would outlive the window.
+        self.close_github_dialog();
+        self.github.cancel_all();
+        self.pulls.cancel_all();
+        self.create.cancel_all();
         self.exiting = false;
         // A start held back by the trust dialog owns a locked worktree and a branch: they go before the window does.
         if let Some(ask) = self.trust_ask.take() {
@@ -1961,6 +2154,9 @@ impl Model {
         if self.sessions.remove(root).is_none() {
             return;
         }
+        self.github.forget(root);
+        self.pulls.forget(root);
+        self.create.forget(root);
         let ids: Vec<String> = self
             .state
             .sessions()
@@ -2003,6 +2199,10 @@ impl Model {
         self.drop_stale_pane();
         if self.sessions.is_empty() {
             self.show_welcome();
+        } else if let Some(active) = self.state.active_workspace().map(Path::to_path_buf) {
+            // The workspace now shown reads GitHub as a switch to it would.
+            self.github.want(&active);
+            self.github_start(&active);
         }
         self.save();
     }
@@ -2014,6 +2214,458 @@ impl Model {
             self.drop_stale_dialog();
             self.drop_stale_pane();
             self.show_active();
+        }
+    }
+
+    /// What GitHub says of the active workspace.
+    pub fn github(&self) -> Option<&crate::github::RootGithub> {
+        self.github.of(self.state.active_workspace()?)
+    }
+
+    /// Reads GitHub again for the active workspace (the header's button; F5 and the window's focus do it through
+    /// [`Self::refresh`]). With a read on its way, another follows it.
+    pub fn github_refresh(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.github.want(&root);
+            self.github_start(&root);
+        }
+    }
+
+    /// Ends the GitHub read of the active workspace that is on its way; what was read stays.
+    pub fn github_cancel(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.github.cancel(&root);
+        }
+    }
+
+    /// Opens or closes the list of the CI's checks.
+    pub fn toggle_ci_list(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.github.toggle_ci(&root);
+        }
+    }
+
+    /// The Pull requests view of the active workspace, when it has been opened.
+    pub fn pulls(&self) -> Option<&crate::github_pulls::RootPulls> {
+        self.pulls.of(self.state.active_workspace()?)
+    }
+
+    /// Shows the Pull requests view in the place of the file view; the Open list is the one GitHub's read holds.
+    pub fn open_pulls_view(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        if let Some(session) = self.ready() {
+            session.changes_requested = false;
+        }
+        self.pulls.set_open(&root, true);
+        // What a workspace in the background could not read is read now.
+        self.pulls_reread(&root);
+        // With a pull request of the branch (the header's "PR #n"), it opens selected.
+        let own = self
+            .github
+            .of(&root)
+            .and_then(|github| github.branch_pull.data.as_ref())
+            .and_then(|pull| pull.as_ref())
+            .map(|pull| pull.number);
+        if let Some(number) = own {
+            self.select_pull(Some(number));
+        }
+    }
+
+    /// Shows the detail of pull request `number`, or none (Back); it is read at once. A pull request chosen takes
+    /// the form's place (what was typed stays).
+    pub fn select_pull(&mut self, number: Option<u64>) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        if number.is_some() {
+            self.create.hide(&root);
+        }
+        self.pulls.select(&root, number);
+        self.pulls_detail_start(&root);
+    }
+
+    /// Starts the reads the open view of `root` is missing (the Closed list, the detail); a read that is already on
+    /// its way for the same branch starts nothing.
+    fn pulls_reread(&mut self, root: &Path) {
+        let Some(one) = self.pulls.of(root).filter(|one| one.open) else {
+            return;
+        };
+        if one.shown == PullsShown::Closed {
+            self.pulls_closed_start(root);
+        }
+        self.pulls_detail_start(root);
+    }
+
+    fn pulls_detail_start(&mut self, root: &Path) {
+        let Some(inputs) = self.github_inputs(root) else {
+            return;
+        };
+        if let Some(job) = self.pulls.begin_detail(root, inputs.key, self.github.gh()) {
+            self.queue(Work::GithubDetail(Box::new(job)));
+        }
+    }
+
+    fn pulls_detail_done(&mut self, root: &Path, ticket: u64, result: DetailResult) {
+        let current = self.github_inputs(root).map(|inputs| inputs.key);
+        if self
+            .pulls
+            .finish_detail(root, ticket, result, current.as_ref(), SystemTime::now())
+        {
+            self.pulls_detail_start(root);
+        }
+    }
+
+    /// The create form of the active workspace, when it has been opened.
+    pub fn create_form(&self) -> Option<&crate::github_create::Form> {
+        self.create.of(self.state.active_workspace()?)
+    }
+
+    /// What the form's refusals are judged on: the checkout's branch, trust and upstream. `None` without a
+    /// branch (a detached `HEAD`) or before the git state is read.
+    pub fn create_facts(&self) -> Option<gvade_core::github::create::Facts> {
+        let root = self.state.active_workspace()?;
+        let git = self.sessions.get(root)?.git.as_ref()?;
+        let status = git.status.as_ref().ok()?;
+        let gvade_core::git::Head::Branch(branch) = &status.head else {
+            return None;
+        };
+        Some(gvade_core::github::create::Facts {
+            root: root.to_path_buf(),
+            branch: branch.clone(),
+            trusted: git.trusted,
+            upstream: status.upstream.clone(),
+            default_branch: String::new(),
+            origin_branches: Vec::new(),
+            last_base: None,
+        })
+    }
+
+    /// Shows the create form where the detail is; it starts with the branch's prefill.
+    pub fn open_create_form(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        let branch = self.github_inputs(&root).map(|inputs| inputs.key.branch);
+        let Some(branch) = branch else {
+            return;
+        };
+        self.pulls.set_open(&root, true);
+        if let Some(job) = self.create.open(&root, branch) {
+            self.queue(Work::GithubPrefill(Box::new(job)));
+        }
+    }
+
+    /// Hides the form (Back); what was typed stays.
+    pub fn close_create_form(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.create.hide(&root);
+        }
+    }
+
+    pub fn set_create_field(&mut self, field: CreateField, text: String) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.create.set(&root, field, text);
+        }
+    }
+
+    pub fn toggle_create_draft(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.create.toggle_draft(&root);
+        }
+    }
+
+    /// Create: starts the creation, once, unless something is known to refuse it.
+    pub fn create_pull(&mut self) {
+        let (Some(root), Some(facts)) = (
+            self.state.active_workspace().map(Path::to_path_buf),
+            self.create_facts(),
+        ) else {
+            return;
+        };
+        // The checkout moved to another branch since the form was opened: the form starts again for this one
+        // instead of creating with the old branch's text.
+        if self
+            .create
+            .of(&root)
+            .is_some_and(|form| !form.is_for(&facts.branch))
+        {
+            self.open_create_form();
+            return;
+        }
+        let gate = self.trust.clone();
+        if let Some(job) = self.create.begin(&root, facts, gate, self.github.gh()) {
+            self.queue(Work::GithubCreate(Box::new(job)));
+        }
+    }
+
+    /// The person confirmed what a guard asked: the command the guards saw runs.
+    pub fn confirm_create(&mut self) {
+        let (Some(root), Some(facts)) = (
+            self.state.active_workspace().map(Path::to_path_buf),
+            self.create_facts(),
+        ) else {
+            return;
+        };
+        let gate = self.trust.clone();
+        if let Some(job) = self
+            .create
+            .begin_confirmed(&root, facts, gate, self.github.gh())
+        {
+            self.queue(Work::GithubCreate(Box::new(job)));
+        }
+    }
+
+    /// The person declined what a guard asked: nothing runs.
+    pub fn decline_create(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.create.decline(&root);
+        }
+    }
+
+    /// The branch `root`'s checkout is on, whether or not the workspace is the active one: `None` without a git
+    /// state, `Some(None)` on a detached `HEAD`.
+    fn checkout_branch(&self, root: &Path) -> Option<Option<String>> {
+        let status = self
+            .sessions
+            .get(root)?
+            .git
+            .as_ref()?
+            .status
+            .as_ref()
+            .ok()?;
+        Some(match &status.head {
+            gvade_core::git::Head::Branch(name) => Some(name.clone()),
+            gvade_core::git::Head::Detached(_) => None,
+        })
+    }
+
+    fn create_done(&mut self, root: &Path, ticket: u64, done: CreateDone) {
+        // The workspace may have gone to the background meanwhile: its answer still counts, on its own branch.
+        let current = self.checkout_branch(root);
+        let Some(created) = self.create.finish(root, ticket, done, current.as_ref()) else {
+            return;
+        };
+        // The new pull request opens in the detail pane and the Open list is read again.
+        self.pulls.select(root, Some(created.number));
+        self.pulls_detail_start(root);
+        self.github.want(root);
+        self.github_start(root);
+    }
+
+    /// Leaves the Pull requests view for the file view.
+    pub fn close_pulls_view(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.pulls.set_open(&root, false);
+        }
+    }
+
+    /// Switches the view's list. The Closed one is read on every switch to it; what it held stays shown meanwhile.
+    pub fn set_pulls_shown(&mut self, shown: PullsShown) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        self.pulls.set_shown(&root, shown);
+        if shown == PullsShown::Closed {
+            self.pulls_closed_start(&root);
+        }
+    }
+
+    /// Reads the shown list again: the Open one with GitHub's read, the Closed one with its own.
+    pub fn pulls_refresh(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        match self.pulls.of(&root).map(|one| one.shown) {
+            Some(PullsShown::Closed) => self.pulls_closed_start(&root),
+            _ => self.github_refresh(),
+        }
+        self.pulls_detail_start(&root);
+    }
+
+    fn pulls_closed_start(&mut self, root: &Path) {
+        let Some(inputs) = self.github_inputs(root) else {
+            return;
+        };
+        if let Some(job) = self.pulls.begin(root, inputs.key, self.github.gh()) {
+            self.queue(Work::GithubClosed(Box::new(job)));
+        }
+    }
+
+    fn pulls_closed_done(&mut self, root: &Path, ticket: u64, result: ClosedResult) {
+        let current = self.github_inputs(root).map(|inputs| inputs.key);
+        if self
+            .pulls
+            .finish(root, ticket, result, current.as_ref(), SystemTime::now())
+        {
+            self.pulls_closed_start(root);
+        }
+    }
+
+    /// The GitHub dialog, when open.
+    pub fn github_dialog(&self) -> Option<&Dialog> {
+        self.github_dialog.as_ref()
+    }
+
+    /// Opens the GitHub dialog: what is wrong with GitHub for this workspace and the login where it applies.
+    pub fn open_github_dialog(&mut self) {
+        if self.github_dialog.is_none() {
+            self.github_dialog = Some(Dialog::default());
+        }
+    }
+
+    /// Closes the dialog; a login that runs is ended (Esc and Cancel).
+    pub fn close_github_dialog(&mut self) {
+        if let Some(login) = self.github_dialog.take().and_then(|dialog| dialog.login) {
+            login.cancel();
+        }
+    }
+
+    /// Escape on the dialog: the CI list drawn over it takes the press for itself, so one Escape closes one.
+    pub fn escape_github_dialog(&mut self) {
+        if !self.github().is_some_and(|github| github.ci_open) {
+            self.close_github_dialog();
+        }
+    }
+
+    /// Ticks or unticks "use this login for git push and fetch too"; it counts from the next login.
+    pub fn toggle_login_git(&mut self) {
+        if let Some(dialog) = &mut self.github_dialog {
+            dialog.git_option = !dialog.git_option;
+        }
+    }
+
+    /// Starts the login: only while the dialog is open, none runs, and `gh` was not found missing.
+    pub fn start_login(&mut self) {
+        let missing = self.github().is_some_and(|github| github.gh_missing);
+        let Some(dialog) = self.github_dialog.as_mut() else {
+            return;
+        };
+        if missing || dialog.login.as_ref().is_some_and(Login::running) {
+            return;
+        }
+        self.login_tickets += 1;
+        let (login, job) = Login::start(self.login_tickets, dialog.git_option, self.github.gh());
+        dialog.login = Some(login);
+        self.queue(Work::GithubLogin(Box::new(job)));
+    }
+
+    /// Ends the running login and goes back to the dialog's state text; its answer is dropped.
+    pub fn cancel_login(&mut self) {
+        if let Some(dialog) = &mut self.github_dialog
+            && let Some(login) = dialog.login.take()
+        {
+            login.cancel();
+        }
+    }
+
+    /// The running login printed its code and the model does not hold it yet (the app's tick asks).
+    pub fn login_code_ready(&self) -> bool {
+        self.github_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.login.as_ref())
+            .is_some_and(Login::code_ready)
+    }
+
+    /// Takes in the code the login printed.
+    pub fn login_poll(&mut self) {
+        if let Some(login) = self
+            .github_dialog
+            .as_mut()
+            .and_then(|dialog| dialog.login.as_mut())
+        {
+            login.poll();
+        }
+    }
+
+    fn login_done(&mut self, ticket: u64, result: Result<(), gvade_core::github::LoginError>) {
+        let Some(login) = self
+            .github_dialog
+            .as_mut()
+            .and_then(|dialog| dialog.login.as_mut())
+            .filter(|login| login.ticket == ticket)
+        else {
+            return;
+        };
+        login.poll();
+        if login.finish(result) {
+            // Who is signed in changed: read GitHub again.
+            self.github_refresh();
+        }
+    }
+
+    /// Uses `gh` instead of the one on `PATH` (tests).
+    pub fn set_gh(&mut self, gh: gvade_core::github::Gh) {
+        self.github.set_gh(gh);
+    }
+
+    /// Whether the CI of the active workspace is pending and due for another look (Q-317): the app asks on its
+    /// tick, with whether the window has the focus.
+    pub fn github_due(&self, now: std::time::Instant, focused: bool) -> bool {
+        self.state.active_workspace().is_some_and(|root| {
+            self.github.due(root, now, focused) || self.github.push_window_closed(root, now)
+        })
+    }
+
+    /// The tick's reading of a pending CI.
+    pub fn github_poll(&mut self, now: std::time::Instant, focused: bool) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            // The two minutes after a push ran out: this write draws the header again without "CI pending".
+            self.github.close_push_window(&root, now);
+            if self.github.due(&root, now, focused) {
+                self.github_refresh();
+            }
+        }
+    }
+
+    /// What a read of `root` depends on, when it is the active workspace and its git state is read.
+    fn github_inputs(&self, root: &Path) -> Option<Inputs> {
+        if self.state.active_workspace() != Some(root) {
+            return None;
+        }
+        let open = self.sessions.get(root)?;
+        let git = open.git.as_ref()?;
+        let status = git.status.as_ref().ok()?;
+        let branch = match &status.head {
+            gvade_core::git::Head::Branch(name) => Some(name.clone()),
+            gvade_core::git::Head::Detached(_) => None,
+        };
+        // Only the branch's own upstream, `origin/<branch>`, counts as pushed (as `gvade_core`'s create says).
+        let upstream = status
+            .upstream
+            .as_ref()
+            .filter(|upstream| !upstream.gone)
+            .map(|upstream| upstream.name.clone())
+            .filter(|name| crate::github::own_upstream(branch.as_deref(), Some(name)));
+        Some(Inputs {
+            key: Key { branch, upstream },
+            trusted: git.trusted,
+            workflow: matches!(&open.status, Status::Ready(workspace) if workspace.uses_workflow),
+        })
+    }
+
+    fn github_start(&mut self, root: &Path) {
+        let Some(inputs) = self.github_inputs(root) else {
+            return;
+        };
+        if let Some(job) = self.github.begin(root, inputs) {
+            self.queue(Work::Github(Box::new(job)));
+        }
+    }
+
+    fn github_done(&mut self, root: &Path, ticket: u64, result: ReadResult) {
+        let current = self.github_inputs(root).map(|inputs| inputs.key);
+        let restart = self.github.finish(
+            root,
+            ticket,
+            result,
+            current.as_ref(),
+            std::time::Instant::now(),
+            SystemTime::now(),
+        );
+        if restart {
+            self.github_start(root);
         }
     }
 
@@ -2037,6 +2689,11 @@ impl Model {
         if !self.sessions.is_empty() {
             self.screen = Screen::Workspace;
             self.save();
+            if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+                self.github.want(&root);
+                self.github_start(&root);
+                self.pulls_reread(&root);
+            }
         }
     }
 
@@ -2063,11 +2720,13 @@ impl Model {
             self.changes_epoch += 1;
             return;
         };
+        self.github.want(&root);
         self.refresh_workspace(&root);
     }
 
     /// [`Self::refresh`] for the open workspace at `root`: its git state, tree and open file are read again. Every
-    /// job that changes a checkout ends by calling this.
+    /// job that changes a checkout ends by calling this. It does not read GitHub: only opening, switching,
+    /// [`Self::refresh`] and a push do (T12 done-when 12).
     pub fn refresh_workspace(&mut self, root: &Path) {
         self.changes_epoch += 1;
         match self.sessions.get_mut(root) {
@@ -2340,6 +2999,10 @@ impl Model {
                     });
                 }
                 GitDone::Ended(failure, undoable) => {
+                    if failure.is_none() && matches!(action, GitAction::Push) {
+                        self.github.pushed(root, std::time::Instant::now());
+                        self.github.want(root);
+                    }
                     if failure.is_none() && matches!(action, GitAction::CommitLedger { .. }) {
                         // Merge is pressed again by the person: the offer is spent.
                         self.ledger_offer = None;
@@ -2416,6 +3079,7 @@ impl Model {
 
     /// Records that the person asked for the active workspace's Changes view.
     pub fn request_changes_view(&mut self) {
+        self.close_pulls_view();
         if let Some(session) = self.ready() {
             session.changes_requested = true;
         }
@@ -2655,6 +3319,7 @@ impl Model {
                 // A file asked for is shown where the Changes view was.
                 session.changes_requested = false;
                 session.show(read(&session.root, path.to_path_buf()));
+                self.close_pulls_view();
             }
             None => {}
         }
@@ -2847,6 +3512,9 @@ impl Model {
         if again {
             self.queue_scan(root);
         }
+        if self.github.wanted(root) {
+            self.github_start(root);
+        }
     }
 
     /// Starts a session off the UI thread: the job that [`Self::take_jobs`] hands over does the blocking work, and
@@ -3033,11 +3701,21 @@ impl Model {
             .filter(|record| record.workspace_root == root)
             .cloned()
             .collect();
+        let pulls = self.pull_source(&root);
         self.queue(Work::Cleanup {
             root,
             ticket,
             records,
+            pulls,
         });
+    }
+
+    /// The `gh` and repo the GitHub model holds for the workspace at `root`.
+    fn pull_source(&self, root: &Path) -> crate::github_pulls::PullSource {
+        crate::github_pulls::PullSource {
+            gh: self.github.gh(),
+            repo: self.github.of(root).and_then(|one| one.repo.data.clone()),
+        }
     }
 
     /// Closes the cleanup view.
@@ -3251,11 +3929,13 @@ impl Model {
         let record = Box::new(record.clone());
         let ended = self.session_terminal_pid(&record.worktree);
         self.removing = Some(id.to_owned());
+        let pulls = self.pull_source(&record.workspace_root);
         self.queue(Work::Remove {
             record,
             forced,
             ticket,
             ended,
+            pulls,
         });
     }
 
@@ -3266,6 +3946,7 @@ impl Model {
         forced: bool,
         ticket: u64,
         result: Result<RemoveOutcome, String>,
+        kept: Option<String>,
     ) {
         self.removing = None;
         let root = &record.workspace_root;
@@ -3277,7 +3958,13 @@ impl Model {
                 self.drop_stale_pane();
                 if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
                     view.rows.retain(|row| row.id != record.id);
+                    if let Some(reason) = &kept {
+                        view.refused = Some(strings::cleanup_branch_kept(&record.name, reason));
+                    }
                     self.load_cleanup();
+                } else if let Some(reason) = &kept {
+                    self.notices
+                        .push(strings::cleanup_branch_kept(&record.name, reason));
                 }
             }
             Ok(RemoveOutcome::Refused(reasons)) => {
@@ -3807,10 +4494,50 @@ fn removal(
     record: &SessionRecord,
     forced: bool,
     shell: Option<u32>,
-) -> Result<RemoveOutcome, String> {
+    pulls: &crate::github_pulls::PullSource,
+) -> Result<(RemoveOutcome, Option<String>), String> {
     let git = GitCli::default();
     let pid = std::process::id();
     let told = |error| strings::git_error(&error);
+    // A branch merged by a pull request (Q-318) goes the way of `remove_with_pulls`; when GitHub cannot be read, or
+    // git itself finds the branch merged, it is the plain removal.
+    // No `git status` here: it would read the worktree before the terminal check below does.
+    let asking = if forced {
+        None
+    } else {
+        pulls
+            .resolve(&record.workspace_root)
+            .filter(|asking| merged_pull_number(&git, record, asking).is_some())
+    };
+    if let Some(asking) = asking {
+        let kept = std::cell::RefCell::new(None);
+        let outcome = ending_first(
+            shell,
+            || {
+                // Everything but "not merged" still refuses, and another's lock before all.
+                let reasons: Vec<Refusal> = removal_refusals(&git, record, pid)
+                    .map_err(told)?
+                    .into_iter()
+                    .filter(|one| !matches!(one, Refusal::NotMerged))
+                    .collect();
+                if reasons.is_empty() {
+                    return Ok(None);
+                }
+                refused(&git, record, reasons).map(Some)
+            },
+            || match remove_with_pulls(&git, record, pid, &asking.0, &asking.1, &Cancel::new())
+                .map_err(told)?
+            {
+                PullRemoval::Removed => Ok(RemoveOutcome::Removed),
+                PullRemoval::BranchKept { reason } => {
+                    *kept.borrow_mut() = Some(reason);
+                    Ok(RemoveOutcome::Removed)
+                }
+                PullRemoval::Refused(reasons) => refused(&git, record, reasons),
+            },
+        )?;
+        return Ok((outcome, kept.into_inner()));
+    }
     ending_first(
         shell,
         || {
@@ -3834,6 +4561,7 @@ fn removal(
             }
         },
     )
+    .map(|outcome| (outcome, None))
 }
 
 /// Drops git's entry of a worktree whose folder is gone, once the session's terminal `shell` is ended.

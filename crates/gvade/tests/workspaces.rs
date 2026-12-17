@@ -700,6 +700,10 @@ fn the_folded_strip_shows_initials_with_name_and_branch_in_a_tooltip() {
 
     assert!(!shows(&runner, "topic"));
     hover(&mut runner, entry.centre());
+    // The branch of the other workspace may still be being read when the tooltip opens.
+    wait(&mut runner, "the tooltip's branch", |runner| {
+        shows(runner, "topic")
+    });
     // The header shows `beta`, the active one, so these labels are the tooltip's.
     let name = labels(&runner, "galivelop-ade");
     let head = labels(&runner, "topic");

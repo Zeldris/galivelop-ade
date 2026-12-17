@@ -21,6 +21,9 @@ pub mod contrast;
 /// Git through the `git` binary.
 pub mod git;
 
+/// GitHub through the person's `gh`, never through an HTTP client of our own (ADR 0008, T12).
+pub mod github;
+
 /// Answering a question of a repo's workflow questions file.
 pub mod questions;
 
