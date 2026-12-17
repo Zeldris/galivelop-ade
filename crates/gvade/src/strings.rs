@@ -1557,3 +1557,64 @@ pub fn commits_from_merge_base(gone: bool) -> &'static str {
         "The session base is not an ancestor of HEAD: commits listed from the merge base"
     }
 }
+
+// The create form of the Pull requests view (T12 B4).
+pub const PULL_NEW: &str = "New pull request";
+pub const PULL_NEW_NAME: &str = "Open the form for a new pull request";
+pub const PULL_FORM: &str = "New pull request form";
+pub const PULL_FORM_TITLE: &str = "Title";
+pub const PULL_FORM_BODY: &str = "Description";
+pub const PULL_FORM_BASE: &str = "Base branch";
+pub const PULL_FORM_DRAFT: &str = "Draft pull request";
+pub const PULL_FORM_BACK: &str = "Back";
+pub const PULL_FORM_CREATE: &str = "Create";
+pub const PULL_FORM_CREATE_NAME: &str = "Create the pull request";
+pub const PULL_FORM_PUSH_NAME: &str = "Push the branch";
+pub const PULL_FORM_TRUST_NAME: &str = "Trust the workspace";
+pub const PULL_FORM_CREATING: &str = "Creating the pull request\u{2026}";
+pub const PULL_FORM_PREFILLING: &str = "Reading the branch\u{2026}";
+pub const PULL_FORM_CONFIRM: &str = "Confirm and create";
+pub const PULL_FORM_CANCEL_CONFIRM: &str = "Do not create";
+pub const PULL_FORM_TRUST: &str = "Trust this workspace\u{2026}";
+pub const PULL_FORM_PUSH: &str = "Push";
+pub const PULL_FORM_UNTRUSTED: &str =
+    "The workspace is not trusted: trust it before a pull request is created";
+
+/// The button of the draft box, ticked or not.
+pub fn pull_form_draft(on: bool) -> String {
+    format!(
+        "{} {PULL_FORM_DRAFT}",
+        if on { "\u{2611}" } else { "\u{2610}" }
+    )
+}
+
+/// Why Create is disabled while commits are not on `origin`.
+pub fn pull_form_unpushed(count: usize) -> String {
+    match count {
+        1 => "1 commit is not pushed: push it before creating the pull request".to_owned(),
+        n => format!("{n} commits are not pushed: push them before creating the pull request"),
+    }
+}
+
+/// Why Create is disabled while the branch has no upstream of its own on `origin`.
+pub const PULL_FORM_NOT_PUSHED: &str =
+    "The branch is not on origin: push it before creating the pull request";
+
+/// What a refusal or a failure of the creation says; nothing was created.
+pub fn pull_form_failed(why: &str) -> String {
+    format!("No pull request was created: {why}")
+}
+
+/// What a guard that asks wants the person to confirm.
+pub fn pull_form_guard_ask(guard: &str, message: &str) -> String {
+    format!("The guard `{guard}` asks before this runs: {message}")
+}
+
+/// The command the guards saw, shown before it is confirmed.
+pub fn pull_form_command(command: &str) -> String {
+    format!("Command: {command}")
+}
+
+/// Said in the form when the checkout has no branch.
+pub const PULL_FORM_DETACHED: &str =
+    "No branch is checked out: switch to a branch to create a pull request";

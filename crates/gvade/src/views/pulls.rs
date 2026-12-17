@@ -12,6 +12,7 @@ use gvade_core::tokens::{
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::header::GIT_MENU_CORTE_ANCHO;
+use super::pull_form::PullForm;
 use super::widgets::{action, scroll};
 use crate::github_pulls::{PullsShown, ordered, pull_page};
 use crate::model::Model;
@@ -362,6 +363,10 @@ impl Component for PullsView {
                 })
                 .named(strings::PULLS_REFRESH_NAME.to_owned()),
             )
+            .child(
+                action(strings::PULL_NEW, move || model.write().open_create_form())
+                    .named(strings::PULL_NEW_NAME.to_owned()),
+            )
             .child(action(strings::PULLS_BACK, move || {
                 model.write().close_pulls_view()
             }));
@@ -410,7 +415,14 @@ impl Component for PullsView {
                 model,
             )
         });
-        // Under 1200 px one pane at a time: the detail replaces the list.
+        // The create form takes the detail's place.
+        let creating = view.is_some() && read.create_form().is_some_and(|form| form.open);
+        let detail = if creating {
+            Some(PullForm { narrow: !wide }.into_element())
+        } else {
+            detail.map(IntoElement::into_element)
+        };
+        // Under 1200 px one pane at a time: the detail (or the form) replaces the list.
         if !wide && let Some(detail) = detail {
             return rect().expanded().child(detail);
         }
@@ -433,6 +445,7 @@ impl Component for PullsView {
                             .width(ESPACIO_1),
                     )
                     .child(words(strings::PULLS_SELECT, LETRA_100, OSCURO.tinta_2))
+                    .into_element()
             })
         });
         // The bar spans both panes, so its buttons always have room.

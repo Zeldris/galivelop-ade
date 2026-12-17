@@ -119,6 +119,7 @@ fn request() -> Request {
         base: "main".into(),
         title: "a b".into(),
         body: "it's\nthe body".into(),
+        draft: false,
     }
 }
 

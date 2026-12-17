@@ -56,6 +56,9 @@ use gvade_core::workspace::Workspace;
 use gvade_core::trust::{Gate, GitGate, Shown as TrustShown, TrustProof, TrustStore};
 
 use crate::github::{GithubModel, Inputs, Key, ReadJob, ReadResult};
+use crate::github_create::{
+    CreateJob, CreateModel, Done as CreateDone, Field as CreateField, PrefillJob,
+};
 use crate::github_login::{Dialog, Login, LoginJob};
 use crate::github_pulls::{
     ClosedJob, ClosedResult, DetailJob, DetailResult, PullsModel, PullsShown,
@@ -487,7 +490,12 @@ impl Job {
     pub fn is_github(&self) -> bool {
         matches!(
             self.work,
-            Work::Github(_) | Work::GithubLogin(_) | Work::GithubClosed(_) | Work::GithubDetail(_)
+            Work::Github(_)
+                | Work::GithubLogin(_)
+                | Work::GithubClosed(_)
+                | Work::GithubDetail(_)
+                | Work::GithubCreate(_)
+                | Work::GithubPrefill(_)
         )
     }
 }
@@ -555,6 +563,10 @@ enum Work {
     GithubClosed(Box<ClosedJob>),
     /// Reads one pull request of the Pull requests view (T12 B3b).
     GithubDetail(Box<DetailJob>),
+    /// Creates the pull request of the form (T12 B4).
+    GithubCreate(Box<CreateJob>),
+    /// Reads the create form's prefill (T12 B4).
+    GithubPrefill(Box<PrefillJob>),
     /// Records the list the trust dialog showed.
     GitRecord {
         root: PathBuf,
@@ -688,6 +700,18 @@ enum Answer {
         root: PathBuf,
         ticket: u64,
         result: Box<DetailResult>,
+    },
+    /// What the creation of the root's form found, for the job of `ticket`.
+    GithubCreate {
+        root: PathBuf,
+        ticket: u64,
+        done: Box<CreateDone>,
+    },
+    /// The root's form prefill, for the read of `ticket`.
+    GithubPrefill {
+        root: PathBuf,
+        ticket: u64,
+        prefill: Box<gvade_core::github::create::Prefill>,
     },
     GitDone {
         root: PathBuf,
@@ -896,6 +920,18 @@ impl Job {
                     root,
                     ticket,
                     result,
+                }
+            }
+            Work::GithubCreate(job) => {
+                let (root, ticket, done) = job.run();
+                Answer::GithubCreate { root, ticket, done }
+            }
+            Work::GithubPrefill(job) => {
+                let (root, ticket, prefill) = job.run();
+                Answer::GithubPrefill {
+                    root,
+                    ticket,
+                    prefill,
                 }
             }
             Work::GithubLogin(job) => {
@@ -1373,6 +1409,7 @@ pub struct Model {
     github: GithubModel,
     /// The Pull requests view of each workspace (T12 B3a).
     pulls: PullsModel,
+    create: CreateModel,
     /// The GitHub dialog (state of the workspace, login), when open (T12 B2).
     github_dialog: Option<Dialog>,
     login_tickets: u64,
@@ -1594,6 +1631,7 @@ impl Model {
             git_jobs: Jobs::new(),
             github: GithubModel::default(),
             pulls: PullsModel::default(),
+            create: CreateModel::default(),
             github_dialog: None,
             login_tickets: 0,
             exit_discard: None,
@@ -1732,6 +1770,16 @@ impl Model {
                 ticket,
                 result,
             } => self.pulls_detail_done(&root, ticket, *result),
+            Answer::GithubCreate { root, ticket, done } => self.create_done(&root, ticket, *done),
+            Answer::GithubPrefill {
+                root,
+                ticket,
+                prefill,
+            } => {
+                let current = self.github_inputs(&root).map(|inputs| inputs.key.branch);
+                self.create
+                    .finish_prefill(&root, ticket, *prefill, current.as_ref());
+            }
             Answer::GithubLogin { ticket, result } => self.login_done(ticket, result),
             Answer::GitDone {
                 root,
@@ -2048,6 +2096,7 @@ impl Model {
         self.close_github_dialog();
         self.github.cancel_all();
         self.pulls.cancel_all();
+        self.create.cancel_all();
         self.exiting = false;
         // A start held back by the trust dialog owns a locked worktree and a branch: they go before the window does.
         if let Some(ask) = self.trust_ask.take() {
@@ -2070,6 +2119,7 @@ impl Model {
         }
         self.github.forget(root);
         self.pulls.forget(root);
+        self.create.forget(root);
         let ids: Vec<String> = self
             .state
             .sessions()
@@ -2184,11 +2234,15 @@ impl Model {
         }
     }
 
-    /// Shows the detail of pull request `number`, or none (Back); it is read at once.
+    /// Shows the detail of pull request `number`, or none (Back); it is read at once. A pull request chosen takes
+    /// the form's place (what was typed stays).
     pub fn select_pull(&mut self, number: Option<u64>) {
         let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
             return;
         };
+        if number.is_some() {
+            self.create.hide(&root);
+        }
         self.pulls.select(&root, number);
         self.pulls_detail_start(&root);
     }
@@ -2210,6 +2264,115 @@ impl Model {
         {
             self.pulls_detail_start(root);
         }
+    }
+
+    /// The create form of the active workspace, when it has been opened.
+    pub fn create_form(&self) -> Option<&crate::github_create::Form> {
+        self.create.of(self.state.active_workspace()?)
+    }
+
+    /// What the form's refusals are judged on: the checkout's branch, trust and upstream. `None` without a
+    /// branch (a detached `HEAD`) or before the git state is read.
+    pub fn create_facts(&self) -> Option<gvade_core::github::create::Facts> {
+        let root = self.state.active_workspace()?;
+        let git = self.sessions.get(root)?.git.as_ref()?;
+        let status = git.status.as_ref().ok()?;
+        let gvade_core::git::Head::Branch(branch) = &status.head else {
+            return None;
+        };
+        Some(gvade_core::github::create::Facts {
+            root: root.to_path_buf(),
+            branch: branch.clone(),
+            trusted: git.trusted,
+            upstream: status.upstream.clone(),
+            default_branch: String::new(),
+            origin_branches: Vec::new(),
+            last_base: None,
+        })
+    }
+
+    /// Shows the create form where the detail is; it starts with the branch's prefill.
+    pub fn open_create_form(&mut self) {
+        let Some(root) = self.state.active_workspace().map(Path::to_path_buf) else {
+            return;
+        };
+        let branch = self.github_inputs(&root).map(|inputs| inputs.key.branch);
+        let Some(branch) = branch else {
+            return;
+        };
+        self.pulls.set_open(&root, true);
+        if let Some(job) = self.create.open(&root, branch) {
+            self.queue(Work::GithubPrefill(Box::new(job)));
+        }
+    }
+
+    /// Hides the form (Back); what was typed stays.
+    pub fn close_create_form(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.create.hide(&root);
+        }
+    }
+
+    pub fn set_create_field(&mut self, field: CreateField, text: String) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.create.set(&root, field, text);
+        }
+    }
+
+    pub fn toggle_create_draft(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.create.toggle_draft(&root);
+        }
+    }
+
+    /// Create: starts the creation, once, unless something is known to refuse it.
+    pub fn create_pull(&mut self) {
+        let (Some(root), Some(facts)) = (
+            self.state.active_workspace().map(Path::to_path_buf),
+            self.create_facts(),
+        ) else {
+            return;
+        };
+        let gate = self.trust.clone();
+        if let Some(job) = self.create.begin(&root, facts, gate, self.github.gh()) {
+            self.queue(Work::GithubCreate(Box::new(job)));
+        }
+    }
+
+    /// The person confirmed what a guard asked: the command the guards saw runs.
+    pub fn confirm_create(&mut self) {
+        let (Some(root), Some(facts)) = (
+            self.state.active_workspace().map(Path::to_path_buf),
+            self.create_facts(),
+        ) else {
+            return;
+        };
+        let gate = self.trust.clone();
+        if let Some(job) = self
+            .create
+            .begin_confirmed(&root, facts, gate, self.github.gh())
+        {
+            self.queue(Work::GithubCreate(Box::new(job)));
+        }
+    }
+
+    /// The person declined what a guard asked: nothing runs.
+    pub fn decline_create(&mut self) {
+        if let Some(root) = self.state.active_workspace().map(Path::to_path_buf) {
+            self.create.decline(&root);
+        }
+    }
+
+    fn create_done(&mut self, root: &Path, ticket: u64, done: CreateDone) {
+        let current = self.github_inputs(root).map(|inputs| inputs.key.branch);
+        let Some(created) = self.create.finish(root, ticket, done, current.as_ref()) else {
+            return;
+        };
+        // The new pull request opens in the detail pane and the Open list is read again.
+        self.pulls.select(root, Some(created.number));
+        self.pulls_detail_start(root);
+        self.github.want(root);
+        self.github_start(root);
     }
 
     /// Leaves the Pull requests view for the file view.

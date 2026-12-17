@@ -17,6 +17,7 @@ use views::welcome::Welcome;
 use views::workspace::Workspace;
 
 pub mod github;
+pub mod github_create;
 pub mod github_login;
 pub mod github_pulls;
 pub mod model;

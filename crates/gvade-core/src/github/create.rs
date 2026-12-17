@@ -46,6 +46,8 @@ pub struct Request {
     pub base: String,
     pub title: String,
     pub body: String,
+    /// Opened as a draft: `--draft`, last.
+    pub draft: bool,
 }
 
 /// The base: the last one used here if `origin` still has it, else the default branch.
@@ -203,7 +205,11 @@ pub fn argv(repo: &Repo, head: &str, request: &Request) -> Vec<String> {
         "--body",
         &request.body,
     ];
-    words.iter().map(|w| (*w).to_owned()).collect()
+    let mut argv: Vec<String> = words.iter().map(|w| (*w).to_owned()).collect();
+    if request.draft {
+        argv.push("--draft".to_owned());
+    }
+    argv
 }
 
 /// `gh` and `argv` as one shell command line, each word in single quotes where it needs them.
@@ -224,7 +230,8 @@ pub fn shell_line(argv: &[String]) -> String {
         .join(" ")
 }
 
-fn refuse(facts: &Facts, request: &Request) -> Option<Refusal> {
+/// Why nothing would start, from what is known without a process (the form shows it while the person types).
+pub fn refuse(facts: &Facts, request: &Request) -> Option<Refusal> {
     if !facts.trusted {
         return Some(Refusal::NotTrusted);
     }

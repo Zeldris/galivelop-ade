@@ -14,6 +14,7 @@ pub mod keyboard;
 pub mod merge_box;
 pub mod new_session;
 pub mod panel_handle;
+pub mod pull_form;
 pub mod pulls;
 pub mod session_pane;
 pub mod sidebar;
