@@ -335,3 +335,40 @@ impl PullsModel {
         self.by_root.remove(root);
     }
 }
+
+/// What the cleanup view needs to ask GitHub whether a session branch was merged by a pull request (T12 B5): the
+/// `gh` and repo the GitHub model holds for the workspace. What is missing is found in the job, off the UI thread.
+#[derive(Debug, Clone, Default)]
+pub struct PullSource {
+    pub gh: Option<Gh>,
+    pub repo: Option<Repo>,
+}
+
+impl PullSource {
+    /// The `gh` and the repo to ask with, or `None` when either cannot be found (read as "not merged").
+    pub fn resolve(&self, root: &Path) -> Option<(Gh, Repo)> {
+        let gh = match &self.gh {
+            Some(gh) => gh.clone(),
+            None => Gh::find().ok()?,
+        };
+        let repo = match &self.repo {
+            Some(repo) => repo.clone(),
+            None => repo_from_origin(root).ok()?,
+        };
+        Some((gh, repo))
+    }
+}
+
+/// The number of the merged pull request that makes `record`'s branch count as merged, or `None` for no such pull
+/// request or GitHub unreadable (never an error: the session stays "not merged").
+pub fn merged_pull_number(
+    git: &gvade_core::git::GitCli,
+    record: &gvade_core::session::SessionRecord,
+    asking: &(Gh, Repo),
+) -> Option<u64> {
+    use gvade_core::session::cleanup::{PullMerge, merged_by_pull};
+    match merged_by_pull(git, record, &asking.0, &asking.1, &Cancel::new()) {
+        Ok(PullMerge::Merged(number)) => Some(number),
+        _ => None,
+    }
+}

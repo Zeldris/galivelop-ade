@@ -1048,6 +1048,25 @@ pub fn cleanup_row(name: &str, branch: &str, base: &str, state: &str) -> String 
     format!("{name}: {branch} (base {base}) \u{2014} {state}")
 }
 
+/// [`cleanup_state`] of a branch that counts as merged through pull request `number` (T12 B5).
+pub fn cleanup_state_pulled(
+    status: &gvade_core::session::cleanup::CleanupStatus,
+    number: u64,
+) -> String {
+    let plain = cleanup_state(status);
+    match plain.strip_prefix("merged") {
+        Some(rest) => format!("merged by PR #{number}{rest}"),
+        None => plain,
+    }
+}
+
+/// What the cleanup view says when the worktree went but `git branch -d` refused, so the branch stays.
+pub fn cleanup_branch_kept(name: &str, reason: &str) -> String {
+    format!(
+        "{name}: the worktree was removed but the branch was kept, git refused to delete it: {reason}"
+    )
+}
+
 /// The three states of an ended session, in words.
 pub fn cleanup_state(status: &gvade_core::session::cleanup::CleanupStatus) -> String {
     use gvade_core::session::cleanup::{Merged, Uncommitted, Unpushed};

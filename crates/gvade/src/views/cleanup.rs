@@ -69,7 +69,13 @@ impl Component for CleanupView {
         }
         for row in rows {
             let (state, ink) = match &row.status {
-                Ok(status) => (strings::cleanup_state(status), OSCURO.tinta),
+                Ok(status) => (
+                    match row.pull {
+                        Some(number) => strings::cleanup_state_pulled(status, number),
+                        None => strings::cleanup_state(status),
+                    },
+                    OSCURO.tinta,
+                ),
                 Err(error) => (error.clone(), OSCURO.estado.fallido),
             };
             list = list.child(text(

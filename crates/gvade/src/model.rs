@@ -28,9 +28,11 @@ use gvade_core::git::session_merge::{
 };
 use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
 use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
+use gvade_core::github::Cancel;
 use gvade_core::session::cleanup::{
-    CleanupStatus, ForgetOutcome, Refusal, RemoveOutcome, Unrecorded, forget, forget_refusal,
-    list_unrecorded, removal_refusals, remove, remove_forced, status,
+    CleanupStatus, ForgetOutcome, Merged, PullRemoval, Refusal, RemoveOutcome, Unrecorded, forget,
+    forget_refusal, list_unrecorded, removal_refusals, remove, remove_forced, remove_with_pulls,
+    status,
 };
 use gvade_core::session::lock::{
     StaleLock, UnlockOutcome, lock_reason, locked_worktrees, stale_locks, unlock_stale,
@@ -61,7 +63,7 @@ use crate::github_create::{
 };
 use crate::github_login::{Dialog, Login, LoginJob};
 use crate::github_pulls::{
-    ClosedJob, ClosedResult, DetailJob, DetailResult, PullsModel, PullsShown,
+    ClosedJob, ClosedResult, DetailJob, DetailResult, PullsModel, PullsShown, merged_pull_number,
 };
 use crate::sessions::{
     self, PermissionAsk, Prepared, Requests, Shown, StartRequest, Started, TrustDialog, TrustGate,
@@ -602,6 +604,8 @@ enum Work {
         root: PathBuf,
         ticket: u64,
         records: Vec<SessionRecord>,
+        /// Where to ask GitHub about branches git does not find merged.
+        pulls: crate::github_pulls::PullSource,
     },
     /// Removes an ended session's worktree and branch; `forced` only after the person confirmed it.
     Remove {
@@ -610,6 +614,8 @@ enum Work {
         ticket: u64,
         /// The shell of the session's terminal, ended before the worktree is touched (Q-300).
         ended: Option<u32>,
+        /// Where to ask GitHub whether the branch was merged by a pull request (a plain removal only).
+        pulls: crate::github_pulls::PullSource,
     },
     /// Drops git's entry of an ended session whose worktree folder is gone (the record goes after it).
     Forget {
@@ -650,6 +656,8 @@ pub struct CleanupRow {
     pub gone: bool,
     /// Whether its worktree is there to show its changes.
     pub has_worktree: bool,
+    /// The merged pull request that makes the branch count as merged (T12 B5), when git alone says "not merged".
+    pub pull: Option<u64>,
 }
 
 /// The cleanup view of one workspace.
@@ -786,6 +794,8 @@ enum Answer {
         forced: bool,
         ticket: u64,
         result: Result<RemoveOutcome, String>,
+        /// Why `git branch -d` refused after the worktree went, so the branch stays.
+        kept: Option<String>,
     },
     Unlocked {
         root: PathBuf,
@@ -991,22 +1001,40 @@ impl Job {
                 root,
                 ticket,
                 records,
+                pulls,
             } => {
                 let git = GitCli::default();
+                let mut asking = None;
                 let rows = records
                     .iter()
                     .filter(|record| record.ended.is_some())
-                    .map(|record| CleanupRow {
-                        id: record.id.clone(),
-                        name: record.name.clone(),
-                        branch: record.branch.clone(),
-                        base: record
-                            .base_branch
-                            .clone()
-                            .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
-                        status: status(&git, record).map_err(|error| strings::git_error(&error)),
-                        gone: matches!(record.worktree.try_exists(), Ok(false)),
-                        has_worktree: record.worktree.is_dir(),
+                    .map(|record| {
+                        let mut status =
+                            status(&git, record).map_err(|error| strings::git_error(&error));
+                        // Only a branch git does not find merged is asked about, and GitHub is looked for once.
+                        let mut pull = None;
+                        if status.as_ref().is_ok_and(|got| got.merged == Merged::No) {
+                            let found = asking.get_or_insert_with(|| pulls.resolve(&root));
+                            pull = found
+                                .as_ref()
+                                .and_then(|found| merged_pull_number(&git, record, found));
+                            if let (Some(_), Ok(got)) = (pull, status.as_mut()) {
+                                got.merged = Merged::Yes;
+                            }
+                        }
+                        CleanupRow {
+                            id: record.id.clone(),
+                            name: record.name.clone(),
+                            branch: record.branch.clone(),
+                            base: record
+                                .base_branch
+                                .clone()
+                                .unwrap_or_else(|| record.base_commit.chars().take(7).collect()),
+                            status,
+                            gone: matches!(record.worktree.try_exists(), Ok(false)),
+                            has_worktree: record.worktree.is_dir(),
+                            pull,
+                        }
                     })
                     .collect();
                 Answer::Cleaned {
@@ -1023,12 +1051,20 @@ impl Job {
                 forced,
                 ticket,
                 ended,
-            } => Answer::Removal {
-                result: removal(&record, forced, ended),
-                record,
-                forced,
-                ticket,
-            },
+                pulls,
+            } => {
+                let (result, kept) = match removal(&record, forced, ended, &pulls) {
+                    Ok((outcome, kept)) => (Ok(outcome), kept),
+                    Err(error) => (Err(error), None),
+                };
+                Answer::Removal {
+                    result,
+                    kept,
+                    record,
+                    forced,
+                    ticket,
+                }
+            }
             Work::Forget {
                 record,
                 ticket,
@@ -1900,7 +1936,8 @@ impl Model {
                 forced,
                 ticket,
                 result,
-            } => self.removed(&record, forced, ticket, result),
+                kept,
+            } => self.removed(&record, forced, ticket, result, kept),
             Answer::Unlocked {
                 root,
                 ticket,
@@ -3621,11 +3658,21 @@ impl Model {
             .filter(|record| record.workspace_root == root)
             .cloned()
             .collect();
+        let pulls = self.pull_source(&root);
         self.queue(Work::Cleanup {
             root,
             ticket,
             records,
+            pulls,
         });
+    }
+
+    /// The `gh` and repo the GitHub model holds for the workspace at `root`.
+    fn pull_source(&self, root: &Path) -> crate::github_pulls::PullSource {
+        crate::github_pulls::PullSource {
+            gh: self.github.gh(),
+            repo: self.github.of(root).and_then(|one| one.repo.data.clone()),
+        }
     }
 
     /// Closes the cleanup view.
@@ -3839,11 +3886,13 @@ impl Model {
         let record = Box::new(record.clone());
         let ended = self.session_terminal_pid(&record.worktree);
         self.removing = Some(id.to_owned());
+        let pulls = self.pull_source(&record.workspace_root);
         self.queue(Work::Remove {
             record,
             forced,
             ticket,
             ended,
+            pulls,
         });
     }
 
@@ -3854,6 +3903,7 @@ impl Model {
         forced: bool,
         ticket: u64,
         result: Result<RemoveOutcome, String>,
+        kept: Option<String>,
     ) {
         self.removing = None;
         let root = &record.workspace_root;
@@ -3865,7 +3915,13 @@ impl Model {
                 self.drop_stale_pane();
                 if let Some(view) = self.cleanup.as_mut().filter(|view| &view.root == root) {
                     view.rows.retain(|row| row.id != record.id);
+                    if let Some(reason) = &kept {
+                        view.refused = Some(strings::cleanup_branch_kept(&record.name, reason));
+                    }
                     self.load_cleanup();
+                } else if let Some(reason) = &kept {
+                    self.notices
+                        .push(strings::cleanup_branch_kept(&record.name, reason));
                 }
             }
             Ok(RemoveOutcome::Refused(reasons)) => {
@@ -4395,10 +4451,50 @@ fn removal(
     record: &SessionRecord,
     forced: bool,
     shell: Option<u32>,
-) -> Result<RemoveOutcome, String> {
+    pulls: &crate::github_pulls::PullSource,
+) -> Result<(RemoveOutcome, Option<String>), String> {
     let git = GitCli::default();
     let pid = std::process::id();
     let told = |error| strings::git_error(&error);
+    // A branch merged by a pull request (Q-318) goes the way of `remove_with_pulls`; when GitHub cannot be read, or
+    // git itself finds the branch merged, it is the plain removal.
+    // No `git status` here: it would read the worktree before the terminal check below does.
+    let asking = if forced {
+        None
+    } else {
+        pulls
+            .resolve(&record.workspace_root)
+            .filter(|asking| merged_pull_number(&git, record, asking).is_some())
+    };
+    if let Some(asking) = asking {
+        let kept = std::cell::RefCell::new(None);
+        let outcome = ending_first(
+            shell,
+            || {
+                // Everything but "not merged" still refuses, and another's lock before all.
+                let reasons: Vec<Refusal> = removal_refusals(&git, record, pid)
+                    .map_err(told)?
+                    .into_iter()
+                    .filter(|one| !matches!(one, Refusal::NotMerged))
+                    .collect();
+                if reasons.is_empty() {
+                    return Ok(None);
+                }
+                refused(&git, record, reasons).map(Some)
+            },
+            || match remove_with_pulls(&git, record, pid, &asking.0, &asking.1, &Cancel::new())
+                .map_err(told)?
+            {
+                PullRemoval::Removed => Ok(RemoveOutcome::Removed),
+                PullRemoval::BranchKept { reason } => {
+                    *kept.borrow_mut() = Some(reason);
+                    Ok(RemoveOutcome::Removed)
+                }
+                PullRemoval::Refused(reasons) => refused(&git, record, reasons),
+            },
+        )?;
+        return Ok((outcome, kept.into_inner()));
+    }
     ending_first(
         shell,
         || {
@@ -4422,6 +4518,7 @@ fn removal(
             }
         },
     )
+    .map(|outcome| (outcome, None))
 }
 
 /// Drops git's entry of a worktree whose folder is gone, once the session's terminal `shell` is ended.
