@@ -55,13 +55,11 @@ What is still open; the log only points here. Add and remove items in this file.
 - T4 chunk G, not tested: the native folder dialog (`crates/gvade/src/views/dialog.rs:24`) on the Deck with and without a portal (the person, on the Deck) and on Windows; copy and paste in the own field (the headless runner uses the real system clipboard); input method composition and the look of the fields in a real window.
 - T4 chunk H review, observation (`crates/gvade/src/views/workspace.rs:78`): only the oldest notice shows, nothing says more are waiting, no test covers two notices, and `max_lines(4)` can cut a long error.
 - T4 chunk H review, observation (`crates/gvade/src/views/sidebar.rs`): tooltip and menu are overlays, so scrolling with a menu open carries it over the title or the "Open" entry; a long name in the folded tooltip near the bottom can run off the window; two entries with the same initials look alike until hovered.
-- T4 chunk H review, observation (`crates/gvade/src/views/mod.rs:19`): the doc comment of `placeholder` sits above `head_or_status`.
 - T4 chunk I review, minor (`crates/gvade/src/views/file_view.rs:425`): every row sends y=1 to `EditableEvent::Down`, so two quick clicks at the same x on different lines count as a double click and copy a word. Tell lines apart, with a test.
 - T4 chunk I review, minor (`crates/gvade/tests/file_tree.rs:436`): the "Read-only" block cannot fail (passes with `with_allow_changes(true)`). Assert through the editor or drop it.
 - T4 chunk I, accepted limit (Q-105): the file view has no selection by touch, and dragging past the edge scrolls only vertically and only while the pointer moves; a finger drag has to scroll. Revisit after trying it on the Deck.
 - T4 chunk I review, minor (`crates/gvade/src/views/file_view.rs:454`): once scrolled sideways, line numbers leave and code lies under the resize handle's 44 px, so a press there resizes the tree. Keep the gutter fixed and clip the text.
 - T4 chunk I review, minor (`crates/gvade/src/views/file_view.rs:284`): tests replace the clipboard with `Copier`, the real `Clipboard::set` is never run and its error is dropped. Add a smoke test or record the manual check.
-- T4 chunk I review, minor (`crates/gvade/tests/file_tree.rs:500`): tree minimum width and line height repeated by hand; use the `gvade_core::tokens` constants.
 - T4 chunk I review, observations: with `tree_error` and no rows the pane also says "No files" and the error note has no line limit; switching workspaces loses the file view's scroll and selection; Ctrl+A, Ctrl+C drops the final newline; no tests for Shift+click or dragging past the top; a very long line is laid out whole.
 - T4 chunk I, not tried: the real system clipboard and a touch device (the person, on the Deck); Windows.
 - T4 chunk J1 review, observation (`crates/gvade/src/model.rs:455`): refreshes during a scan coalesce, so a git scan that never answers (no time limit) blocks F5 and focus refresh until the workspace is reopened; no test closes or switches while a follow-up refresh is queued.
@@ -91,10 +89,8 @@ What is still open; the log only points here. Add and remove items in this file.
 - T6 · Q-150 (`crates/gvade-core/src/agent/claude/updates.rs`): a `Write`'s old text is read when the `assistant` line arrives, so an auto-allowed `Write` may race it; `tool_use_result.originalFile` could correct it under the same size and claude-owned rules.
 - T6 · C2 review, observations (`crates/gvade-core/src/agent/claude.rs`, `claude/permissions.rs`): a `can_use_tool` after `cancel` is answered at once but still sent as a `Permission` event (as the A2 one in `client.rs`); answered requests stay in `asked` for the session; a `result` with a new non-error subtype is skipped and leaves the turn open (`TurnInProgress` until the process ends); `close` sets `closing` before it waits, so a `claude` dying mid-turn at that moment loses its error event. → T39: the non-error `result` subtype and the error lost by `close`.
 - T6 · C2 observations (`crates/gvade-core/src/agent/`): a permission still pending when the turn's end arrives stays pending, in both adapters; tool input floats re-serialize through `serde_json` without `float_roundtrip`; the cancel-window fix in `client.rs` has no client-level test (only the desk's, `tests/agent_permission_race.rs`).
-- T6 · C2, workflow tool: in the agent worktree `docs/metrics/ledger.jsonl` was twice short of HEAD after a commit (9 and 6 lines) and was restored from HEAD; cause not investigated. A third time in the C3 worktree (2026-12-05: 10 lines short) and a fourth in the C4 worktree (2026-12-05: 6 lines short).
 - T6 · wave close, observations (`crates/gvade-core/src/agent.rs`, `agent/client.rs`, `agent/claude.rs`): the two adapters differ behind `Agent` and no test runs both through one sequence: a wrong protocol version is an `Err` of `start_session` in ACP, an old or missing `claude` version only an error event after the first prompt; `session_id()` is `None` for Claude until the first `init`; after a malformed line `prompt` and `cancel` return `Ended` in ACP and `Protocol` in Claude. The trait's doc states only the session id; T7 needs the rest.
 - T6 · wave close (T8): a `TodoWrite` becomes a plan and never a `tool_call`, yet its `can_use_tool` is a permission request for that `tool_use_id`, so the approval UI is asked about a call it never saw announced; neither the record nor a doc says so.
-- T6 · wave close (done-when 17): tests written before their code cannot be checked from the history (A1 and A2 commit both together) and no `red-without-fix.sh` run is recorded for T6.
 - T6 · Q-154 (decided 2026-12-05, a later task; `crates/gvade-core/src/agent/claude.rs`): a `control_request` of a subtype other than `can_use_tool` is skipped, so `claude` may wait for an answer; answer it with a `control_response` of subtype `error`. → T39.
 - T6 · C4 review, observations (`crates/gvade-core/src/agent/claude.rs`, `claude/turn.rs`, `claude/permissions.rs`): after the policy cancels one request, the other requests of the turn stay pending and new ones still reach the policy; the error of a failed `success` reads "ended the turn with `success`: …". The C4 worker adds: a dropped `PermissionReply` stays pending until `cancel` or the process ends, and moving `begin_turn` under the state lock closes a race no test reaches deterministically. → T39: the requests left pending after a policy cancel.
 - T6 · C3, observation (`tools/record-claude.py` `answer_to`): file tools are allowed only inside the throwaway repo, but a case that allows `Bash` allows any command `claude` asks to run (from chunk B); check the command before answering `allow`.
@@ -147,10 +143,8 @@ What is still open; the log only points here. Add and remove items in this file.
 
 ## T7 C4b2 (minor, from the review)
 
-- `crates/gvade/tests/session_close.rs`: done (fixed). Open minors:
 - `views/close_confirm.rs`: not a real modal: only the card is focusable, global shortcuts (Ctrl+W, Ctrl+Tab, new session) still run behind it, and focus goes to the card, not to "No, keep it". Gate the keyboard handler on `pending_close` and autofocus No.
 - `model.rs` `request_close` on a root not open sets `closing` (invisible) and a second request replaces the first; return `Closed` when the root is not in `self.sessions`. `close()` returns early for such a root, so live sessions of it would not be closed (fine today).
-- `views/keyboard.rs:148-150`, `sidebar.rs:386-388`: redundant `{ ...; }` blocks around `request_close`.
 - Esc closes via `on_global_key_down` and also fires when the session input (Stop/Esc) has focus: check it does not double-act.
 
 ## T7 C4b3 (minor, from the build)
@@ -242,7 +236,6 @@ What is still open; the log only points here. Add and remove items in this file.
 - `changes/untracked.rs` `count_lines`: a file over the byte limit still has its lines scanned up to 5001 (a file without newlines is read whole). Fix: skip counting, or cap the bytes read, once the size alone is past the limit.
 - Observation: a path deleted in the index but still on disk comes back twice (Deleted and Untracked); `load_whole` picks the first.
 - Observation: raw and patch come from two git calls and race with an agent writing; one `--patch-with-raw -z` call would remove it.
-- Observation (input of A2): `Body::Binary` and empty untracked bodies carry no patch; A2 needs `git diff --binary` / `--no-index --binary` to save one before rejecting.
 - Observation: a symlink→regular type change shows only the symlink line.
 - Observation: pending hunks' `@@` numbers count from the index, not HEAD (two numberings in the view).
 - Observation: `load_whole` re-reads every file to load one.
@@ -322,7 +315,6 @@ What is still open; the log only points here. Add and remove items in this file.
 - The merge message passed with `-m` loses the `merge.log` summary.
 - A trust proof does not expire between the check and the operation.
 - macOS NFD/NFC path forms are not compared; with git < 2.38 bring in compares HEAD with the target (possible false refusals).
-- Rewritten module comments in `commit.rs`, `check.rs` and `merge.rs` pass 120 columns.
 
 ## T11 A4a (merge a session): minor findings of the review
 
@@ -373,17 +365,14 @@ What is still open; the log only points here. Add and remove items in this file.
 - (a) `model.rs` `workspace_key` uses `root.display()` and `workspace_of` rebuilds with `PathBuf::from`: non-UTF-8 paths on Unix lose bytes (`begin_change` on a wrong path; `changes_status` shows untrusted).
 - (b) `views/cleanup.rs` ~98: a comment says a record whose branch is gone has nothing to merge, but the Merge toggle shows for every row (the core refuses anyway).
 - (c) `model.rs` ~2061: each session merge clones the whole `AppState` only so `settle_merged_session` can say "forgotten".
-- (d) Strings `MERGE_SESSION` and `MERGE_YES` are both "Merge".
 - (e) `merge_box`: Enter in the message field starts the merge; only Shift+Enter adds a body line; the record does not say Enter merges.
 - (f) `merge_session` does not check `acting` for the session's own id: a Changes action in that session's worktree can overlap its merge.
 - (g) The header and git buttons stay enabled while a Changes action runs (refused with the reason, not greyed).
 - (h) POSSIBLE BUG for the trust code: with a relative `core.hooksPath=.git/test-hooks`, a workspace accept is refused with "trusted files changed: //worktree/.git/test-hooks (new)" even right after trusting; `sessions::git_trust` seems to label workspace-checkout paths `//worktree/...` that the recorded trust does not match.
-- (i) The cleanup row's Merge toggle and the not-allowed reason: the reason shows only after pressing Merge (design note).
 
 ## T11 retro decisions (2026-12-12)
 
 - Task T42 (R2, sweep, id to confirm with `handoff.py next-id`): clear the four `session_merge.rs` minors (A4a, A4c, B2c) and the `another_check` exit-3 gap in `check.rs`.
-- For Galivelop-workflow (R4): call-cap warning at 30 worker calls; `gw-reviewer` as the only review agent; the 9 open `merge-main.py` minors.
 
 ## T11 block review of the merge box ledger commit (6c1de81, 079da24): minor findings, not fixed
 
@@ -414,8 +403,6 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 ## T10 chunk A2 (2026-12-14): minor findings of the review, not fixed
 
 - T10 palette test (`theme.rs`) only goes through `map_ansi_color_with`: chunk C1 adds a headless test that mounts `Terminal` with `.palette(...)` and checks the painted colour of a cell and the cursor (`element.rs`, `rendering.rs` wiring); the `cursor_text` assertion only reads back our own conversion.
-- T10 done-when 3 asks for `red-without-fix.sh`: against the unpatched crate it only fails to compile, so the red run was a manual mutation of the vendored `map_ansi_color_with` with no recorded diff or commit (record, "Measurements").
-- T10 "upstream issue not filed yet" (ADR 0006, `vendor/freya-terminal/PATCH.md`) carries no date: true on 2026-12-14; done-when 17 replaces it with the link.
 - T10 record sizes mix units (1.39 MB is 10^6 bytes; the 30.6 MB of ADR 0006 looks like MiB), and the "with terminal" build used uncommitted code: done-when 16 measures again with the real panel.
 
 ## T10 chunk C1a (2026-12-14): review findings not fixed
@@ -436,7 +423,6 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T10 `tests/terminal_panel.rs` (~516-526): the Escape check only asserts the panel is still there; with no session pane open it passes even if Escape reaches the ADE. Open a session pane or assert the model state.
 - T10 `held` (Ctrl state) only changes on key events: released while the window has no focus (Alt+Tab), the next plain click on a link opens it.
 - T10 `on_pointer_down` starts a selection for the right and middle buttons too.
-- T10 a double Enter before the next render starts two shells (the first is dropped, harmless).
 - T10 `Live` asks `handle.write(&[])` whether the shell ended when it mounts: it also drops the selection and snaps the view to the bottom, once per mount (the vendored `write_raw` is private). Replace it with a pub "is closed" accessor if upstream (F) or the patch gets one.
 - T10 not verified headless: the release of a drag outside the terminal (`on_global_pointer_up`), the wheel in mouse mode and alt screen, AltGr on Windows. The person checks them with the "Pending outside the tests".
 - T10 `gvade --test workflow_check` is flaky under load: its 10 s waits (`Window::wait`) time out when the machine runs many cargo jobs at once (load average 21: 3-4 of 8 failed in `merge-branch` and `pre-push`); with `--test-threads=1` all 8 pass. Raise the wait or serialise those tests.
@@ -445,7 +431,6 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 
 - T10 `PtyBackend` `Drop` calls `kill()` on a pid the reader thread may already have reaped: a pid-reuse window of milliseconds. Idea: a shared `AtomicBool` "reaped" that makes `process_id()` return `None` and the drop skip the kill.
 - T10 no test runs the real `PtyBackend` `process_id`, `Drop` or the `setsid` of the shell: the tests use a stub backend and plain `sh`. Add a unix smoke test.
-- T10 `Model::close(root)` does not end that workspace's terminals (only the ADE's exit does); maybe intended.
 
 ## T10 review of `0398081` (2026-12-16): minors not fixed
 
@@ -455,7 +440,6 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T10 on exit the wait for the terminals runs on the UI thread (up to 1.5 s + 2 s) and walks `/proc` once per terminal.
 - T10 the result of `terminal::end` is ignored: the removal goes ahead even when something of the terminal is still alive.
 - T10 on Windows `kill_group` waits for `taskkill` with no limit, and `terminal::end` waits for the shell only: a slow child could hold the folder for a moment.
-- T10 `model.rs`: the doc comment of `unlocking` ("Undoes a stale lock…") sits above `same_worktree` (T40).
 - Workflow: `worktreeLinks` shares `target` between the main checkout and the `pre-push` worktree; a build during a push mixes the test binaries (2026-12-16, a false red of `bfc12da`). For T10's retro.
 - T12 A4: `ci.rs` reads at most 100 check runs per commit (`per_page=100`, no pagination); a commit with more is cut off. B1 builds the `CiScript` and passes the last pushed sha (None when unpushed).
 - T12 A: the `github_*` tests use only the fake `gh`; add an env-gated or `#[ignore]` smoke test against the real `gh` (`pr list --state closed --json`, `auth status --json hosts`).
