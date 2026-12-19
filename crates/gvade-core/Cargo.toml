@@ -13,6 +13,14 @@ agent-client-protocol-schema = { version = "=1.22.0", default-features = false, 
 ] }
 dirs = "6"
 jiff = "0.2"
+# The system keyring (T13). The zbus Secret Service backend is pure Rust: no libdbus C linkage.
+keyring = { version = "=3.6.3", default-features = false, features = [
+    "async-secret-service",
+    "async-io",
+    "crypto-rust",
+    "windows-native",
+    "apple-native",
+] }
 # Claude's hook matchers are regular expressions (`Edit|Write`, `mcp__.*`).
 regex = "1"
 serde = { version = "1", features = ["derive"] }
