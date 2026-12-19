@@ -101,6 +101,10 @@ Each session may run in a throwaway container: **what is not pushed does not exi
 - A subagent's branch comes back with `bash .claude/gw/scripts/merge-branch.sh <branch> $'<message>\n\nNext: <next step>'` (the
   message ends with the trailer the `commit-msg` requires), which runs the check and the related tests, and cleans up its
   worktree.
+  With the token ledger modified (it almost always is), use `bash tools/merge-agent.sh <branch> $'<message>\n\nNext: <next step>'`
+  instead: same arguments, it puts the local ledger lines aside so `git merge` does not refuse, and puts them back.
+- Worker call cap: `tools/worker-call-cap.py` (a `PreToolUse` hook) warns a subagent at 30 calls and denies all but `git`
+  save commands from 60; `GVADE_WORKER_CAP` changes it.
 
 ## Before going to `main`: three phases
 
