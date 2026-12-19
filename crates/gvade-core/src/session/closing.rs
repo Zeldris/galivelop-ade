@@ -12,7 +12,9 @@ use crate::state::AppState;
 
 use super::SessionState;
 use super::lock::{UnlockOutcome, unlock_worktree};
+use super::recorder::{Recorder, repo_id};
 use super::states::StateTracker;
+use super::store::Store;
 use super::transcript::Transcript;
 
 /// A session whose agent is running in this process: its agent, its events and its followed state.
@@ -24,6 +26,7 @@ pub struct LiveSession {
     events: Receiver<AgentEvent>,
     tracker: StateTracker,
     transcript: Transcript,
+    recorder: Option<Recorder>,
     closed: bool,
     desk: Option<PermissionDesk>,
     owner: Option<(GitCli, u32)>,
@@ -44,6 +47,15 @@ pub struct CloseReport {
     pub unlock: Option<Result<UnlockOutcome, String>>,
 }
 
+impl Drop for LiveSession {
+    /// Whatever the transcript still holds back reaches the store; the recorder's own drop writes the queue.
+    fn drop(&mut self) {
+        if let Some(rec) = &mut self.recorder {
+            rec.settle(&self.transcript);
+        }
+    }
+}
+
 impl LiveSession {
     /// A session with `agent` started, `events` the channel its `start_session` returned and `id` its record's id.
     pub fn new(
@@ -62,6 +74,7 @@ impl LiveSession {
             events,
             tracker: StateTracker::new(),
             transcript: Transcript::new(),
+            recorder: None,
             closed: false,
             desk,
             owner: None,
@@ -80,6 +93,37 @@ impl LiveSession {
     pub fn with_lock_owner(mut self, git: GitCli, pid: u32) -> Self {
         self.owner = Some((git, pid));
         self
+    }
+
+    /// Writes the transcript to `store` as it grows, under the repo id [`repo_id`] gives for the workspace root and
+    /// this session's id. Pass `Store::in_data_dir()` as it is: when it fails the reason is in
+    /// [`Self::record_problem`]. Not on by default, so tests and tools do not write to the user's data folder.
+    pub fn with_store(mut self, store: Result<Store, super::store::StoreError>) -> Self {
+        self.recorder = Some(Recorder::new(
+            store,
+            &repo_id(&self.workspace_root),
+            &self.id,
+        ));
+        self
+    }
+
+    /// The first problem recording the transcript had, once: the store could not be opened, or a write failed.
+    pub fn record_problem(&self) -> Option<String> {
+        let rec = self.recorder.as_ref()?;
+        rec.take_error()
+            .map(|e| e.to_string())
+            .or_else(|| rec.unavailable().map(ToString::to_string))
+    }
+
+    fn record_transcript(&mut self) {
+        let settled = !self.tracker.turn_running();
+        if let Some(rec) = &mut self.recorder {
+            if settled || self.closed {
+                rec.settle(&self.transcript);
+            } else {
+                rec.record(&self.transcript);
+            }
+        }
     }
 
     fn release(&mut self, git: &GitCli, pid: u32) {
@@ -128,11 +172,13 @@ impl LiveSession {
     /// Records what the person sent in the transcript.
     pub fn note_user(&mut self, text: &str) {
         self.transcript.push_user(text);
+        self.record_transcript();
     }
 
     /// Records a line of the ADE's own in the transcript ([`crate::session::transcript::Entry::Note`]).
     pub fn note(&mut self, text: &str) {
         self.transcript.push_note(text);
+        self.record_transcript();
     }
 
     /// Reads every event waiting and records the state it leads to in `app`. Returns the state now.
@@ -149,6 +195,9 @@ impl LiveSession {
             self.transcript.apply(&event);
             let changed = self.tracker.event(&event);
             self.record(app, now, changed);
+        }
+        if changed_any {
+            self.record_transcript();
         }
         if let Some(desk) = &self.desk {
             let changed = self.tracker.sync_pending(desk.pending());
@@ -224,6 +273,7 @@ impl LiveSession {
         // What the agent already said is still true: read it first, so a failure is kept.
         self.pump(app, now);
         self.closed = true;
+        self.record_transcript();
         let agent_error = self.agent.close().err();
         let changed = self.tracker.close();
         self.record(app, now, changed);
