@@ -778,7 +778,8 @@ fn launch_with(
         }
     };
     let live = LiveSession::new(&id, &root, &created.worktree, agent_box, events)
-        .with_lock_owner(git, pid);
+        .with_lock_owner(git, pid)
+        .with_store(gvade_core::session::store::Store::in_data_dir());
     Ok(Started {
         record,
         live,
@@ -1058,16 +1059,9 @@ impl TrustDialog {
 
 // ---- Stored-session history (T14 B6b) ----
 
-/// The id of a repo in the session store: 16 lowercase hex digits of the FNV-1a 64 hash of its root path.
-/// The recorder (`gvade-core` `session::recorder`) MUST derive the same id, or the history finds nothing; unify the
-/// two when merging.
+/// The id of a repo in the session store: the recorder's own, so the history finds what it wrote.
 pub fn repo_id(root: &Path) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in root.as_os_str().as_encoded_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{hash:016x}")
+    gvade_core::session::recorder::repo_id(root)
 }
 
 /// The spend line of one stored session: `input+output` tokens from the ledger, or an em dash when it has none.
@@ -1147,10 +1141,9 @@ mod history_tests {
     fn repo_id_is_stable_hex() {
         let id = repo_id(Path::new("/a/b"));
         assert_eq!(id, repo_id(Path::new("/a/b")));
-        assert_eq!(id.len(), 16);
-        assert!(
-            id.bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        assert_eq!(
+            id,
+            gvade_core::session::recorder::repo_id(Path::new("/a/b"))
         );
         assert_ne!(id, repo_id(Path::new("/a/c")));
     }
