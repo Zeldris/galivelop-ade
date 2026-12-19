@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `claude/process-p1-p4`, from `version/0.1.0` at `fb0e996` (PR #12, process study, merged 2026-12-18). Goes back by PR into `version/0.1.0` |
+| **Branch** | `claude/process-p1`, from `version/0.1.0` at `85cd0c2` (PR #13, P4, merged 2026-12-19). Goes back by PR into `version/0.1.0` |
 | **Phase / task** | `0.1` (shell). T4-T12 and T37 done (T12 merged 2026-12-17, PR #11). Process study done ([record](records/study-process-2026-12-17.md)); `0.1` now closes after **T13-T16**: T32, T33, T34, T35 and T42 moved out (roadmap, 2026-12-17). The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `fb0e996` (PR #12, process study, merged 2026-12-18), CI green on Linux and Windows. `main` at `34a8c6d`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | P4 done (`pending.md` 347 to 331: 16 entries dropped, all approved by the person; 23 doubtful ones kept). Open the PR of this branch into `version/0.1.0`. Then P1 (script the worker call cap and the dirty ledger; touches `.claude/gw/scripts/`, ask first, show the diff). P2 goes to the `0.1` retro. Then T14, T13, T15, T16. Waiting: P-tj55jk, P-1wrxaf. |
+| **Next step** | P1 written, waiting for the person's OK on the diff (question 5): `tools/worker-call-cap.py` (hook counting calls per `agent_id`, warns at 30, denies at 60 except git save commands; 6 tests green), `tools/merge-agent.sh` (wrapper of `merge-branch.sh` for a dirty ledger, checked in a scratch repo) and its registration in `.claude/settings.json`. If approved: mention `merge-agent.sh` in `AGENTS.md` (subagent branch section), PR into `version/0.1.0`. P2 goes to the `0.1` retro. Then T14, T13, T15, T16. Waiting: P-tj55jk, P-1wrxaf. |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
