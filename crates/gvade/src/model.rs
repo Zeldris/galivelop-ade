@@ -2000,6 +2000,22 @@ impl Model {
         Ok(())
     }
 
+    /// Opens `path` as a repository; when it is not one but some of its direct children are, adds it as a repos folder
+    /// instead and says so (T46). The message when it is neither.
+    pub fn open_or_add_folder(&mut self, path: &Path) -> Result<(), String> {
+        match self.open(path) {
+            Ok(()) => Ok(()),
+            Err(message) => {
+                if !has_repo_children(path) {
+                    return Err(message);
+                }
+                self.add_repos_folder(path.to_path_buf());
+                self.notify(strings::folder_added(path));
+                Ok(())
+            }
+        }
+    }
+
     /// Opens a repository the welcome screen lists (recent or of a repos folder) by its root; use it instead of
     /// [`Model::open`], which takes any path inside a repository and so, on a root that lost its `.git`, opens a
     /// parent one (Q-97).
@@ -4668,4 +4684,13 @@ impl Drop for Model {
             held.cancel_all();
         }
     }
+}
+
+/// Whether a direct child of `folder` is a repository (its `.git` is a folder), as the repos folder listing reads them.
+fn has_repo_children(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|children| {
+        children
+            .filter_map(Result::ok)
+            .any(|child| child.path().join(".git").is_dir())
+    })
 }

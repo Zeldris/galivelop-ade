@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell). T4-T12 and T37 done (T12 merged 2026-12-17, PR #11). Process study done ([record](records/study-process-2026-12-17.md)); `0.1` now closes after **T13-T16**: T32, T33, T34, T35 and T42 moved out (roadmap, 2026-12-17). The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `fb0e996` (PR #12, process study, merged 2026-12-18), CI green on Linux and Windows. `main` at `34a8c6d`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | P1 approved (question 5) and AGENTS.md updated: open the PR of this branch into `version/0.1.0` once CI is green. P2 goes to the `0.1` retro. Then T14, T13, T15, T16. Waiting: P-tj55jk, P-1wrxaf. |
+| **Next step** | T46 done on `claude/t46-add-folder` (CI green on `8692f8f`), PR #16 open into `version/0.1.0`; PR #15 (T14) open too. Both wait for the person's merge, and the person owes the visual check of History and of the welcome screen with a folder of repos ([T46](tasks/T46.md)). Delete the loose `gvade.sh` before merging #15. T47 (accessibility, before `1.0.0`) is in the roadmap, not started. Then T13, T15, T16. |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
