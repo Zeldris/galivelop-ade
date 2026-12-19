@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell). T4-T12 and T37 done (T12 merged 2026-12-17, PR #11). Process study done ([record](records/study-process-2026-12-17.md)); `0.1` now closes after **T13-T16**: T32, T33, T34, T35 and T42 moved out (roadmap, 2026-12-17). The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `fb0e996` (PR #12, process study, merged 2026-12-18), CI green on Linux and Windows. `main` at `34a8c6d`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T14 in progress ([record](tasks/T14.md)): chunk A1-A4 (`session/store.rs`: format, writer, reader) to a `gw-worker`, then A5 (spend from the ledger), then B6 (UI). P2 goes to the `0.1` retro. Then T13, T15, T16. Waiting: P-tj55jk, P-1wrxaf (disk freed 2026-12-19: `target/` removed, `/home` at 56 %). |
+| **Next step** | T14 in progress ([record](tasks/T14.md)): A1-A5 merged, reviewed (7 findings fixed) and pushed, CI green at `2f7d7a0`. B6 dealt in two workers: B6a recorder in `gvade-core` (`session/recorder.rs`, hooked in `LiveSession`) and B6b history list and spend line in the session pane; merge both, unify the repo id, full check, then PR into `version/0.1.0`. P2 goes to the `0.1` retro. Then T13, T15, T16. Waiting: P-tj55jk, P-1wrxaf (disk freed 2026-12-19). |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release

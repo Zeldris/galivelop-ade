@@ -464,3 +464,7 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T12 B review: the form's fields and draft toggle stay editable while a guard's question is shown, and `remember_base` stores the edited base. Disable them; remember the pending request's base.
 - T12 B review: `finish_prefill` for another branch leaves the prefill `NotRead` and the form on "Reading the branch…"; read again for the current branch.
 - T12 B review: `gvade-core` `github/create.rs` `refuse` does not refuse an empty base: `--base ""` uses the default branch and is not remembered.
+- T14 A review: `session/store.rs` `read_header` and `load` read lines with no length cap (`read_until`/`split`); a foreign `.jsonl` with no newline is read whole. Read the header through `take(64 KiB)` and cap the line length. Same for `spend.rs` `from_file`.
+- T14 A review: `SessionWriter` does `flush()` only (no `sync_data`) and reopens the file and runs `create_dir_all` on every event; a power cut can lose the last events. Keep the handle open and `sync_data` at turn end.
+- T14 A review: `spend.rs` sums with `saturating_add`, so a `u64::MAX` row gives a plausible total with no signal; `list` and `load` do not compare the header's `session`/`repo` with the file name.
+- T14 A review: the fixes of the review have no `red-without-fix.sh` run; confirm each new test fails without its fix.
