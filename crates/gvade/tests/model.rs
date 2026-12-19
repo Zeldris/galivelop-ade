@@ -473,7 +473,7 @@ fn a_folder_that_is_not_a_repository_but_holds_some_is_added_as_a_repos_folder()
     model.open_or_add_folder(&repos).expect("added");
     settle(&mut model);
     assert_eq!(model.screen(), Screen::Welcome);
-    assert_eq!(saved_folders(scratch.path()), [repos.clone()]);
+    assert_eq!(saved_folders(scratch.path()), std::slice::from_ref(&repos));
     assert_eq!(model.notices(), [strings::folder_added(&repos)]);
     let FolderReport::Read { .. } = model.folder_report(&repos) else {
         panic!("the folder was not read");
