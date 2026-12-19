@@ -140,7 +140,7 @@ fn add_folder(mut model: State<Model>, picker: &FolderPicker) {
 }
 
 fn open(mut model: State<Model>, path: &Path) {
-    let result = model.write().open(path);
+    let result = model.write().open_or_add_folder(path);
     if let Err(message) = result {
         model.write().notify(message);
     }
