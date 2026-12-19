@@ -17,6 +17,7 @@ pub mod closing;
 /// The lock of a running session's worktree and the stale locks.
 pub mod lock;
 mod record;
+pub mod spend;
 pub mod states;
 pub mod store;
 pub mod transcript;
