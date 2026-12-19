@@ -468,3 +468,4 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T14 A review: `SessionWriter` does `flush()` only (no `sync_data`) and reopens the file and runs `create_dir_all` on every event; a power cut can lose the last events. Keep the handle open and `sync_data` at turn end.
 - T14 A review: `spend.rs` sums with `saturating_add`, so a `u64::MAX` row gives a plausible total with no signal; `list` and `load` do not compare the header's `session`/`repo` with the file name.
 - T14 A review: the fixes of the review have no `red-without-fix.sh` run; confirm each new test fails without its fix.
+- T14 B6: `LiveSession::record_problem()` (write error or unavailable store) is not shown anywhere in the UI; the History tab only appears for a session with a worktree.
