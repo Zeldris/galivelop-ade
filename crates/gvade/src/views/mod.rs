@@ -9,6 +9,7 @@ pub mod file_view;
 pub mod git_actions;
 pub mod github_dialog;
 pub mod header;
+pub mod history;
 pub mod job_strip;
 pub mod keyboard;
 pub mod merge_box;

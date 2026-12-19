@@ -778,7 +778,8 @@ fn launch_with(
         }
     };
     let live = LiveSession::new(&id, &root, &created.worktree, agent_box, events)
-        .with_lock_owner(git, pid);
+        .with_lock_owner(git, pid)
+        .with_store(gvade_core::session::store::Store::in_data_dir());
     Ok(Started {
         record,
         live,
@@ -1053,5 +1054,155 @@ impl TrustDialog {
             worktree_gone,
             warning: shown.error().map(strings::trust_file_unusable),
         }
+    }
+}
+
+// ---- Stored-session history (T14 B6b) ----
+
+/// The id of a repo in the session store: the recorder's own, so the history finds what it wrote.
+pub fn repo_id(root: &Path) -> String {
+    gvade_core::session::recorder::repo_id(root)
+}
+
+/// The spend line of one stored session: its stored `input+output` tokens, or a dash when it has none.
+pub fn spend_line(tokens: Option<u64>) -> String {
+    match tokens {
+        Some(n) => crate::strings::history_tokens(n),
+        None => crate::strings::HISTORY_NO_SPEND.to_owned(),
+    }
+}
+
+/// Stored sessions, newest started first (the id breaks ties so the order is stable).
+pub fn newest_first(list: &mut [gvade_core::session::store::SessionInfo]) {
+    list.sort_by(|a, b| b.started.cmp(&a.started).then_with(|| a.id.cmp(&b.id)));
+}
+
+/// `YYYY-MM-DD HH:MM` in UTC.
+pub fn started_text(at: SystemTime) -> String {
+    let secs = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = i64::try_from(days).unwrap_or(0) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
+        rest / 3600,
+        rest % 3600 / 60
+    )
+}
+
+/// A stored session opened read-only: its entries and the note on lines that could not be read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadOnlyView {
+    pub id: String,
+    pub entries: Vec<gvade_core::session::transcript::Entry>,
+    pub skipped_note: Option<String>,
+}
+
+impl ReadOnlyView {
+    pub fn new(id: &str, loaded: gvade_core::session::store::Loaded) -> Self {
+        Self {
+            id: id.to_owned(),
+            entries: loaded.entries,
+            skipped_note: loaded
+                .skipped
+                .map(|s| crate::strings::history_lines_skipped(s.count)),
+        }
+    }
+    /// A stored session has no input box.
+    pub const fn has_input(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use gvade_core::session::store::{Loaded, SessionInfo, Skipped};
+
+    fn info(id: &str, secs: u64) -> SessionInfo {
+        let t = UNIX_EPOCH + Duration::from_secs(secs);
+        SessionInfo {
+            id: id.into(),
+            started: t,
+            last_event: t,
+            tokens: None,
+        }
+    }
+
+    #[test]
+    fn repo_id_is_stable_hex() {
+        let id = repo_id(Path::new("/a/b"));
+        assert_eq!(id, repo_id(Path::new("/a/b")));
+        assert_eq!(
+            id,
+            gvade_core::session::recorder::repo_id(Path::new("/a/b"))
+        );
+        assert_ne!(id, repo_id(Path::new("/a/c")));
+    }
+
+    #[test]
+    fn spend_line_sums_input_and_output_or_dashes() {
+        assert_eq!(spend_line(Some(15)), "15 tokens");
+        assert_eq!(spend_line(None), "—");
+    }
+
+    #[test]
+    fn a_stored_session_gives_its_spend_line() {
+        use gvade_core::agent::Spend;
+        use gvade_core::agent::acp::Usage;
+        use gvade_core::session::store::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path());
+        let w = store.writer("r", "s").unwrap();
+        w.append_spend(&Spend {
+            cost: None,
+            usage: Some(Usage::new(15, 10, 5)),
+        })
+        .unwrap();
+        let listed = store.list("r").unwrap();
+        assert_eq!(spend_line(listed[0].tokens), "15 tokens");
+    }
+
+    #[test]
+    fn newest_first_orders_by_start() {
+        let mut list = vec![info("a", 10), info("c", 30), info("b", 20)];
+        newest_first(&mut list);
+        let ids: Vec<_> = list.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["c", "b", "a"]);
+    }
+
+    #[test]
+    fn started_text_is_utc() {
+        assert_eq!(started_text(UNIX_EPOCH), "1970-01-01 00:00");
+        assert_eq!(
+            started_text(UNIX_EPOCH + Duration::from_secs(1_709_210_096)),
+            "2024-02-29 12:34"
+        );
+    }
+
+    #[test]
+    fn read_only_view_has_no_input_and_notes_skips() {
+        let loaded = Loaded {
+            entries: vec![],
+            spend: None,
+            skipped: Some(Skipped {
+                count: 3,
+                first_reason: "x".into(),
+            }),
+        };
+        let view = ReadOnlyView::new("s1", loaded);
+        assert!(!view.has_input());
+        assert_eq!(
+            view.skipped_note.as_deref(),
+            Some("3 lines could not be read")
+        );
     }
 }
