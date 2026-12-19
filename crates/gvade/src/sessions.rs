@@ -1055,3 +1055,150 @@ impl TrustDialog {
         }
     }
 }
+
+// ---- Stored-session history (T14 B6b) ----
+
+/// The id of a repo in the session store: 16 lowercase hex digits of the FNV-1a 64 hash of its root path.
+/// The recorder (`gvade-core` `session::recorder`) MUST derive the same id, or the history finds nothing; unify the
+/// two when merging.
+pub fn repo_id(root: &Path) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in root.as_os_str().as_encoded_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// The spend line of one stored session: `input+output` tokens from the ledger, or an em dash when it has none.
+pub fn spend_line(totals: Option<&gvade_core::session::spend::Totals>) -> String {
+    match totals {
+        Some(t) => format!("{} tokens", t.input.saturating_add(t.output)),
+        None => "—".to_owned(),
+    }
+}
+
+/// Stored sessions, newest started first (the id breaks ties so the order is stable).
+pub fn newest_first(list: &mut [gvade_core::session::store::SessionInfo]) {
+    list.sort_by(|a, b| b.started.cmp(&a.started).then_with(|| a.id.cmp(&b.id)));
+}
+
+/// `YYYY-MM-DD HH:MM` in UTC.
+pub fn started_text(at: SystemTime) -> String {
+    let secs = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = i64::try_from(days).unwrap_or(0) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
+        rest / 3600,
+        rest % 3600 / 60
+    )
+}
+
+/// A stored session opened read-only: its entries and the note on lines that could not be read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadOnlyView {
+    pub id: String,
+    pub entries: Vec<gvade_core::session::transcript::Entry>,
+    pub skipped_note: Option<String>,
+}
+
+impl ReadOnlyView {
+    pub fn new(id: &str, loaded: gvade_core::session::store::Loaded) -> Self {
+        Self {
+            id: id.to_owned(),
+            entries: loaded.entries,
+            skipped_note: loaded
+                .skipped
+                .map(|s| format!("{} lines could not be read", s.count)),
+        }
+    }
+    /// A stored session has no input box.
+    pub const fn has_input(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use gvade_core::session::spend::Totals;
+    use gvade_core::session::store::{Loaded, SessionInfo, Skipped};
+
+    fn info(id: &str, secs: u64) -> SessionInfo {
+        let t = UNIX_EPOCH + Duration::from_secs(secs);
+        SessionInfo {
+            id: id.into(),
+            started: t,
+            last_event: t,
+        }
+    }
+
+    #[test]
+    fn repo_id_is_stable_hex() {
+        let id = repo_id(Path::new("/a/b"));
+        assert_eq!(id, repo_id(Path::new("/a/b")));
+        assert_eq!(id.len(), 16);
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        );
+        assert_ne!(id, repo_id(Path::new("/a/c")));
+    }
+
+    #[test]
+    fn spend_line_sums_input_and_output_or_dashes() {
+        let t = Totals {
+            input: 10,
+            output: 5,
+            cache_read: 99,
+            cache_write: 99,
+        };
+        assert_eq!(spend_line(Some(&t)), "15 tokens");
+        assert_eq!(spend_line(None), "—");
+    }
+
+    #[test]
+    fn newest_first_orders_by_start() {
+        let mut list = vec![info("a", 10), info("c", 30), info("b", 20)];
+        newest_first(&mut list);
+        let ids: Vec<_> = list.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["c", "b", "a"]);
+    }
+
+    #[test]
+    fn started_text_is_utc() {
+        assert_eq!(started_text(UNIX_EPOCH), "1970-01-01 00:00");
+        assert_eq!(
+            started_text(UNIX_EPOCH + Duration::from_secs(1_709_210_096)),
+            "2024-02-29 12:34"
+        );
+    }
+
+    #[test]
+    fn read_only_view_has_no_input_and_notes_skips() {
+        let loaded = Loaded {
+            entries: vec![],
+            spend: None,
+            skipped: Some(Skipped {
+                count: 3,
+                first_reason: "x".into(),
+            }),
+        };
+        let view = ReadOnlyView::new("s1", loaded);
+        assert!(!view.has_input());
+        assert_eq!(
+            view.skipped_note.as_deref(),
+            Some("3 lines could not be read")
+        );
+    }
+}

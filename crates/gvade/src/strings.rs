@@ -1409,6 +1409,16 @@ pub fn trust_file_unusable(error: &gvade_core::trust::TrustError) -> String {
 /// The session pane's tabs (T9 done-when 10): their names and how assistive technology hears the one shown.
 pub const TRANSCRIPT_TAB: &str = "Transcript";
 pub const CHANGES_TAB: &str = "Changes";
+pub const HISTORY_TAB: &str = "History";
+pub const HISTORY_BACK: &str = "Back to the history";
+pub const HISTORY_LOADING: &str = "Reading the stored sessions…";
+pub const HISTORY_EMPTY: &str = "No stored sessions yet";
+pub fn history_unreadable(reason: &str) -> String {
+    format!("The stored sessions could not be read: {reason}")
+}
+pub fn history_open(id: &str) -> String {
+    format!("Open stored session {id}")
+}
 /// The mark before the name of the tab shown, so it is not told by colour alone.
 pub const TAB_SHOWN: &str = "▸";
 pub fn tab_name(name: &str, shown: bool) -> String {
