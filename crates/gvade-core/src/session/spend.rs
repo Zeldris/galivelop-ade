@@ -70,8 +70,13 @@ pub struct LedgerSpend {
     pub first_skip_reason: Option<String>,
 }
 
-fn num(obj: &serde_json::Map<String, Value>, key: &str) -> u64 {
-    obj.get(key).and_then(Value::as_u64).unwrap_or(0)
+fn num(obj: &serde_json::Map<String, Value>, key: &str) -> Result<u64, String> {
+    match obj.get(key) {
+        None => Ok(0),
+        Some(v) => v
+            .as_u64()
+            .ok_or_else(|| format!("{key} is not an unsigned integer")),
+    }
 }
 
 impl LedgerSpend {
@@ -84,14 +89,22 @@ impl LedgerSpend {
                 Ok(l) => l,
                 Err(e) => {
                     out.skip(format!("line {n}: {e}"));
-                    continue;
+                    // Only a line that is not UTF-8 lets the reader move on; any other failure would repeat forever.
+                    if e.kind() == io::ErrorKind::InvalidData {
+                        continue;
+                    }
+                    break;
                 }
             };
             if line.trim().is_empty() {
                 continue;
             }
             match serde_json::from_str::<Value>(&line) {
-                Ok(Value::Object(obj)) => out.add_row(&obj),
+                Ok(Value::Object(obj)) => {
+                    if let Err(why) = out.add_row(&obj) {
+                        out.skip(format!("line {n}: {why}"));
+                    }
+                }
                 Ok(_) => out.skip(format!("line {n}: not a JSON object")),
                 Err(e) => out.skip(format!("line {n}: {e}")),
             }
@@ -114,12 +127,12 @@ impl LedgerSpend {
         self.first_skip_reason.get_or_insert(reason);
     }
 
-    fn add_row(&mut self, obj: &serde_json::Map<String, Value>) {
+    fn add_row(&mut self, obj: &serde_json::Map<String, Value>) -> Result<(), String> {
         let row = Totals {
-            input: num(obj, "input"),
-            output: num(obj, "output"),
-            cache_read: num(obj, "cacheRead"),
-            cache_write: num(obj, "cacheWrite"),
+            input: num(obj, "input")?,
+            output: num(obj, "output")?,
+            cache_read: num(obj, "cacheRead")?,
+            cache_write: num(obj, "cacheWrite")?,
         };
         if let Some(s) = obj.get("session").and_then(Value::as_str) {
             *self.by_session.entry(s.to_owned()).or_default() += row;
@@ -129,6 +142,7 @@ impl LedgerSpend {
                 *self.by_task.entry(id.to_owned()).or_default() += row;
             }
         }
+        Ok(())
     }
 }
 
@@ -151,10 +165,10 @@ mod tests {
             "\n",
         ));
         let a = l.by_session["a"];
-        assert_eq!(
-            (a.input, a.output, a.cache_read, a.cache_write),
-            (11, 22, 33, 44)
-        );
+        assert_eq!(a.input, 11);
+        assert_eq!(a.output, 22);
+        assert_eq!(a.cache_read, 33);
+        assert_eq!(a.cache_write, 44);
         assert_eq!(a.total(), 110);
         assert_eq!(l.by_task["T1"], a);
         assert_eq!(l.by_task["T2"].input, 5);
@@ -182,10 +196,10 @@ mod tests {
     fn missing_numeric_field_is_zero() {
         let l = read(r#"{"session":"a","refs":["T1"],"output":9}"#);
         let t = l.by_session["a"];
-        assert_eq!(
-            (t.input, t.output, t.cache_read, t.cache_write),
-            (0, 9, 0, 0)
-        );
+        assert_eq!(t.input, 0);
+        assert_eq!(t.output, 9);
+        assert_eq!(t.cache_read, 0);
+        assert_eq!(t.cache_write, 0);
     }
 
     #[test]
@@ -215,6 +229,28 @@ mod tests {
         assert_eq!(l.skipped, 0);
         assert!(l.first_skip_reason.is_none());
         assert_eq!(l.by_session["a"].input, 1);
+    }
+
+    #[test]
+    fn failing_reader_terminates_with_a_reason() {
+        struct Broken;
+        impl io::Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("disk gone"))
+            }
+        }
+        let l = LedgerSpend::from_reader(BufReader::new(Broken));
+        assert_eq!(l.skipped, 1);
+        assert!(l.first_skip_reason.unwrap().contains("disk gone"));
+    }
+
+    #[test]
+    fn non_integer_token_field_is_skipped_with_reason() {
+        let l = read(r#"{"session":"a","input":"12"}"#);
+        assert_eq!(l.skipped, 1);
+        assert!(l.by_session.is_empty());
+        let why = l.first_skip_reason.unwrap();
+        assert_eq!(why, "line 1: input is not an unsigned integer");
     }
 
     #[test]
