@@ -472,3 +472,4 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T14 B review: `ReadOnlyView` renders every row of a stored session with no cap on the rows (a very long session builds them all).
 - T14 B review: `Recorder.tools` is never pruned after a trim, and `send_new` walks up to 2000 entries on every record.
 - T14 B review: the History tab has no MergeBox for an ended session.
+- T13 CI (2026-12-19): `crates/gvade/tests/git_actions.rs:180` (`an_untrusted_workspace_has_the_menus_actions_disabled`) failed once on Linux CI and passed on rerun; `settle` waits only 100 ms for the menu to lay out. Wait on the element instead of a fixed time.

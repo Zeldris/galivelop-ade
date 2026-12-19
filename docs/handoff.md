@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell). T4-T12 and T37 done (T12 merged 2026-12-17, PR #11). Process study done ([record](records/study-process-2026-12-17.md)); `0.1` now closes after **T13-T16**: T32, T33, T34, T35 and T42 moved out (roadmap, 2026-12-17). The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `fb0e996` (PR #12, process study, merged 2026-12-18), CI green on Linux and Windows. `main` at `34a8c6d`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T13 done (`gvade-core::secrets`: keyring, else warned `0600` file; the UI to enter keys is not part of T13, it arrives with the first API-key consumer, e.g. T45). Then T15, then T16. T47 (accessibility, before `1.0.0`) is in the roadmap, not started. P2 goes to the `0.1` retro. Waiting: P-tj55jk, P-1wrxaf. |
+| **Next step** | T13 done and merged (PR #17, CI green after one rerun of a flaky `git_actions` test, logged in pending) (`gvade-core::secrets`: keyring, else warned `0600` file; the UI to enter keys is not part of T13, it arrives with the first API-key consumer, e.g. T45). Then T15, then T16. T47 (accessibility, before `1.0.0`) is in the roadmap, not started. P2 goes to the `0.1` retro. Waiting: P-tj55jk, P-1wrxaf. |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
