@@ -18,6 +18,7 @@ pub mod closing;
 pub mod lock;
 mod record;
 pub mod states;
+pub mod store;
 pub mod transcript;
 
 pub use closing::{CloseReport, LiveSession, OpenSessions};
