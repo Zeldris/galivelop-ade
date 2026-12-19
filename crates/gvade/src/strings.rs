@@ -1413,6 +1413,13 @@ pub const HISTORY_TAB: &str = "History";
 pub const HISTORY_BACK: &str = "Back to the history";
 pub const HISTORY_LOADING: &str = "Reading the stored sessions…";
 pub const HISTORY_EMPTY: &str = "No stored sessions yet";
+pub const HISTORY_NO_SPEND: &str = "—";
+pub fn history_tokens(n: u64) -> String {
+    format!("{n} tokens")
+}
+pub fn history_lines_skipped(count: usize) -> String {
+    format!("{count} lines could not be read")
+}
 pub fn history_unreadable(reason: &str) -> String {
     format!("The stored sessions could not be read: {reason}")
 }

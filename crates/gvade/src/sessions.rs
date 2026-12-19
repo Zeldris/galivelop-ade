@@ -1064,11 +1064,11 @@ pub fn repo_id(root: &Path) -> String {
     gvade_core::session::recorder::repo_id(root)
 }
 
-/// The spend line of one stored session: `input+output` tokens from the ledger, or an em dash when it has none.
-pub fn spend_line(totals: Option<&gvade_core::session::spend::Totals>) -> String {
-    match totals {
-        Some(t) => format!("{} tokens", t.input.saturating_add(t.output)),
-        None => "—".to_owned(),
+/// The spend line of one stored session: its stored `input+output` tokens, or a dash when it has none.
+pub fn spend_line(tokens: Option<u64>) -> String {
+    match tokens {
+        Some(n) => crate::strings::history_tokens(n),
+        None => crate::strings::HISTORY_NO_SPEND.to_owned(),
     }
 }
 
@@ -1113,7 +1113,7 @@ impl ReadOnlyView {
             entries: loaded.entries,
             skipped_note: loaded
                 .skipped
-                .map(|s| format!("{} lines could not be read", s.count)),
+                .map(|s| crate::strings::history_lines_skipped(s.count)),
         }
     }
     /// A stored session has no input box.
@@ -1125,7 +1125,6 @@ impl ReadOnlyView {
 #[cfg(test)]
 mod history_tests {
     use super::*;
-    use gvade_core::session::spend::Totals;
     use gvade_core::session::store::{Loaded, SessionInfo, Skipped};
 
     fn info(id: &str, secs: u64) -> SessionInfo {
@@ -1134,6 +1133,7 @@ mod history_tests {
             id: id.into(),
             started: t,
             last_event: t,
+            tokens: None,
         }
     }
 
@@ -1150,14 +1150,25 @@ mod history_tests {
 
     #[test]
     fn spend_line_sums_input_and_output_or_dashes() {
-        let t = Totals {
-            input: 10,
-            output: 5,
-            cache_read: 99,
-            cache_write: 99,
-        };
-        assert_eq!(spend_line(Some(&t)), "15 tokens");
+        assert_eq!(spend_line(Some(15)), "15 tokens");
         assert_eq!(spend_line(None), "—");
+    }
+
+    #[test]
+    fn a_stored_session_gives_its_spend_line() {
+        use gvade_core::agent::Spend;
+        use gvade_core::agent::acp::Usage;
+        use gvade_core::session::store::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path());
+        let w = store.writer("r", "s").unwrap();
+        w.append_spend(&Spend {
+            cost: None,
+            usage: Some(Usage::new(15, 10, 5)),
+        })
+        .unwrap();
+        let listed = store.list("r").unwrap();
+        assert_eq!(spend_line(listed[0].tokens), "15 tokens");
     }
 
     #[test]

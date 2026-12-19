@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use freya::prelude::*;
-use gvade_core::session::spend::LedgerSpend;
 use gvade_core::session::store::{SessionInfo, Store};
 use gvade_core::tokens::{ESPACIO_4, ESPACIO_8, ESPACIO_12, LETRA_75, LETRA_85, OSCURO};
 
@@ -13,7 +12,7 @@ use super::widgets::{action, scrollbar};
 use crate::sessions::{ReadOnlyView, newest_first, repo_id, spend_line, started_text};
 use crate::{strings, theme};
 
-type Listed = (Vec<SessionInfo>, Option<LedgerSpend>);
+type Listed = Vec<SessionInfo>;
 
 fn line(content: String, size: f32, ink: gvade_core::tokens::Rgba) -> Label {
     label()
@@ -32,6 +31,7 @@ impl Component for HistoryTab {
     fn render(&self) -> impl IntoElement {
         let mut listed = use_state(|| None::<Result<Rc<Listed>, String>>);
         let mut open = use_state(|| None::<Result<Rc<ReadOnlyView>, String>>);
+        let mut wanted = use_state(String::new);
         let root = self.root.clone();
         use_hook(move || {
             spawn(async move {
@@ -39,10 +39,7 @@ impl Component for HistoryTab {
                     let store = Store::in_data_dir().map_err(|e| e.to_string())?;
                     let mut list = store.list(&repo_id(&root)).map_err(|e| e.to_string())?;
                     newest_first(&mut list);
-                    // A missing or unreadable ledger only leaves the spend as a dash.
-                    let spend =
-                        LedgerSpend::from_file(&root.join("docs/metrics/ledger.jsonl")).ok();
-                    Ok::<_, String>((list, spend))
+                    Ok::<_, String>(list)
                 })
                 .await;
                 if let Some(mut slot) = listed.try_write() {
@@ -102,13 +99,13 @@ impl Component for HistoryTab {
                 OSCURO.texto_3,
             )
             .into_element(),
-            Some(Ok(all)) if all.0.is_empty() => {
+            Some(Ok(all)) if all.is_empty() => {
                 line(strings::HISTORY_EMPTY.to_owned(), LETRA_85, OSCURO.texto_3).into_element()
             }
             Some(Ok(all)) => {
                 let mut rows = rect().width(Size::fill()).spacing(ESPACIO_4);
-                for info in &all.0 {
-                    let spend = spend_line(all.1.as_ref().and_then(|s| s.by_session.get(&info.id)));
+                for info in all.iter() {
+                    let spend = spend_line(info.tokens);
                     let text = format!("{}  {}  {spend}", started_text(info.started), info.id);
                     let (id, root) = (info.id.clone(), self.root.clone());
                     rows = rows.child(
@@ -120,7 +117,9 @@ impl Component for HistoryTab {
                             .background(theme::color(OSCURO.superficie_2))
                             .on_press(move |_| {
                                 let (id, root) = (id.clone(), root.clone());
+                                *wanted.write() = id.clone();
                                 spawn(async move {
+                                    let asked = id.clone();
                                     let read = blocking::unblock(move || {
                                         let store =
                                             Store::in_data_dir().map_err(|e| e.to_string())?;
@@ -130,7 +129,10 @@ impl Component for HistoryTab {
                                         Ok::<_, String>(ReadOnlyView::new(&id, loaded))
                                     })
                                     .await;
-                                    if let Some(mut slot) = open.try_write() {
+                                    // A slower earlier click must not replace the one asked for last.
+                                    if *wanted.peek() == asked
+                                        && let Some(mut slot) = open.try_write()
+                                    {
                                         *slot = Some(read.map(Rc::new));
                                     }
                                 });

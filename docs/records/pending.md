@@ -469,3 +469,6 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T14 A review: `spend.rs` sums with `saturating_add`, so a `u64::MAX` row gives a plausible total with no signal; `list` and `load` do not compare the header's `session`/`repo` with the file name.
 - T14 A review: the fixes of the review have no `red-without-fix.sh` run; confirm each new test fails without its fix.
 - T14 B6: `LiveSession::record_problem()` (write error or unavailable store) is not shown anywhere in the UI; the History tab only appears for a session with a worktree.
+- T14 B review: `ReadOnlyView` renders every row of a stored session with no cap on the rows (a very long session builds them all).
+- T14 B review: `Recorder.tools` is never pruned after a trim, and `send_new` walks up to 2000 entries on every record.
+- T14 B review: the History tab has no MergeBox for an ended session.

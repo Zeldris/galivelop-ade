@@ -7,7 +7,9 @@
 //!
 //! A message or thought that is still growing (the last entry) is held back until something follows it or
 //! [`Recorder::settle`] is called (turn over, session closing). A chunk that arrives after a settle starts a new
-//! stored entry, which a reader sees as a second message.
+//! stored entry, which a reader sees as a second message. Text that keeps growing in an entry that was sent already
+//! (the transcript extends its last message in place) is sent as its missing tail in a new stored entry, so nothing
+//! is lost; the reader sees the tail as a separate message.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -51,6 +53,26 @@ pub struct Recorder {
     tools: HashMap<String, ToolEntry>,
     plan: Option<Vec<(String, crate::agent::acp::PlanEntryStatus)>>,
     spend: Option<Spend>,
+    /// The absolute index of the last text entry sent and how many bytes of its text went out.
+    sent_text: Option<(usize, usize)>,
+}
+
+/// The text of a message-like entry.
+fn text_of(entry: &Entry) -> Option<&str> {
+    match entry {
+        Entry::User(t) | Entry::Agent(t) | Entry::Thought(t) | Entry::Note(t) => Some(t),
+        _ => None,
+    }
+}
+
+/// An entry of the same kind as `entry` holding `text`.
+fn same_kind(entry: &Entry, text: String) -> Entry {
+    match entry {
+        Entry::User(_) => Entry::User(text),
+        Entry::Agent(_) => Entry::Agent(text),
+        Entry::Thought(_) => Entry::Thought(text),
+        _ => Entry::Note(text),
+    }
 }
 
 impl Recorder {
@@ -65,6 +87,7 @@ impl Recorder {
             tools: HashMap::new(),
             plan: None,
             spend: None,
+            sent_text: None,
         };
         match writer {
             Err(e) => me.unavailable = Some(e),
@@ -131,8 +154,15 @@ impl Recorder {
     }
 
     fn send(&self, job: Job) {
-        if let Some(live) = &self.live {
-            let _ = live.tx.send(job);
+        if let Some(live) = &self.live
+            && live.tx.send(job).is_err()
+            && let Ok(mut slot) = live.error.lock()
+            && slot.is_none()
+        {
+            *slot = Some(StoreError::Io {
+                path: std::path::PathBuf::new(),
+                source: std::io::Error::other("the session writer stopped"),
+            });
         }
     }
 
@@ -158,13 +188,33 @@ impl Recorder {
             end -= 1;
         }
         let end = end.max(skip);
+        // Text that grew after it was sent: its tail goes out as a new entry. The entry still growing at the end is
+        // left to the next settle.
+        if let Some((idx, sent)) = self.sent_text
+            && idx >= first_abs
+            && idx - first_abs + skip < entries.len()
+        {
+            let pos = idx - first_abs + skip;
+            let entry = &entries[pos];
+            if (all || pos + 1 < entries.len())
+                && let Some(text) = text_of(entry)
+                && let Some(tail) = text.get(sent..)
+                && !tail.is_empty()
+            {
+                self.sent_text = Some((idx, text.len()));
+                self.send(Job::Entry(same_kind(entry, tail.to_owned())));
+            }
+        }
         // Tools and the plan that were sent already and changed since.
         for entry in &entries[skip..start.min(entries.len())] {
             self.send_if_changed(entry);
         }
-        for entry in &entries[start.min(end)..end] {
+        for (pos, entry) in entries.iter().enumerate().take(end).skip(start.min(end)) {
             self.send_if_changed(entry);
             if !matches!(entry, Entry::Tool(_) | Entry::Plan(_)) {
+                if let Some(text) = text_of(entry) {
+                    self.sent_text = Some((first_abs + pos - skip, text.len()));
+                }
                 self.send(Job::Entry(entry.clone()));
             }
         }
@@ -210,7 +260,9 @@ impl Drop for Recorder {
 mod tests {
     use super::*;
     use crate::agent::AgentEvent;
-    use crate::agent::acp::{SessionUpdate, ToolCall, ToolCallStatus, ToolKind};
+    use crate::agent::acp::{
+        ContentBlock, ContentChunk, SessionUpdate, ToolCall, ToolCallStatus, ToolKind,
+    };
 
     fn tool(status: ToolCallStatus) -> Entry {
         Entry::Tool(ToolEntry {
@@ -245,6 +297,48 @@ mod tests {
         drop(rec);
         let got = store.load("r", "s").unwrap();
         assert_eq!(got.entries, t.entries());
+    }
+
+    #[test]
+    fn text_that_grows_after_being_sent_is_stored_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path());
+        let mut rec = Recorder::new(Ok(store.clone()), "r", "s");
+        let mut t = Transcript::new();
+        t.apply(&AgentEvent::Update(Box::new(
+            SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::from("Hello"))),
+        )));
+        rec.settle(&t);
+        t.apply(&AgentEvent::Update(Box::new(
+            SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::from(" world"))),
+        )));
+        rec.record(&t);
+        rec.settle(&t);
+        rec.flush();
+        let all: String = store
+            .load("r", "s")
+            .unwrap()
+            .entries
+            .iter()
+            .filter_map(|e| text_of(e))
+            .collect();
+        assert_eq!(all, "Hello world");
+    }
+
+    #[test]
+    fn a_dead_writer_is_reported_by_take_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut rec = Recorder::new(Ok(Store::at(dir.path())), "r", "s");
+        // Stop the writer thread by replacing the sender with a closed one.
+        let live = rec.live.as_mut().unwrap();
+        let (tx, rx) = mpsc::channel::<Job>();
+        drop(rx);
+        live.tx = tx;
+        let mut t = Transcript::new();
+        t.push_user("hi");
+        rec.settle(&t);
+        let err = rec.take_error().expect("the dead writer is reported");
+        assert!(err.to_string().contains("writer stopped"), "{err}");
     }
 
     #[test]
