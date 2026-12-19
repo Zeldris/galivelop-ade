@@ -138,6 +138,9 @@ pub struct SessionInfo {
     pub started: SystemTime,
     /// When its file was last written.
     pub last_event: SystemTime,
+    /// Input plus output tokens of the last spend the session stored, if it stored one with usage. Read from the
+    /// last 64 KiB of the file.
+    pub tokens: Option<u64>,
 }
 
 /// Where the sessions are kept.
@@ -245,6 +248,7 @@ impl Store {
                 id: id.to_string(),
                 started,
                 last_event,
+                tokens: last_spend_tokens(&path),
             });
         }
         found.sort_by(|a, b| b.last_event.cmp(&a.last_event).then(a.id.cmp(&b.id)));
@@ -348,6 +352,25 @@ fn parse_header(path: &Path, line: &[u8]) -> Result<Header, StoreError> {
         });
     }
     serde_json::from_value(value).map_err(|e| bad(e.to_string()))
+}
+
+/// Input plus output tokens of the last spend line in the last 64 KiB of the file.
+fn last_spend_tokens(path: &Path) -> Option<u64> {
+    const TAIL: u64 = 64 * 1024;
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
+    let mut buf = Vec::new();
+    file.take(TAIL).read_to_end(&mut buf).ok()?;
+    buf.split(|b| *b == b'\n').rev().find_map(|line| {
+        match serde_json::from_slice::<Event>(line).ok()? {
+            Event::Spend { usage, .. } => {
+                let u = usage?;
+                Some(u.input_tokens.saturating_add(u.output_tokens))
+            }
+            _ => None,
+        }
+    })
 }
 
 fn read_header(path: &Path) -> Result<Header, StoreError> {
@@ -513,6 +536,23 @@ mod tests {
             ]),
             Entry::Note("auto".into()),
         ]
+    }
+
+    #[test]
+    fn list_reports_the_tokens_of_the_last_stored_spend() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path());
+        let w = store.writer("r", "s").unwrap();
+        w.append(&Entry::User("hi".into())).unwrap();
+        assert_eq!(store.list("r").unwrap()[0].tokens, None);
+        for (i, o) in [(1, 2), (10, 5)] {
+            w.append_spend(&Spend {
+                cost: None,
+                usage: Some(acp::Usage::new(i + o, i, o)),
+            })
+            .unwrap();
+        }
+        assert_eq!(store.list("r").unwrap()[0].tokens, Some(15));
     }
 
     #[test]

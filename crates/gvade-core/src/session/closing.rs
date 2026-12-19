@@ -47,6 +47,15 @@ pub struct CloseReport {
     pub unlock: Option<Result<UnlockOutcome, String>>,
 }
 
+impl Drop for LiveSession {
+    /// Whatever the transcript still holds back reaches the store; the recorder's own drop writes the queue.
+    fn drop(&mut self) {
+        if let Some(rec) = &mut self.recorder {
+            rec.settle(&self.transcript);
+        }
+    }
+}
+
 impl LiveSession {
     /// A session with `agent` started, `events` the channel its `start_session` returned and `id` its record's id.
     pub fn new(
