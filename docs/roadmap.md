@@ -49,6 +49,7 @@ the basics of GitHub.
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
 | T15 | Interface in Spanish and English, following the system language | pending |
 | T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit; the size and idle RAM measurement saved under `tools/` with a pointer in `docs/build.md`, from `docs/records/measure-draft-T16.md` (Q-138) | pending |
+| T46 | Opening or adding a folder that is not a repository but holds some adds it as a repos folder; "Add a repos folder" always visible on the welcome screen (asked by the person 2026-12-19) | in progress |
 
 ## `0.2` — Local models
 
@@ -116,6 +117,7 @@ Several agents and sessions side by side.
 - macOS.
 - Steam Deck game mode and gamepad.
 - Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
+- T47, before `1.0.0`: a version for accessibility and a clearer, more visual-friendly interface; the person found the session pane hard to follow (2026-12-19). Not started: the interface stays as it is until then.
 
 ### Moved out of `0.1` (2026-12-17)
 

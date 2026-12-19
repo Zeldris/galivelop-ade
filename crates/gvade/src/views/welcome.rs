@@ -104,12 +104,10 @@ impl Component for Welcome {
         for section in &shown.folders {
             page = folder_section(page, model, &picker, &read, section, filtering, now);
         }
-        if all.folders.is_empty() {
-            let picker = picker.clone();
-            page = page.child(row().child(action(strings::ADD_REPOS_FOLDER, move || {
-                add_folder(model, &picker)
-            })));
-        }
+        let add_picker = picker.clone();
+        page = page.child(row().child(action(strings::ADD_REPOS_FOLDER, move || {
+            add_folder(model, &add_picker)
+        })));
 
         rect().expanded().background(theme::grid()).child(scroll(
             rect()
@@ -140,7 +138,7 @@ fn add_folder(mut model: State<Model>, picker: &FolderPicker) {
 }
 
 fn open(mut model: State<Model>, path: &Path) {
-    let result = model.write().open(path);
+    let result = model.write().open_or_add_folder(path);
     if let Err(message) = result {
         model.write().notify(message);
     }

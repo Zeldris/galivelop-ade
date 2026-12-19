@@ -214,6 +214,13 @@ pub const OPEN: &str = "Open";
 pub const FILTER_FIELD: &str = "Filter by name";
 /// The button that adds a repos folder.
 pub const ADD_REPOS_FOLDER: &str = "Add a repos folder";
+/// The notice for a folder that was added as a repos folder because it holds repositories (T46).
+pub fn folder_added(folder: &std::path::Path) -> String {
+    format!(
+        "`{}` is not a repository but holds some: added as a repos folder.",
+        folder.display()
+    )
+}
 /// The button that takes a repos folder out.
 pub const REMOVE_REPOS_FOLDER: &str = "Remove folder";
 /// The button that takes a missing repository out of the recent list.

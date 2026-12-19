@@ -454,6 +454,38 @@ fn a_state_file_that_cannot_be_loaded_is_reported() {
 }
 
 #[test]
+fn a_folder_that_is_not_a_repository_but_holds_some_is_added_as_a_repos_folder() {
+    let scratch = scratch();
+    let repos = scratch.path().join("repos");
+    project(&repos, "alpha");
+    project(&repos, "beta");
+    let empty = scratch.path().join("empty");
+    fs::create_dir(&empty).expect("a folder");
+    let mut model = start(scratch.path());
+
+    // Neither a repository nor a holder of them: the message stays the one of `open`.
+    assert_eq!(
+        model.open_or_add_folder(&empty),
+        Err(strings::not_a_repository(&empty))
+    );
+    assert!(saved_folders(scratch.path()).is_empty());
+
+    model.open_or_add_folder(&repos).expect("added");
+    settle(&mut model);
+    assert_eq!(model.screen(), Screen::Welcome);
+    assert_eq!(saved_folders(scratch.path()), [repos.clone()]);
+    assert_eq!(model.notices(), [strings::folder_added(&repos)]);
+    let FolderReport::Read { .. } = model.folder_report(&repos) else {
+        panic!("the folder was not read");
+    };
+    assert_eq!(model.welcome().folders[0].repos.len(), 2);
+}
+
+fn saved_folders(dir: &Path) -> Vec<PathBuf> {
+    saved(dir).repos_folders().to_vec()
+}
+
+#[test]
 fn a_failed_save_is_reported_and_made_again_with_the_next_change() {
     let scratch = scratch();
     let alpha = project(scratch.path(), "alpha");
