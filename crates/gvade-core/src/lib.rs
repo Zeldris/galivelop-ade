@@ -33,6 +33,9 @@ pub mod interpreters;
 /// Running one Git job per workspace as a child process whose group can be cancelled.
 pub mod job;
 
+/// API keys in the system keyring, or a warned `0600` file where there is none (T13).
+pub mod secrets;
+
 /// Listing the repositories of a repos folder.
 pub mod repos;
 

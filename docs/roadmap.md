@@ -45,7 +45,7 @@ the basics of GitHub.
 | T10 | Terminal pane with the GVTerm palette ([record](tasks/T10.md)) | done (2026-12-16) |
 | T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts ([ADR 0007](adr/0007-git-through-the-workflow.md), [record](tasks/T11.md)) | done (2026-12-14) |
 | T12 | GitHub through the person's `gh`: login, pull requests (list, create, view) and CI status ([ADR 0008](adr/0008-github-through-gh.md), [record](tasks/T12.md)) | done (2026-12-17) |
-| T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | pending |
+| T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | done 2026-12-19 |
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
 | T15 | Interface in Spanish and English, following the system language | pending |
 | T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit; the size and idle RAM measurement saved under `tools/` with a pointer in `docs/build.md`, from `docs/records/measure-draft-T16.md` (Q-138) | pending |
