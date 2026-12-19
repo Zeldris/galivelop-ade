@@ -55,7 +55,29 @@ impl Component for SessionPane {
         // The Changes tab, for running and ended sessions while the worktree exists (T9 done-when 10); it reads the
         // changes each time it opens.
         let has_worktree = view.record.worktree.is_dir();
+        // Without a worktree there is no tab bar (T9), so History is reached only with one.
         let tabs = has_worktree.then(|| tab_bar(tab));
+        let history = (has_worktree && *tab.read() == Tab::History).then(|| {
+            rect()
+                .expanded()
+                .key(format!("history {}", view.record.id))
+                .child(super::history::HistoryTab {
+                    root: view.record.workspace_root.clone(),
+                })
+        });
+        if let Some(history) = history {
+            return rect()
+                .expanded()
+                .content(Content::Flex)
+                .a11y_alt(strings::SESSION_PANE)
+                .maybe_child(tabs)
+                .child(
+                    rect()
+                        .width(Size::fill())
+                        .height(Size::flex(1.))
+                        .child(history),
+                );
+        }
         let changes = (has_worktree && *tab.read() == Tab::Changes).then(|| {
             rect()
                 .expanded()
@@ -185,6 +207,7 @@ impl Component for SessionPane {
 enum Tab {
     Transcript,
     Changes,
+    History,
 }
 
 /// The row of tabs over the pane: the one shown has a mark before its name, not only another ground.
@@ -198,6 +221,7 @@ fn tab_bar(mut tab: State<Tab>) -> Element {
     for (which, name) in [
         (Tab::Transcript, strings::TRANSCRIPT_TAB),
         (Tab::Changes, strings::CHANGES_TAB),
+        (Tab::History, strings::HISTORY_TAB),
     ] {
         let is = shown == which;
         let line = if is {
@@ -384,7 +408,7 @@ impl Component for PermissionBox {
 }
 
 /// One entry, as plain text.
-fn entry(entry: &Entry) -> Element {
+pub(super) fn entry(entry: &Entry) -> Element {
     let body = match entry {
         Entry::User(words) => text(format!("> {words}"), LETRA_85, OSCURO.tinta_2).into_element(),
         Entry::Agent(words) => text(words.clone(), LETRA_85, OSCURO.tinta).into_element(),
