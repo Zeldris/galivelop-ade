@@ -3,6 +3,7 @@
 
 #![allow(non_snake_case)]
 
+use crate::lang::{self, Lang};
 use crate::model::{GitAction, GitResult};
 use std::path::Path;
 
@@ -16,31 +17,50 @@ use gvade_core::time::{RelativeTime, TimeUnit};
 use gvade_core::workflow::{Notice, Problem, SOURCE_LIMIT, Source};
 use gvade_core::workspace::OpenError;
 
+fn tr(en: &'static str, es: &'static str) -> &'static str {
+    match lang::current() {
+        Lang::En => en,
+        Lang::Es => es,
+    }
+}
+
 /// Start of the notice of a state file that was renamed.
 pub fn STATE_SET_ASIDE() -> &'static str {
-    "The saved state could not be used"
+    tr(
+        "The saved state could not be used",
+        "No se pudo usar el estado guardado",
+    )
 }
 /// Start of the notice of a state file that could not be loaded nor renamed.
 pub fn STATE_NOT_LOADED() -> &'static str {
-    "The saved state could not be loaded"
+    tr(
+        "The saved state could not be loaded",
+        "No se pudo cargar el estado guardado",
+    )
 }
 /// Start of the notice of a failed save.
 pub fn STATE_NOT_SAVED() -> &'static str {
-    "Your changes could not be saved"
+    tr(
+        "Your changes could not be saved",
+        "No se pudieron guardar tus cambios",
+    )
 }
 /// The system names no folder for the state file.
 pub fn NO_CONFIG_FOLDER() -> &'static str {
-    "No config folder was found: what you open will not be remembered."
+    tr(
+        "No config folder was found: what you open will not be remembered.",
+        "No se encontró ninguna carpeta de configuración: lo que abras no se recordará.",
+    )
 }
 
 /// The notice of a state file that was renamed.
 pub fn state_set_aside(report: &SetAside) -> String {
-    format!(
-        "{} ({}). The file was kept as {}.",
-        STATE_SET_ASIDE(),
-        report.reason,
-        report.moved_to.display()
-    )
+    let (set_aside, reason, moved_to) =
+        (STATE_SET_ASIDE(), &report.reason, report.moved_to.display());
+    match lang::current() {
+        Lang::En => format!("{set_aside} ({reason}). The file was kept as {moved_to}."),
+        Lang::Es => format!("{set_aside} ({reason}). El archivo se conservó como {moved_to}."),
+    }
 }
 
 /// The notice of a state file that could not be loaded.
@@ -59,16 +79,27 @@ fn state_error(error: &StateError) -> String {
             path,
             reason,
             source,
-        } => format!(
-            "{} could not be used ({reason}) and could not be renamed to keep it: {source}",
-            path.display()
-        ),
+        } => {
+            let path = path.display();
+            match lang::current() {
+                Lang::En => format!(
+                    "{path} could not be used ({reason}) and could not be renamed to keep it: {source}"
+                ),
+                Lang::Es => format!(
+                    "No se pudo usar {path} ({reason}) y no se pudo renombrar para conservarlo: {source}"
+                ),
+            }
+        }
         StateError::Write {
             path,
             source,
             set_aside,
         } => {
-            let failed = format!("{} could not be written: {source}", path.display());
+            let path = path.display();
+            let failed = match lang::current() {
+                Lang::En => format!("{path} could not be written: {source}"),
+                Lang::Es => format!("No se pudo escribir {path}: {source}"),
+            };
             match set_aside {
                 Some(report) => format!("{failed}. {}", state_set_aside(report)),
                 None => failed,
@@ -79,41 +110,62 @@ fn state_error(error: &StateError) -> String {
 
 /// Opening a path where there is nothing.
 pub fn path_not_found(path: &Path) -> String {
-    format!("{} does not exist.", path.display())
+    let path = path.display();
+    match lang::current() {
+        Lang::En => format!("{path} does not exist."),
+        Lang::Es => format!("{path} no existe."),
+    }
 }
 
 /// Opening a path outside git.
 pub fn not_a_repository(path: &Path) -> String {
-    format!("{} is not inside a git repository.", path.display())
+    let path = path.display();
+    match lang::current() {
+        Lang::En => format!("{path} is not inside a git repository."),
+        Lang::Es => format!("{path} no está dentro de un repositorio git."),
+    }
 }
 
 /// Opening a bare repository.
 pub fn bare_repository(path: &Path) -> String {
-    format!(
-        "{} belongs to a bare repository, which has no files to show.",
-        path.display()
-    )
+    let path = path.display();
+    match lang::current() {
+        Lang::En => format!("{path} belongs to a bare repository, which has no files to show."),
+        Lang::Es => {
+            format!("{path} pertenece a un repositorio bare, que no tiene archivos que mostrar.")
+        }
+    }
 }
 
 /// Opening a known repository that is no longer there.
 pub fn repository_missing(path: &Path) -> String {
-    format!(
-        "{} is missing: it is gone or is no longer a git repository.",
-        path.display()
-    )
+    let path = path.display();
+    match lang::current() {
+        Lang::En => format!("{path} is missing: it is gone or is no longer a git repository."),
+        Lang::Es => format!("{path} no se encuentra: ya no está o ya no es un repositorio git."),
+    }
 }
 
 /// Opening a known repository that git or the filesystem could not answer for.
 pub fn repository_unverified(path: &Path, reason: &str) -> String {
-    format!("{} could not be checked: {reason}", path.display())
+    let path = path.display();
+    match lang::current() {
+        Lang::En => format!("{path} could not be checked: {reason}"),
+        Lang::Es => format!("No se pudo comprobar {path}: {reason}"),
+    }
 }
 
 /// There is no git to run.
 pub fn git_missing(program: &Path) -> String {
-    format!(
-        "git was not found (tried to run {}). Install git or check the PATH.",
-        program.display()
-    )
+    let program = program.display();
+    match lang::current() {
+        Lang::En => {
+            format!("git was not found (tried to run {program}). Install git or check the PATH.")
+        }
+        Lang::Es => format!(
+            "No se encontró git (se intentó ejecutar {program}). Instala git o revisa el PATH."
+        ),
+    }
 }
 
 /// Why git gave no answer.
@@ -121,11 +173,18 @@ pub fn git_error(error: &GitError) -> String {
     match error {
         GitError::Missing { program } => git_missing(program),
         GitError::Spawn { program, source } => {
-            format!("{} could not be run: {source}", program.display())
+            let program = program.display();
+            match lang::current() {
+                Lang::En => format!("{program} could not be run: {source}"),
+                Lang::Es => format!("No se pudo ejecutar {program}: {source}"),
+            }
         }
         GitError::NotAWorkTree { path } => not_a_repository(path),
         GitError::Bare { path } => bare_repository(path),
-        GitError::Failed { command, stderr } => format!("{command} failed: {stderr}"),
+        GitError::Failed { command, stderr } => match lang::current() {
+            Lang::En => format!("{command} failed: {stderr}"),
+            Lang::Es => format!("{command} falló: {stderr}"),
+        },
         GitError::Untrusted { .. } | GitError::RunsChanged { .. } => error.to_string(),
     }
 }
@@ -142,30 +201,55 @@ pub fn open_error(error: &OpenError) -> String {
 
 /// Reading a file that is gone.
 pub fn file_not_found(path: &Path) -> String {
-    format!("{} no longer exists.", path.display())
+    let path = path.display();
+    match lang::current() {
+        Lang::En => format!("{path} no longer exists."),
+        Lang::Es => format!("{path} ya no existe."),
+    }
 }
 
 /// Why a file is not shown.
 pub fn read_error(error: &ReadError) -> String {
     match error {
         ReadError::NotFound { path } => file_not_found(path),
-        ReadError::IsFolder { path } => format!("{} is a folder.", path.display()),
-        ReadError::NotARegularFile { path } => {
-            format!("{} is not a regular file.", path.display())
+        ReadError::IsFolder { path } => {
+            let path = path.display();
+            match lang::current() {
+                Lang::En => format!("{path} is a folder."),
+                Lang::Es => format!("{path} es una carpeta."),
+            }
         }
-        ReadError::OutsideWorkspace { path } => format!(
-            "{} points outside the workspace and is not read.",
-            path.display()
-        ),
+        ReadError::NotARegularFile { path } => {
+            let path = path.display();
+            match lang::current() {
+                Lang::En => format!("{path} is not a regular file."),
+                Lang::Es => format!("{path} no es un archivo normal."),
+            }
+        }
+        ReadError::OutsideWorkspace { path } => {
+            let path = path.display();
+            match lang::current() {
+                Lang::En => format!("{path} points outside the workspace and is not read."),
+                Lang::Es => format!("{path} apunta fuera del espacio de trabajo y no se lee."),
+            }
+        }
         ReadError::Unreadable { path, source } => {
-            format!("{} could not be read: {source}", path.display())
+            let path = path.display();
+            match lang::current() {
+                Lang::En => format!("{path} could not be read: {source}"),
+                Lang::Es => format!("No se pudo leer {path}: {source}"),
+            }
         }
     }
 }
 
 /// A repos folder that cannot be read.
 pub fn folder_unreadable(folder: &Path, reason: &str) -> String {
-    format!("{} could not be read: {reason}", folder.display())
+    let folder = folder.display();
+    match lang::current() {
+        Lang::En => format!("{folder} could not be read: {reason}"),
+        Lang::Es => format!("No se pudo leer {folder}: {reason}"),
+    }
 }
 
 /// Why a repos folder has no listing.
@@ -178,124 +262,135 @@ pub fn repos_error(error: &ReposError) -> String {
 
 /// A repository of a repos folder that git could not answer for.
 pub fn broken_repo(repo: &BrokenRepo) -> String {
-    format!(
-        "{} could not be read: {}",
-        repo.name,
-        git_error(&repo.error)
-    )
+    let (name, why) = (&repo.name, git_error(&repo.error));
+    match lang::current() {
+        Lang::En => format!("{name} could not be read: {why}"),
+        Lang::Es => format!("No se pudo leer {name}: {why}"),
+    }
 }
 
 /// The workspaces sidebar.
 pub fn SIDEBAR() -> &'static str {
-    "Workspaces"
+    tr("Workspaces", "Espacios de trabajo")
 }
 /// The workspace header.
 pub fn HEADER() -> &'static str {
-    "Workspace"
+    tr("Workspace", "Espacio de trabajo")
 }
 /// The tree pane.
 pub fn TREE() -> &'static str {
-    "Files"
+    tr("Files", "Archivos")
 }
 /// The file view.
 pub fn FILE_VIEW() -> &'static str {
-    "File"
+    tr("File", "Archivo")
 }
 /// The handle that resizes the tree pane.
 pub fn RESIZE_TREE() -> &'static str {
-    "Resize the file tree"
+    tr(
+        "Resize the file tree",
+        "Cambiar el tamaño del árbol de archivos",
+    )
 }
 /// The terminal panel's button and title.
 pub fn TERMINAL() -> &'static str {
-    "Terminal"
+    tr("Terminal", "Terminal")
 }
 /// The terminal panel.
 pub fn TERMINAL_PANEL() -> &'static str {
-    "Terminal panel"
+    tr("Terminal panel", "Panel de terminal")
 }
 /// The title of the panel with no workspace to start a terminal in.
 pub fn NO_TERMINAL_PLACE() -> &'static str {
-    "No workspace open"
+    tr("No workspace open", "Ningún espacio de trabajo abierto")
 }
 /// Before the reason why a terminal did not start.
 pub fn TERMINAL_FAILED() -> &'static str {
-    "The terminal did not start:"
+    tr("The terminal did not start:", "La terminal no arrancó:")
 }
 /// The line under the last screen of a shell that ended.
 pub fn SHELL_ENDED() -> &'static str {
-    "The shell ended"
+    tr("The shell ended", "El intérprete de comandos terminó")
 }
 /// The action that starts the shell of a place again.
 pub fn RESTART() -> &'static str {
-    "Restart"
+    tr("Restart", "Reiniciar")
 }
 /// The handle that resizes the terminal panel.
 pub fn RESIZE_TERMINAL() -> &'static str {
-    "Resize the terminal panel"
+    tr(
+        "Resize the terminal panel",
+        "Cambiar el tamaño del panel de terminal",
+    )
 }
 
 /// The section of what was opened before.
 pub fn RECENT() -> &'static str {
-    "Recent"
+    tr("Recent", "Recientes")
 }
 /// The button that asks for a folder to open.
 pub fn OPEN_FOLDER() -> &'static str {
-    "Open folder"
+    tr("Open folder", "Abrir carpeta")
 }
 /// The title of the folder dialog.
 pub fn DIALOG_TITLE() -> &'static str {
-    "Choose a folder"
+    tr("Choose a folder", "Elige una carpeta")
 }
 /// The path field.
 pub fn PATH_FIELD() -> &'static str {
-    "Path of a repository"
+    tr("Path of a repository", "Ruta de un repositorio")
 }
 /// The button that opens the typed path.
 pub fn OPEN() -> &'static str {
-    "Open"
+    tr("Open", "Abrir")
 }
 /// The filter over the lists.
 pub fn FILTER_FIELD() -> &'static str {
-    "Filter by name"
+    tr("Filter by name", "Filtrar por nombre")
 }
 /// The button that adds a repos folder.
 pub fn ADD_REPOS_FOLDER() -> &'static str {
-    "Add a repos folder"
+    tr("Add a repos folder", "Añadir una carpeta de repos")
 }
 /// The notice for a folder that was added as a repos folder because it holds repositories (T46).
 pub fn folder_added(folder: &std::path::Path) -> String {
-    format!(
-        "`{}` is not a repository but holds some: added as a repos folder.",
-        folder.display()
-    )
+    let folder = folder.display();
+    match lang::current() {
+        Lang::En => {
+            format!("`{folder}` is not a repository but holds some: added as a repos folder.")
+        }
+        Lang::Es => format!(
+            "`{folder}` no es un repositorio pero contiene varios: añadida como carpeta de repos."
+        ),
+    }
 }
 /// The button that takes a repos folder out.
 pub fn REMOVE_REPOS_FOLDER() -> &'static str {
-    "Remove folder"
+    tr("Remove folder", "Quitar carpeta")
 }
 /// The button that takes a missing repository out of the recent list.
 pub fn REMOVE() -> &'static str {
-    "Remove"
+    tr("Remove", "Quitar")
 }
 /// The button that closes a notice.
 pub fn DISMISS() -> &'static str {
-    "Dismiss"
+    tr("Dismiss", "Descartar")
 }
 /// The mark of a repository that uses Galivelop-workflow (Q-88).
 pub fn WORKFLOW() -> &'static str {
-    "workflow"
+    tr("workflow", "workflow")
 }
 /// The name, for assistive technology, of the bar that marks the active workspace.
 pub fn ACTIVE_WORKSPACE() -> &'static str {
-    "Active workspace"
+    tr("Active workspace", "Espacio de trabajo activo")
 }
 /// The name, for assistive technology, of the sidebar's entry that reads [`OPEN`].
 pub fn OPEN_ENTRY() -> &'static str {
-    "Open a workspace"
+    tr("Open a workspace", "Abrir un espacio de trabajo")
 }
 /// The item of a workspace's context menu.
 pub fn CLOSE_WORKSPACE() -> &'static str {
-    "Close workspace"
+    tr("Close workspace", "Cerrar espacio de trabajo")
 }
 /// The sign on the close button of a workspace.
 pub fn CLOSE_SIGN() -> &'static str {
@@ -303,72 +398,78 @@ pub fn CLOSE_SIGN() -> &'static str {
 }
 /// The button of the workspace header that scans it again.
 pub fn REFRESH() -> &'static str {
-    "Refresh"
+    tr("Refresh", "Actualizar")
 }
 /// The header's note of a merge waiting to be committed or aborted.
 pub fn MERGE_IN_PROGRESS() -> &'static str {
-    "merge in progress"
+    tr("merge in progress", "fusión en curso")
 }
 
 /// The header's button that reads GitHub again (pull requests and CI).
 pub fn REFRESH_GITHUB() -> &'static str {
-    "Refresh GitHub"
+    tr("Refresh GitHub", "Actualizar GitHub")
 }
 /// The same button while a read runs: it ends it.
 pub fn CANCEL_GITHUB() -> &'static str {
-    "Cancel GitHub read"
+    tr("Cancel GitHub read", "Cancelar lectura de GitHub")
 }
 /// What the refresh button shows, short because the header is tight; the long text is its name.
 pub fn REFRESH_GITHUB_SHORT() -> &'static str {
-    "GitHub"
+    tr("GitHub", "GitHub")
 }
 /// What the cancel button shows.
 pub fn CANCEL_GITHUB_SHORT() -> &'static str {
-    "Stop"
+    tr("Stop", "Parar")
 }
 /// The name of the list of the CI's checks.
 pub fn CI_LIST() -> &'static str {
-    "CI checks"
+    tr("CI checks", "Comprobaciones de CI")
 }
 /// A check of the list that `ciIgnore` leaves out of the verdict.
 pub fn CI_IGNORED() -> &'static str {
-    "ignored"
+    tr("ignored", "ignorada")
 }
 /// The CI list's note when the commit has no check.
 pub fn CI_NO_CHECKS() -> &'static str {
-    "No checks"
+    tr("No checks", "Sin comprobaciones")
 }
 /// The CI list's note when nothing was read yet.
 pub fn CI_NOT_READ() -> &'static str {
-    "Not read yet"
+    tr("Not read yet", "Aún sin leer")
 }
 /// The CI list's note when it has no check to list: why, when it is not known.
 pub fn ci_list_empty(shown: &crate::github::CiShown) -> String {
     use crate::github::CiShown;
     match shown {
         CiShown::NotRead => CI_NOT_READ().to_owned(),
-        CiShown::Unknown(why) => format!("CI unknown: {why}"),
+        CiShown::Unknown(why) => match lang::current() {
+            Lang::En => format!("CI unknown: {why}"),
+            Lang::Es => format!("CI desconocido: {why}"),
+        },
         _ => CI_NO_CHECKS().to_owned(),
     }
 }
 /// The CI list's note when the last read failed and what is listed is the one before.
 pub fn ci_read_failed(why: &str) -> String {
-    format!("The last read failed: {why}")
+    match lang::current() {
+        Lang::En => format!("The last read failed: {why}"),
+        Lang::Es => format!("La última lectura falló: {why}"),
+    }
 }
 /// The button of a check's link.
 pub fn CI_OPEN_LINK() -> &'static str {
-    "Open"
+    tr("Open", "Abrir")
 }
 /// What the header's CI mark says, as glyph and word, never colour alone (Q-309, Q-316).
 pub fn ci_mark(shown: &crate::github::CiShown) -> String {
     use crate::github::CiShown;
     match shown {
         CiShown::NotRead => "\u{2026} CI".to_owned(),
-        CiShown::Passing => "\u{2713} CI passing".to_owned(),
-        CiShown::Failing => "\u{2717} CI failing".to_owned(),
-        CiShown::Pending => "\u{25cb} CI pending".to_owned(),
-        CiShown::NoCi => "\u{2013} no CI".to_owned(),
-        CiShown::Unknown(_) => "? CI unknown".to_owned(),
+        CiShown::Passing => tr("\u{2713} CI passing", "\u{2713} CI correcto").to_owned(),
+        CiShown::Failing => tr("\u{2717} CI failing", "\u{2717} CI fallando").to_owned(),
+        CiShown::Pending => tr("\u{25cb} CI pending", "\u{25cb} CI pendiente").to_owned(),
+        CiShown::NoCi => tr("\u{2013} no CI", "\u{2013} sin CI").to_owned(),
+        CiShown::Unknown(_) => tr("? CI unknown", "? CI desconocido").to_owned(),
     }
 }
 /// The spoken form of the CI mark, with the reason when it is not known.
@@ -383,271 +484,360 @@ pub fn ci_spoken(shown: &crate::github::CiShown) -> String {
 pub fn check_state(state: gvade_core::github::pulls::CheckState) -> &'static str {
     use gvade_core::github::pulls::CheckState;
     match state {
-        CheckState::Passed => "passing",
-        CheckState::Failed => "failing",
-        CheckState::Pending => "pending",
-        CheckState::Skipped => "skipped",
+        CheckState::Passed => tr("passing", "correcta"),
+        CheckState::Failed => tr("failing", "fallando"),
+        CheckState::Pending => tr("pending", "pendiente"),
+        CheckState::Skipped => tr("skipped", "omitida"),
     }
 }
 
 /// The GitHub dialog's name.
 pub fn GITHUB_DIALOG() -> &'static str {
-    "GitHub"
+    tr("GitHub", "GitHub")
 }
 /// The header's short label when `gh` is not installed; the long text is its name.
 pub fn GH_CHIP_MISSING() -> &'static str {
-    "No gh"
+    tr("No gh", "Sin gh")
 }
 pub fn GH_CHIP_MISSING_NAME() -> &'static str {
-    "GitHub CLI not installed: show how to get it"
+    tr(
+        "GitHub CLI not installed: show how to get it",
+        "GitHub CLI no instalado: ver cómo obtenerlo",
+    )
 }
 /// The header's short label when nobody is signed in.
 pub fn GH_CHIP_SIGNED_OUT() -> &'static str {
-    "Sign in"
+    tr("Sign in", "Iniciar sesión")
 }
 pub fn GH_CHIP_SIGNED_OUT_NAME() -> &'static str {
-    "Not signed in to GitHub: sign in"
+    tr(
+        "Not signed in to GitHub: sign in",
+        "Sin sesión en GitHub: iniciar sesión",
+    )
 }
 /// The header's short label when the workspace has no repo on github.com.
 pub fn GH_CHIP_NO_REPO() -> &'static str {
-    "No GitHub"
+    tr("No GitHub", "Sin GitHub")
 }
 pub fn GH_CHIP_NO_REPO_NAME() -> &'static str {
-    "This workspace has no repo on github.com: why"
+    tr(
+        "This workspace has no repo on github.com: why",
+        "Este espacio de trabajo no tiene repo en github.com: por qué",
+    )
 }
 /// `gh` is missing: what it is and the next step.
 pub fn GH_MISSING_TEXT() -> &'static str {
-    "GitHub features use the GitHub CLI (`gh`), which is not installed. Install it, sign in once with it, and press Refresh."
+    tr(
+        "GitHub features use the GitHub CLI (`gh`), which is not installed. Install it, sign in once with it, and press Refresh.",
+        "Las funciones de GitHub usan la CLI de GitHub (`gh`), que no está instalada. Instálala, inicia sesión una vez con ella y pulsa Actualizar.",
+    )
 }
 pub fn GH_INSTALL() -> &'static str {
-    "Open the install page"
+    tr("Open the install page", "Abrir la página de instalación")
 }
 /// Not signed in: what it is and the next step.
 pub fn GH_SIGNED_OUT_TEXT() -> &'static str {
-    "You are not signed in to github.com. Sign in to see pull requests and CI for this repo."
+    tr(
+        "You are not signed in to github.com. Sign in to see pull requests and CI for this repo.",
+        "No has iniciado sesión en github.com. Inicia sesión para ver las pull requests y el CI de este repo.",
+    )
 }
 pub fn GH_SIGN_IN() -> &'static str {
-    "Sign in"
+    tr("Sign in", "Iniciar sesión")
 }
 /// No repo on github.com: what it is and the next step; the reason follows.
 pub fn GH_NO_REPO_TEXT() -> &'static str {
-    "This workspace has no repo on github.com, so there is nothing to read from GitHub. To use it, give the repo an `origin` remote on github.com."
+    tr(
+        "This workspace has no repo on github.com, so there is nothing to read from GitHub. To use it, give the repo an `origin` remote on github.com.",
+        "Este espacio de trabajo no tiene repo en github.com, así que no hay nada que leer de GitHub. Para usarlo, da al repo un remoto `origin` en github.com.",
+    )
 }
 /// The workspace is not trusted: the workflow's own CI verdict is not used.
 pub fn GH_UNTRUSTED_NOTE() -> &'static str {
-    "This workspace is not trusted: the CI shown comes from GitHub's checks, not from the repo's own script. Trust the workspace to use the script."
+    tr(
+        "This workspace is not trusted: the CI shown comes from GitHub's checks, not from the repo's own script. Trust the workspace to use the script.",
+        "Este espacio de trabajo no es de confianza: el CI mostrado viene de las comprobaciones de GitHub, no del script propio del repo. Confía en el espacio de trabajo para usar el script.",
+    )
 }
 /// Signed in: who and where the token is kept.
 pub fn gh_signed_in(login: &str) -> String {
-    format!("Signed in to github.com as {login}.")
+    match lang::current() {
+        Lang::En => format!("Signed in to github.com as {login}."),
+        Lang::Es => format!("Sesión iniciada en github.com como {login}."),
+    }
 }
 /// A read of GitHub failed: the reason follows.
 pub fn GH_READ_FAILED() -> &'static str {
-    "GitHub could not be read:"
+    tr("GitHub could not be read:", "No se pudo leer GitHub:")
 }
 /// The one-time code's label and the steps around it.
 pub fn LOGIN_CODE() -> &'static str {
-    "One-time code"
+    tr("One-time code", "Código de un solo uso")
 }
 pub fn LOGIN_WAITING() -> &'static str {
-    "Starting the sign-in\u{2026}"
+    tr(
+        "Starting the sign-in\u{2026}",
+        "Iniciando la sesión\u{2026}",
+    )
 }
 pub fn LOGIN_STEPS() -> &'static str {
-    "Copy the code, open GitHub, type it there and approve. This window waits up to 10 minutes."
+    tr(
+        "Copy the code, open GitHub, type it there and approve. This window waits up to 10 minutes.",
+        "Copia el código, abre GitHub, escríbelo allí y aprueba. Esta ventana espera hasta 10 minutos.",
+    )
 }
 pub fn LOGIN_COPY() -> &'static str {
-    "Copy code"
+    tr("Copy code", "Copiar código")
 }
 pub fn LOGIN_OPEN_BROWSER() -> &'static str {
-    "Open browser"
+    tr("Open browser", "Abrir navegador")
 }
 pub fn LOGIN_GIT_ON() -> &'static str {
-    "\u{2611} Use this login for git push and fetch too"
+    tr(
+        "\u{2611} Use this login for git push and fetch too",
+        "\u{2611} Usar este acceso también para git push y fetch",
+    )
 }
 pub fn LOGIN_GIT_OFF() -> &'static str {
-    "\u{2610} Use this login for git push and fetch too"
+    tr(
+        "\u{2610} Use this login for git push and fetch too",
+        "\u{2610} Usar este acceso también para git push y fetch",
+    )
 }
 pub fn LOGIN_GIT_NAME_ON() -> &'static str {
-    "Use this login for git push and fetch too, ticked"
+    tr(
+        "Use this login for git push and fetch too, ticked",
+        "Usar este acceso también para git push y fetch, marcado",
+    )
 }
 pub fn LOGIN_GIT_NAME_OFF() -> &'static str {
-    "Use this login for git push and fetch too, not ticked"
+    tr(
+        "Use this login for git push and fetch too, not ticked",
+        "Usar este acceso también para git push y fetch, sin marcar",
+    )
 }
 pub fn LOGIN_SIGNED() -> &'static str {
-    "Signed in."
+    tr("Signed in.", "Sesión iniciada.")
 }
 pub fn LOGIN_PLAIN_FILE() -> &'static str {
-    "Warning: gh kept the token in a plain file (hosts.yml), not in the system keyring."
+    tr(
+        "Warning: gh kept the token in a plain file (hosts.yml), not in the system keyring.",
+        "Aviso: gh guardó el token en un archivo de texto plano (hosts.yml), no en el llavero del sistema.",
+    )
 }
 pub fn LOGIN_NO_GIT() -> &'static str {
-    "Signed in, but git was not set up with this login:"
+    tr(
+        "Signed in, but git was not set up with this login:",
+        "Sesión iniciada, pero git no se configuró con este acceso:",
+    )
 }
 pub fn login_failed(why: &str) -> String {
-    format!("Sign-in failed: {why}")
+    match lang::current() {
+        Lang::En => format!("Sign-in failed: {why}"),
+        Lang::Es => format!("Falló el inicio de sesión: {why}"),
+    }
 }
 
 pub fn FETCH() -> &'static str {
-    "Fetch"
+    tr("Fetch", "Traer")
 }
 pub fn BRING_IN() -> &'static str {
-    "Bring in"
+    tr("Bring in", "Incorporar")
 }
 pub fn PUSH() -> &'static str {
-    "Push"
+    tr("Push", "Subir")
 }
 pub fn ABORT_MERGE() -> &'static str {
-    "Abort merge"
+    tr("Abort merge", "Abortar fusión")
 }
 /// The header's button that holds Fetch, Bring in and Push when the window is narrow, and the menu's own name.
 pub fn GIT_MENU() -> &'static str {
-    "Git"
+    tr("Git", "Git")
 }
 pub fn GIT_MENU_DIALOG() -> &'static str {
-    "Git menu"
+    tr("Git menu", "Menú de git")
 }
 /// Why the git buttons of an untrusted workspace take nothing.
 pub fn TRUST_FIRST() -> &'static str {
-    "trust this repo first"
+    tr("trust this repo first", "confía antes en este repo")
 }
 /// The header's button that opens the trust dialog.
 pub fn TRUST_REPO() -> &'static str {
-    "Trust\u{2026}"
+    tr("Trust\u{2026}", "Confiar\u{2026}")
 }
 /// The trust dialog's yes when no session waits for it.
 pub fn TRUST_ONLY() -> &'static str {
-    "Trust"
+    tr("Trust", "Confiar")
 }
 /// The workflow band's button that runs the repo's check as a job.
 pub fn RUN_CHECK() -> &'static str {
-    "Run check"
+    tr("Run check", "Ejecutar comprobación")
 }
 /// Why the band's Run check takes nothing while a git job runs.
 pub fn GIT_JOB_RUNNING() -> &'static str {
-    "another git job is running"
+    tr(
+        "another git job is running",
+        "hay otra tarea de git en curso",
+    )
 }
 /// The band's line for the last check that ran: its commit and its closing line.
 pub fn last_check(commit: &str, line: &str) -> String {
-    format!("Last check on {commit}: {line}")
+    match lang::current() {
+        Lang::En => format!("Last check on {commit}: {line}"),
+        Lang::Es => format!("Última comprobación en {commit}: {line}"),
+    }
 }
 pub fn UNDO_MERGE() -> &'static str {
-    "Undo merge"
+    tr("Undo merge", "Deshacer fusión")
 }
 pub fn JOB_CANCELLED() -> &'static str {
-    "cancelled"
+    tr("cancelled", "cancelada")
 }
 pub fn JOB_STRIP() -> &'static str {
-    "Git job"
+    tr("Git job", "Tarea de git")
 }
 pub fn JOB_OUTPUT() -> &'static str {
-    "Git job output"
+    tr("Git job output", "Salida de la tarea de git")
 }
 pub fn SHOW_OUTPUT() -> &'static str {
-    "Show output"
+    tr("Show output", "Mostrar salida")
 }
 pub fn HIDE_OUTPUT() -> &'static str {
-    "Hide output"
+    tr("Hide output", "Ocultar salida")
 }
 pub fn CANCEL_JOB() -> &'static str {
-    "Cancel job"
+    tr("Cancel job", "Cancelar tarea")
 }
 pub fn NO_OUTPUT() -> &'static str {
-    "No output yet."
+    tr("No output yet.", "Aún sin salida.")
 }
 pub fn MERGE_DIALOG() -> &'static str {
-    "Merge the upstream?"
+    tr("Merge the upstream?", "¿Fusionar el upstream?")
 }
 /// The header's branch menu: the group titles, the items and the field.
 pub fn BRANCH_MENU() -> &'static str {
-    "Branches"
+    tr("Branches", "Ramas")
 }
 /// The menu's own name, apart from the header button that opens it.
 pub fn BRANCH_MENU_DIALOG() -> &'static str {
-    "Branch menu"
+    tr("Branch menu", "Menú de ramas")
 }
 pub fn BRANCHES_LOCAL() -> &'static str {
-    "Local"
+    tr("Local", "Locales")
 }
 pub fn BRANCHES_REMOTE() -> &'static str {
-    "Remote only"
+    tr("Remote only", "Solo remotas")
 }
 pub fn BRANCHES_SESSIONS() -> &'static str {
-    "Sessions and worktrees"
+    tr("Sessions and worktrees", "Sesiones y worktrees")
 }
 pub fn BRANCH_NAME_FIELD() -> &'static str {
-    "New branch name"
+    tr("New branch name", "Nombre de la rama nueva")
 }
 pub fn SWITCH() -> &'static str {
-    "Switch"
+    tr("Switch", "Cambiar")
 }
 pub fn CREATE_BRANCH() -> &'static str {
-    "Create and switch"
+    tr("Create and switch", "Crear y cambiar")
 }
 pub fn DELETE_BRANCH() -> &'static str {
-    "Delete merged"
+    tr("Delete merged", "Borrar fusionada")
 }
 pub fn BRING_IN_PROTECTED() -> &'static str {
-    "Bring in the protected branch"
+    tr(
+        "Bring in the protected branch",
+        "Incorporar la rama protegida",
+    )
 }
 /// The menu's note on a session or worktree branch: the cleanup view owns it.
 pub fn SESSION_BRANCH_NOTE() -> &'static str {
-    "managed in the cleanup view"
+    tr(
+        "managed in the cleanup view",
+        "se gestiona en la vista de limpieza",
+    )
 }
 
 pub fn switch_to(name: &str) -> String {
-    format!("Switch to {name}")
+    match lang::current() {
+        Lang::En => format!("Switch to {name}"),
+        Lang::Es => format!("Cambiar a {name}"),
+    }
 }
 
 pub fn delete_named(name: &str) -> String {
-    format!("Delete {name}")
+    match lang::current() {
+        Lang::En => format!("Delete {name}"),
+        Lang::Es => format!("Borrar {name}"),
+    }
 }
 
 pub fn MERGE_YES() -> &'static str {
-    "Merge"
+    tr("Merge", "Fusionar")
 }
 
 /// Merging an ended session (T11 done-when 17): the button, the box and the notes.
 pub fn MERGE_SESSION() -> &'static str {
-    "Merge"
+    tr("Merge", "Fusionar")
 }
 pub fn CANCEL_MERGE() -> &'static str {
-    "Cancel merge"
+    tr("Cancel merge", "Cancelar fusión")
 }
 pub fn MERGE_MESSAGE() -> &'static str {
-    "Merge message"
+    tr("Merge message", "Mensaje de fusión")
 }
 /// The merge box's action when the metrics ledger is the only uncommitted path; the person presses Merge afterwards.
 pub fn COMMIT_LEDGER() -> &'static str {
-    "Commit the ledger"
+    tr("Commit the ledger", "Hacer commit del registro")
 }
 pub fn MERGE_BOX() -> &'static str {
-    "Merge the session"
+    tr("Merge the session", "Fusionar la sesión")
 }
 /// Why a merge could not find the session it was asked for.
 pub fn MERGE_NO_SESSION() -> &'static str {
-    "the session is not in this workspace"
+    tr(
+        "the session is not in this workspace",
+        "la sesión no está en este espacio de trabajo",
+    )
 }
 
 pub fn merge_row_named(name: &str) -> String {
-    format!("Merge {name}")
+    match lang::current() {
+        Lang::En => format!("Merge {name}"),
+        Lang::Es => format!("Fusionar {name}"),
+    }
 }
 
 pub fn merge_now_named(name: &str) -> String {
-    format!("Confirm merge of {name}")
+    match lang::current() {
+        Lang::En => format!("Confirm merge of {name}"),
+        Lang::Es => format!("Confirmar la fusión de {name}"),
+    }
 }
 
 pub fn commit_ledger_named(name: &str) -> String {
-    format!("Commit the metrics ledger before merging {name}")
+    match lang::current() {
+        Lang::En => format!("Commit the metrics ledger before merging {name}"),
+        Lang::Es => format!("Hacer commit del registro de métricas antes de fusionar {name}"),
+    }
 }
 
 pub fn merge_box_named(name: &str) -> String {
-    format!("Merge session {name}")
+    match lang::current() {
+        Lang::En => format!("Merge session {name}"),
+        Lang::Es => format!("Fusionar la sesión {name}"),
+    }
 }
 
 /// What the confirmation of a diverged bring in says.
 pub fn merge_diverged(ahead: usize, behind: usize) -> String {
-    format!(
-        "The branch and its upstream diverged: {ahead} ahead and {behind} behind. Bringing it in makes a merge commit."
-    )
+    match lang::current() {
+        Lang::En => format!(
+            "The branch and its upstream diverged: {ahead} ahead and {behind} behind. Bringing it in makes a merge commit."
+        ),
+        Lang::Es => format!(
+            "La rama y su upstream han divergido: {ahead} por delante y {behind} por detrás. Incorporarla crea un commit de fusión."
+        ),
+    }
 }
 
 fn git_action(action: Option<&GitAction>) -> &'static str {
@@ -664,19 +854,29 @@ fn git_action(action: Option<&GitAction>) -> &'static str {
         Some(GitAction::Check) => RUN_CHECK(),
         Some(GitAction::MergeSession { .. }) => MERGE_SESSION(),
         Some(GitAction::CommitLedger { .. }) => COMMIT_LEDGER(),
-        None => "Trust",
+        None => tr("Trust", "Confiar"),
     }
 }
 
 pub fn git_running(action: &GitAction) -> String {
-    format!("{} running\u{2026}", git_action(Some(action)))
+    let name = git_action(Some(action));
+    match lang::current() {
+        Lang::En => format!("{name} running\u{2026}"),
+        Lang::Es => format!("{name} en curso\u{2026}"),
+    }
 }
 
 pub fn git_result(result: &GitResult) -> String {
     let name = git_action(result.action.as_ref());
     match &result.failure {
-        None => format!("{name} done"),
-        Some(why) => format!("{name} failed: {why}"),
+        None => match lang::current() {
+            Lang::En => format!("{name} done"),
+            Lang::Es => format!("{name} hecho"),
+        },
+        Some(why) => match lang::current() {
+            Lang::En => format!("{name} failed: {why}"),
+            Lang::Es => format!("{name} falló: {why}"),
+        },
     }
 }
 
@@ -690,7 +890,7 @@ pub fn job_failed(lines: &[String]) -> String {
     let first = said.len().saturating_sub(4);
     said.drain(..first);
     if said.is_empty() {
-        "git said nothing".to_owned()
+        tr("git said nothing", "git no dijo nada").to_owned()
     } else {
         said.join(" \u{b7} ")
     }
@@ -698,90 +898,110 @@ pub fn job_failed(lines: &[String]) -> String {
 
 /// The header's button that opens the workspace's changes.
 pub fn change_count(count: usize) -> String {
-    match count {
-        1 => "1 change".to_owned(),
-        _ => format!("{count} changes"),
+    match (lang::current(), count) {
+        (Lang::En, 1) => "1 change".to_owned(),
+        (Lang::En, _) => format!("{count} changes"),
+        (Lang::Es, 1) => "1 cambio".to_owned(),
+        (Lang::Es, _) => format!("{count} cambios"),
     }
 }
 
 /// The workspace Changes view's button back to the file view, and the region's name (T11 done-when 13).
 pub fn CLOSE_CHANGES() -> &'static str {
-    "Back to the file"
+    tr("Back to the file", "Volver al archivo")
 }
 pub fn WORKSPACE_CHANGES() -> &'static str {
-    "Workspace changes"
+    tr("Workspace changes", "Cambios del espacio de trabajo")
 }
 
 /// The Pull requests view (T12 B3a): the header's button, the view's name, the switch, the rows and their words.
 pub fn PULLS_BUTTON() -> &'static str {
-    "Pull requests"
+    tr("Pull requests", "Pull requests")
 }
 /// The same, cut short where the header has no room (untrusted, merge in progress).
 pub fn PULLS_BUTTON_SHORT() -> &'static str {
-    "PRs"
+    tr("PRs", "PRs")
 }
 /// The header's button when the branch has an open pull request.
 pub fn pulls_button_branch(number: u64) -> String {
     format!("PR #{number}")
 }
 pub fn PULLS_VIEW() -> &'static str {
-    "Pull requests"
+    tr("Pull requests", "Pull requests")
 }
 pub fn PULLS_BACK() -> &'static str {
-    "Back to the file"
+    tr("Back to the file", "Volver al archivo")
 }
 pub fn PULLS_OPEN() -> &'static str {
-    "Open"
+    tr("Open", "Abiertas")
 }
 pub fn PULLS_CLOSED() -> &'static str {
-    "Closed"
+    tr("Closed", "Cerradas")
 }
 pub fn PULLS_OPEN_NAME() -> &'static str {
-    "Show the open pull requests"
+    tr(
+        "Show the open pull requests",
+        "Mostrar las pull requests abiertas",
+    )
 }
 pub fn PULLS_CLOSED_NAME() -> &'static str {
-    "Show the closed and merged pull requests"
+    tr(
+        "Show the closed and merged pull requests",
+        "Mostrar las pull requests cerradas y fusionadas",
+    )
 }
 pub fn PULLS_REFRESH() -> &'static str {
-    "Refresh"
+    tr("Refresh", "Actualizar")
 }
 pub fn PULLS_REFRESH_NAME() -> &'static str {
-    "Refresh the pull requests"
+    tr("Refresh the pull requests", "Actualizar las pull requests")
 }
 pub fn PULLS_SELECT() -> &'static str {
-    "Select a pull request"
+    tr("Select a pull request", "Elige una pull request")
 }
 pub fn PULLS_DETAIL() -> &'static str {
-    "Pull request detail"
+    tr("Pull request detail", "Detalle de la pull request")
 }
 pub fn PULLS_READING() -> &'static str {
-    "Reading pull requests\u{2026}"
+    tr(
+        "Reading pull requests\u{2026}",
+        "Leyendo pull requests\u{2026}",
+    )
 }
 pub fn PULLS_NONE_OPEN() -> &'static str {
-    "No open pull requests"
+    tr("No open pull requests", "Sin pull requests abiertas")
 }
 pub fn PULLS_NONE_CLOSED() -> &'static str {
-    "No closed or merged pull requests"
+    tr(
+        "No closed or merged pull requests",
+        "Sin pull requests cerradas ni fusionadas",
+    )
 }
 /// The row of the current branch's pull request.
 pub fn PULLS_CURRENT() -> &'static str {
-    "\u{25c6} current branch"
+    tr("\u{25c6} current branch", "\u{25c6} rama actual")
 }
 pub fn PULLS_DRAFT() -> &'static str {
-    "draft"
+    tr("draft", "borrador")
 }
 pub fn PULLS_BROWSER() -> &'static str {
-    "Open in browser"
+    tr("Open in browser", "Abrir en el navegador")
 }
 /// The list's note when the last read failed and what is listed is the one before (or nothing).
 pub fn pulls_read_failed(why: &str) -> String {
-    format!("The last read failed: {why}")
+    match lang::current() {
+        Lang::En => format!("The last read failed: {why}"),
+        Lang::Es => format!("La última lectura falló: {why}"),
+    }
 }
 pub fn pull_number(number: u64) -> String {
     format!("#{number}")
 }
 pub fn pull_by(author: &str) -> String {
-    format!("by {author}")
+    match lang::current() {
+        Lang::En => format!("by {author}"),
+        Lang::Es => format!("por {author}"),
+    }
 }
 pub fn pull_branches(head: &str, base: &str) -> String {
     format!("{head} \u{2192} {base}")
@@ -789,60 +1009,95 @@ pub fn pull_branches(head: &str, base: &str) -> String {
 pub fn pull_state(state: gvade_core::github::pulls::PullState) -> &'static str {
     use gvade_core::github::pulls::PullState;
     match state {
-        PullState::Open => "open",
-        PullState::Closed => "closed",
-        PullState::Merged => "merged",
+        PullState::Open => tr("open", "abierta"),
+        PullState::Closed => tr("closed", "cerrada"),
+        PullState::Merged => tr("merged", "fusionada"),
     }
 }
 /// The checks of a pull request as glyph and words, never colour alone.
 pub fn pull_checks(checks: &gvade_core::github::pulls::CheckSummary) -> String {
+    let es = lang::current() == Lang::Es;
     if checks.total() == 0 {
-        "\u{2013} no checks".to_owned()
+        tr("\u{2013} no checks", "\u{2013} sin comprobaciones").to_owned()
     } else if checks.failed > 0 {
-        format!("\u{2717} {} of {} failing", checks.failed, checks.total())
+        let (failed, total) = (checks.failed, checks.total());
+        if es {
+            format!("\u{2717} {failed} de {total} fallando")
+        } else {
+            format!("\u{2717} {failed} of {total} failing")
+        }
     } else if checks.pending > 0 {
-        format!("\u{25cb} {} of {} pending", checks.pending, checks.total())
+        let (pending, total) = (checks.pending, checks.total());
+        if es {
+            format!("\u{25cb} {pending} de {total} pendientes")
+        } else {
+            format!("\u{25cb} {pending} of {total} pending")
+        }
     } else {
-        format!("\u{2713} {} passing", checks.passed + checks.skipped)
+        let passed = checks.passed + checks.skipped;
+        if es {
+            format!("\u{2713} {passed} correctas")
+        } else {
+            format!("\u{2713} {passed} passing")
+        }
     }
 }
 /// The review decision as glyph and words.
 pub fn pull_review(review: gvade_core::github::pulls::ReviewDecision) -> &'static str {
     use gvade_core::github::pulls::ReviewDecision;
     match review {
-        ReviewDecision::Approved => "\u{2713} approved",
-        ReviewDecision::ChangesRequested => "\u{2717} changes requested",
-        ReviewDecision::ReviewRequired => "\u{25cb} review required",
-        ReviewDecision::None => "\u{2013} no review decision",
+        ReviewDecision::Approved => tr("\u{2713} approved", "\u{2713} aprobada"),
+        ReviewDecision::ChangesRequested => {
+            tr("\u{2717} changes requested", "\u{2717} cambios solicitados")
+        }
+        ReviewDecision::ReviewRequired => {
+            tr("\u{25cb} review required", "\u{25cb} revisión requerida")
+        }
+        ReviewDecision::None => tr(
+            "\u{2013} no review decision",
+            "\u{2013} sin decisión de revisión",
+        ),
     }
 }
 /// The spoken name of a row, which shows its detail.
 pub fn pull_row_name(number: u64) -> String {
-    format!("Show pull request #{number}")
+    match lang::current() {
+        Lang::En => format!("Show pull request #{number}"),
+        Lang::Es => format!("Mostrar la pull request #{number}"),
+    }
 }
 pub fn PULLS_DETAIL_BACK() -> &'static str {
-    "Back to the list"
+    tr("Back to the list", "Volver a la lista")
 }
 pub fn PULLS_DETAIL_READING() -> &'static str {
-    "Reading the pull request\u{2026}"
+    tr(
+        "Reading the pull request\u{2026}",
+        "Leyendo la pull request\u{2026}",
+    )
 }
 pub fn PULLS_NO_DESCRIPTION() -> &'static str {
-    "No description"
+    tr("No description", "Sin descripción")
 }
 pub fn PULLS_DESCRIPTION() -> &'static str {
-    "Description"
+    tr("Description", "Descripción")
 }
 pub fn PULLS_NO_CHECKS() -> &'static str {
-    "No checks"
+    tr("No checks", "Sin comprobaciones")
 }
 pub fn pull_checks_title(count: usize) -> String {
-    format!("Checks ({count})")
+    match lang::current() {
+        Lang::En => format!("Checks ({count})"),
+        Lang::Es => format!("Comprobaciones ({count})"),
+    }
 }
 pub fn pull_commits_title(count: usize) -> String {
     format!("Commits ({count})")
 }
 pub fn pull_files_title(count: usize) -> String {
-    format!("Changed files ({count})")
+    match lang::current() {
+        Lang::En => format!("Changed files ({count})"),
+        Lang::Es => format!("Archivos cambiados ({count})"),
+    }
 }
 /// One check: glyph, name, state in words and how long it took.
 pub fn pull_check_line(check: &gvade_core::github::pulls::Check) -> String {
@@ -882,21 +1137,37 @@ pub fn pull_file_line(file: &gvade_core::github::pulls::ChangedFile) -> String {
 pub fn pull_mergeable(mergeable: gvade_core::github::pulls::Mergeable) -> &'static str {
     use gvade_core::github::pulls::Mergeable;
     match mergeable {
-        Mergeable::Clean => "\u{2713} no conflicts with the base",
-        Mergeable::Conflicting => "\u{2717} conflicts with the base",
-        Mergeable::Unknown => "\u{25cb} conflicts not known yet",
+        Mergeable::Clean => tr(
+            "\u{2713} no conflicts with the base",
+            "\u{2713} sin conflictos con la base",
+        ),
+        Mergeable::Conflicting => tr(
+            "\u{2717} conflicts with the base",
+            "\u{2717} conflictos con la base",
+        ),
+        Mergeable::Unknown => tr(
+            "\u{25cb} conflicts not known yet",
+            "\u{25cb} conflictos aún desconocidos",
+        ),
     }
 }
 /// The detail's note when its last read failed and what is shown is the one before (or nothing), with its time.
 pub fn pull_detail_failed(why: &str, last_read: Option<&str>) -> String {
-    match last_read {
-        Some(at) => format!("The last read failed: {why}. Shown as read at {at}."),
-        None => format!("The last read failed: {why}"),
+    match (lang::current(), last_read) {
+        (Lang::En, Some(at)) => format!("The last read failed: {why}. Shown as read at {at}."),
+        (Lang::En, None) => format!("The last read failed: {why}"),
+        (Lang::Es, Some(at)) => {
+            format!("La última lectura falló: {why}. Se muestra lo leído a las {at}.")
+        }
+        (Lang::Es, None) => format!("La última lectura falló: {why}"),
     }
 }
 /// The spoken name of a row's Open in browser button.
 pub fn pull_browser_name(number: u64) -> String {
-    format!("Open pull request #{number} in the browser")
+    match lang::current() {
+        Lang::En => format!("Open pull request #{number} in the browser"),
+        Lang::Es => format!("Abrir la pull request #{number} en el navegador"),
+    }
 }
 
 /// The commits to push and to bring in.
@@ -906,74 +1177,102 @@ pub fn ahead_behind(ahead: usize, behind: usize) -> String {
 
 /// [`ahead_behind`] in words, for assistive technology.
 pub fn ahead_behind_spoken(upstream: &str, ahead: usize, behind: usize) -> String {
-    format!("{ahead} ahead and {behind} behind {upstream}")
+    match lang::current() {
+        Lang::En => format!("{ahead} ahead and {behind} behind {upstream}"),
+        Lang::Es => format!("{ahead} por delante y {behind} por detrás de {upstream}"),
+    }
 }
 
 /// A workspace still being scanned.
 pub fn LOADING() -> &'static str {
-    "loading"
+    tr("loading", "cargando")
 }
 /// A workspace `git` could not check.
 pub fn UNVERIFIED() -> &'static str {
-    "not verified"
+    tr("not verified", "sin verificar")
 }
 
 /// The name of the button that closes the workspace `name`.
 pub fn close_workspace(name: &str) -> String {
-    format!("Close {name}")
+    match lang::current() {
+        Lang::En => format!("Close {name}"),
+        Lang::Es => format!("Cerrar {name}"),
+    }
 }
 
 /// The mark of a recent repository that is gone.
 pub fn MISSING() -> &'static str {
-    "missing"
+    tr("missing", "no encontrado")
 }
 /// A recent list with nothing in it.
 pub fn NO_RECENT() -> &'static str {
-    "Nothing opened yet."
+    tr("Nothing opened yet.", "Aún no se ha abierto nada.")
 }
 /// A repos folder still being listed.
 pub fn READING() -> &'static str {
-    "Reading the folder\u{2026}"
+    tr("Reading the folder\u{2026}", "Leyendo la carpeta\u{2026}")
 }
 /// A repos folder with nothing to list.
 pub fn NO_REPOS() -> &'static str {
-    "No other repositories here."
+    tr(
+        "No other repositories here.",
+        "No hay otros repositorios aquí.",
+    )
 }
 /// A filter that leaves a section empty.
 pub fn NO_MATCH() -> &'static str {
-    "No name matches the filter."
+    tr(
+        "No name matches the filter.",
+        "Ningún nombre coincide con el filtro.",
+    )
 }
 /// A repository with no commits.
 pub fn NO_COMMITS() -> &'static str {
-    "no commits"
+    tr("no commits", "sin commits")
 }
 
 /// The header of the section of a repos folder.
 pub fn repos_in(folder: &Path) -> String {
-    format!("Repos in {}", folder.display())
+    let folder = folder.display();
+    match lang::current() {
+        Lang::En => format!("Repos in {folder}"),
+        Lang::Es => format!("Repos en {folder}"),
+    }
 }
 
 /// The branch, or the short sha of a detached `HEAD`.
 pub fn head(head: &Head) -> String {
     match head {
         Head::Branch(name) => name.clone(),
-        Head::Detached(sha) => format!("detached at {sha}"),
+        Head::Detached(sha) => match lang::current() {
+            Lang::En => format!("detached at {sha}"),
+            Lang::Es => format!("desacoplado en {sha}"),
+        },
     }
 }
 
 /// How long ago, with its unit.
 pub fn ago(time: RelativeTime) -> String {
-    let (one, many) = match time.unit {
-        TimeUnit::Second => ("s", "s"),
-        TimeUnit::Minute => ("min", "min"),
-        TimeUnit::Hour => ("h", "h"),
-        TimeUnit::Day => ("day", "days"),
-        TimeUnit::Week => ("week", "weeks"),
-        TimeUnit::Month => ("month", "months"),
-        TimeUnit::Year => ("year", "years"),
+    let es = lang::current() == Lang::Es;
+    let (one, many) = match (time.unit, es) {
+        (TimeUnit::Second, _) => ("s", "s"),
+        (TimeUnit::Minute, _) => ("min", "min"),
+        (TimeUnit::Hour, _) => ("h", "h"),
+        (TimeUnit::Day, false) => ("day", "days"),
+        (TimeUnit::Day, true) => ("día", "días"),
+        (TimeUnit::Week, false) => ("week", "weeks"),
+        (TimeUnit::Week, true) => ("semana", "semanas"),
+        (TimeUnit::Month, false) => ("month", "months"),
+        (TimeUnit::Month, true) => ("mes", "meses"),
+        (TimeUnit::Year, false) => ("year", "years"),
+        (TimeUnit::Year, true) => ("año", "años"),
     };
     let unit = if time.count == 1 { one } else { many };
-    format!("{} {unit} ago", time.count)
+    if es {
+        format!("hace {} {unit}", time.count)
+    } else {
+        format!("{} {unit} ago", time.count)
+    }
 }
 
 // The tree and the file view.
@@ -984,7 +1283,7 @@ pub fn FOLDER_CLOSED_MARK() -> &'static str {
     "▸"
 }
 pub fn NO_FILES() -> &'static str {
-    "No files"
+    tr("No files", "Sin archivos")
 }
 
 /// The glyph beside a changed row's letter, so that the mark never rests on colour alone (T11 done-when 15).
@@ -1002,12 +1301,12 @@ pub fn mark_glyph(mark: Mark) -> &'static str {
 /// What a screen reader says of a mark.
 pub fn mark_word(mark: Mark) -> &'static str {
     match mark {
-        Mark::Modified => "modified",
-        Mark::Added => "added",
-        Mark::Deleted => "deleted",
-        Mark::Renamed => "renamed",
-        Mark::Untracked => "untracked",
-        Mark::Conflicted => "conflicted",
+        Mark::Modified => tr("modified", "modificado"),
+        Mark::Added => tr("added", "añadido"),
+        Mark::Deleted => tr("deleted", "borrado"),
+        Mark::Renamed => tr("renamed", "renombrado"),
+        Mark::Untracked => tr("untracked", "sin seguimiento"),
+        Mark::Conflicted => tr("conflicted", "en conflicto"),
     }
 }
 
@@ -1016,78 +1315,93 @@ pub fn tree_row_name(name: &str, mark: Option<Mark>, folder: bool) -> String {
     match (mark, folder) {
         (None, _) => name.to_owned(),
         (Some(mark), false) => format!("{name}, {}", mark_word(mark)),
-        (Some(mark), true) => format!("{name}, holds changes ({})", mark_word(mark)),
+        (Some(mark), true) => match lang::current() {
+            Lang::En => format!("{name}, holds changes ({})", mark_word(mark)),
+            Lang::Es => format!("{name}, contiene cambios ({})", mark_word(mark)),
+        },
     }
 }
 pub fn NOTHING_OPEN() -> &'static str {
-    "Choose a file in the tree to see it here."
+    tr(
+        "Choose a file in the tree to see it here.",
+        "Elige un archivo del árbol para verlo aquí.",
+    )
 }
 pub fn TRUNCATED() -> &'static str {
-    "This file is too large: only its beginning is shown."
+    tr(
+        "This file is too large: only its beginning is shown.",
+        "Este archivo es demasiado grande: solo se muestra el principio.",
+    )
 }
 pub fn LOSSY() -> &'static str {
-    "This file is not valid UTF-8: some characters are replaced."
+    tr(
+        "This file is not valid UTF-8: some characters are replaced.",
+        "Este archivo no es UTF-8 válido: algunos caracteres están sustituidos.",
+    )
 }
 pub fn FILE_TEXT() -> &'static str {
-    "File contents"
+    tr("File contents", "Contenido del archivo")
 }
 pub fn CLOSE() -> &'static str {
-    "Close"
+    tr("Close", "Cerrar")
 }
 pub fn REMOVE_FROM_RECENT() -> &'static str {
-    "Remove from recent"
+    tr("Remove from recent", "Quitar de recientes")
 }
 
 /// What a binary file of `size` bytes shows.
 pub fn binary_file(size: u64) -> String {
     let unit = if size == 1 { "byte" } else { "bytes" };
-    format!("Binary file of {size} {unit}: its contents are not shown.")
+    match lang::current() {
+        Lang::En => format!("Binary file of {size} {unit}: its contents are not shown."),
+        Lang::Es => format!("Archivo binario de {size} {unit}: no se muestra su contenido."),
+    }
 }
 
 // The workflow band (T5).
 /// The workflow band, for assistive technology.
 pub fn WORKFLOW_BAND() -> &'static str {
-    "Workflow state"
+    tr("Workflow state", "Estado del workflow")
 }
 /// The button that opens the band to every field.
 pub fn BAND_OPEN() -> &'static str {
-    "Show details"
+    tr("Show details", "Mostrar detalles")
 }
 /// The button that folds the band to one line.
 pub fn BAND_FOLD() -> &'static str {
-    "Hide details"
+    tr("Hide details", "Ocultar detalles")
 }
 /// The band of a repository whose log has nothing to show on the line.
 pub fn BAND_EMPTY() -> &'static str {
-    "Workflow"
+    tr("Workflow", "Workflow")
 }
 /// The part of the band that holds every field, with its own scroll.
 pub fn BAND_DETAILS() -> &'static str {
-    "Workflow details"
+    tr("Workflow details", "Detalles del workflow")
 }
 pub fn TASK() -> &'static str {
-    "Task"
+    tr("Task", "Tarea")
 }
 pub fn NEXT_STEP() -> &'static str {
-    "Next step"
+    tr("Next step", "Siguiente paso")
 }
 pub fn CHECK() -> &'static str {
-    "Check"
+    tr("Check", "Comprobación")
 }
 pub fn LAST_STABLE_POINT() -> &'static str {
-    "Last stable point"
+    tr("Last stable point", "Último punto estable")
 }
 pub fn BRANCHES() -> &'static str {
-    "Branches"
+    tr("Branches", "Ramas")
 }
 pub fn OPEN_QUESTIONS() -> &'static str {
-    "Open questions"
+    tr("Open questions", "Preguntas abiertas")
 }
 pub fn NOTICES() -> &'static str {
-    "Notices"
+    tr("Notices", "Avisos")
 }
 pub fn PENDING() -> &'static str {
-    "Pending"
+    tr("Pending", "Pendientes")
 }
 
 /// "1 open question", "3 open questions".
