@@ -1406,26 +1406,34 @@ pub fn PENDING() -> &'static str {
 
 /// "1 open question", "3 open questions".
 pub fn open_questions(count: usize) -> String {
-    let noun = if count == 1 { "question" } else { "questions" };
-    format!("{count} open {noun}")
+    match (lang::current(), count) {
+        (Lang::En, 1) => "1 open question".to_owned(),
+        (Lang::En, _) => format!("{count} open questions"),
+        (Lang::Es, 1) => "1 pregunta abierta".to_owned(),
+        (Lang::Es, _) => format!("{count} preguntas abiertas"),
+    }
 }
 
 /// "4 pending".
 pub fn pending(count: usize) -> String {
-    format!("{count} pending")
+    match (lang::current(), count) {
+        (Lang::Es, 1) => "1 pendiente".to_owned(),
+        (Lang::Es, _) => format!("{count} pendientes"),
+        (Lang::En, _) => format!("{count} pending"),
+    }
 }
 
 /// The button that answers a question with `ok`.
 pub fn ANSWER_OK() -> &'static str {
-    "ok"
+    tr("ok", "ok")
 }
 /// The button that answers a question with what its field holds.
 pub fn ANSWER() -> &'static str {
-    "Answer"
+    tr("Answer", "Responder")
 }
 /// What the empty field of a question reads.
 pub fn ANSWER_FIELD() -> &'static str {
-    "Your answer"
+    tr("Your answer", "Tu respuesta")
 }
 
 /// The name, for assistive technology, of the `ok` button of the question `id`.
@@ -1435,7 +1443,10 @@ pub fn answer_ok(id: &str) -> String {
 
 /// The name, for assistive technology, of the answer field of the question `id`.
 pub fn answer_field(id: &str) -> String {
-    format!("{} to {id}", ANSWER_FIELD())
+    match lang::current() {
+        Lang::En => format!("{} to {id}", ANSWER_FIELD()),
+        Lang::Es => format!("{} a {id}", ANSWER_FIELD()),
+    }
 }
 
 /// The name, for assistive technology, of the `Answer` button of the question `id`.
@@ -1445,10 +1456,11 @@ pub fn answer_button(id: &str) -> String {
 
 /// The notice of a refused answer to the question `number` of the workspace `name`.
 pub fn not_answered(name: &str, number: u64, error: &AnswerError) -> String {
-    format!(
-        "Q-{number} of {name} was not answered: {}.",
-        answer_error(error)
-    )
+    let why = answer_error(error);
+    match lang::current() {
+        Lang::En => format!("Q-{number} of {name} was not answered: {why}."),
+        Lang::Es => format!("Q-{number} de {name} no se respondió: {why}."),
+    }
 }
 
 /// Why an answer was refused, as plain text on one line.
@@ -1462,26 +1474,54 @@ pub fn answer_error(error: &AnswerError) -> String {
         workflow_notice(&notice, &one_line(path))
     };
     match error {
-        AnswerError::BadDate { date } => format!("{date:?} is not a date written YYYY-MM-DD"),
-        AnswerError::EmptyAnswer => "the answer is empty".to_string(),
+        AnswerError::BadDate { date } => match lang::current() {
+            Lang::En => format!("{date:?} is not a date written YYYY-MM-DD"),
+            Lang::Es => format!("{date:?} no es una fecha escrita AAAA-MM-DD"),
+        },
+        AnswerError::EmptyAnswer => {
+            tr("the answer is empty", "la respuesta está vacía").to_string()
+        }
         AnswerError::Config(notice) => workflow_notice(notice, &one_line(&notice.path)),
         AnswerError::OutsideRoot { path } => file(path, Problem::OutsideRoot),
         AnswerError::Missing { path } => file(path, Problem::Missing),
         AnswerError::Unreadable { path, why } => file(path, Problem::Unreadable(why.clone())),
         AnswerError::NotUtf8 { path } => file(path, Problem::NotUtf8),
         AnswerError::TooLarge { path } => file(path, Problem::TooLarge),
-        AnswerError::RepeatedId { id } => format!("{id} appears twice in the questions file"),
-        AnswerError::BadStatus { id, status } => format!(
-            "{id} has the status \"{}\", which is not open, answered or accepted-risk",
-            one_line(status)
-        ),
-        AnswerError::UnknownQuestion { id } => format!("{id} does not exist"),
-        AnswerError::NotOpen { id, status } => format!("{id} is already {status}"),
-        AnswerError::Locked { seconds } => {
-            format!("another writer held the questions lock for {seconds} s")
+        AnswerError::RepeatedId { id } => match lang::current() {
+            Lang::En => format!("{id} appears twice in the questions file"),
+            Lang::Es => format!("{id} aparece dos veces en el archivo de preguntas"),
+        },
+        AnswerError::BadStatus { id, status } => {
+            let status = one_line(status);
+            match lang::current() {
+                Lang::En => format!(
+                    "{id} has the status \"{status}\", which is not open, answered or accepted-risk"
+                ),
+                Lang::Es => format!(
+                    "{id} tiene el estado \"{status}\", que no es open, answered ni accepted-risk"
+                ),
+            }
         }
+        AnswerError::UnknownQuestion { id } => match lang::current() {
+            Lang::En => format!("{id} does not exist"),
+            Lang::Es => format!("{id} no existe"),
+        },
+        AnswerError::NotOpen { id, status } => match lang::current() {
+            Lang::En => format!("{id} is already {status}"),
+            Lang::Es => format!("{id} ya está {status}"),
+        },
+        AnswerError::Locked { seconds } => match lang::current() {
+            Lang::En => format!("another writer held the questions lock for {seconds} s"),
+            Lang::Es => {
+                format!("otro proceso mantuvo el bloqueo de las preguntas durante {seconds} s")
+            }
+        },
         AnswerError::Write { path, why } => {
-            format!("{} could not be written: {why}", one_line(path))
+            let path = one_line(path);
+            match lang::current() {
+                Lang::En => format!("{path} could not be written: {why}"),
+                Lang::Es => format!("No se pudo escribir {path}: {why}"),
+            }
         }
     }
 }
@@ -1497,23 +1537,48 @@ pub(crate) fn one_line(text: &str) -> String {
 /// path already made one line by the caller.
 pub fn workflow_notice(notice: &Notice, path: &str) -> String {
     let source = match notice.source {
-        Source::Config => "Workflow settings",
-        Source::Log => "Log",
-        Source::Questions => "Questions",
-        Source::Pending => "Pending",
+        Source::Config => tr("Workflow settings", "Ajustes del workflow"),
+        Source::Log => tr("Log", "Registro"),
+        Source::Questions => tr("Questions", "Preguntas"),
+        Source::Pending => tr("Pending", "Pendientes"),
     };
     // The reasons come from the system or from serde, which quotes with backticks.
     let problem = match &notice.problem {
-        Problem::Missing => "does not exist".to_string(),
-        Problem::Unreadable(why) => format!("could not be read: {}", why.replace('`', "")),
-        Problem::NotUtf8 => "is not UTF-8 text".to_string(),
-        Problem::TooLarge => format!("is over the {SOURCE_LIMIT} byte limit"),
-        Problem::OutsideRoot => "is outside the workspace and is not read".to_string(),
-        Problem::Unparseable(why) => format!("cannot be used: {}", why.replace('`', "")),
-        Problem::NoStateSection => {
-            "has no state section (Current state, Estado actual or Status)".to_string()
+        Problem::Missing => tr("does not exist", "no existe").to_string(),
+        Problem::Unreadable(why) => {
+            let why = why.replace('`', "");
+            match lang::current() {
+                Lang::En => format!("could not be read: {why}"),
+                Lang::Es => format!("no se pudo leer: {why}"),
+            }
         }
-        Problem::NoStateTable => "has a state section but no table in it".to_string(),
+        Problem::NotUtf8 => tr("is not UTF-8 text", "no es texto UTF-8").to_string(),
+        Problem::TooLarge => match lang::current() {
+            Lang::En => format!("is over the {SOURCE_LIMIT} byte limit"),
+            Lang::Es => format!("supera el límite de {SOURCE_LIMIT} bytes"),
+        },
+        Problem::OutsideRoot => tr(
+            "is outside the workspace and is not read",
+            "está fuera del espacio de trabajo y no se lee",
+        )
+        .to_string(),
+        Problem::Unparseable(why) => {
+            let why = why.replace('`', "");
+            match lang::current() {
+                Lang::En => format!("cannot be used: {why}"),
+                Lang::Es => format!("no se puede usar: {why}"),
+            }
+        }
+        Problem::NoStateSection => tr(
+            "has no state section (Current state, Estado actual or Status)",
+            "no tiene sección de estado (Current state, Estado actual o Status)",
+        )
+        .to_string(),
+        Problem::NoStateTable => tr(
+            "has a state section but no table in it",
+            "tiene una sección de estado pero sin tabla",
+        )
+        .to_string(),
     };
     format!("{source} {path}: {problem}")
 }
@@ -1528,145 +1593,215 @@ pub fn window_title(app: &str, needing_input: usize) -> String {
 }
 
 /// The accessible name of a session's state in the sidebar; the icon is never the only sign.
-pub const fn session_state(shown: crate::sessions::Shown) -> &'static str {
+pub fn session_state(shown: crate::sessions::Shown) -> &'static str {
     use crate::sessions::Shown;
     match shown {
-        Shown::Working => "working",
-        Shown::NeedsInput => "needs input",
-        Shown::Idle => "idle",
-        Shown::Ended => "ended",
-        Shown::Failed => "failed",
+        Shown::Working => tr("working", "trabajando"),
+        Shown::NeedsInput => tr("needs input", "necesita respuesta"),
+        Shown::Idle => tr("idle", "inactiva"),
+        Shown::Ended => tr("ended", "terminada"),
+        Shown::Failed => tr("failed", "fallida"),
     }
 }
 
 /// How many sessions of a workspace run.
 pub fn running_sessions(count: usize) -> String {
-    format!("{count} running")
+    match lang::current() {
+        Lang::En => format!("{count} running"),
+        Lang::Es => format!("{count} en ejecución"),
+    }
 }
 
 /// The sidebar entry that opens the new-session dialog of a workspace.
 pub fn new_session_in(workspace: &str) -> String {
-    format!("New session in {workspace}")
+    match lang::current() {
+        Lang::En => format!("New session in {workspace}"),
+        Lang::Es => format!("Nueva sesión en {workspace}"),
+    }
 }
 
 pub fn CLEANUP_SIGN() -> &'static str {
-    "Clean up sessions"
+    tr("Clean up sessions", "Limpiar sesiones")
 }
 pub fn CLEANUP_DIALOG() -> &'static str {
-    "Clean up sessions"
+    tr("Clean up sessions", "Limpiar sesiones")
 }
 pub fn CLEANUP_LOADING() -> &'static str {
-    "Reading the sessions\u{2026}"
+    tr(
+        "Reading the sessions\u{2026}",
+        "Leyendo las sesiones\u{2026}",
+    )
 }
 pub fn CLEANUP_NONE() -> &'static str {
-    "No ended sessions."
+    tr("No ended sessions.", "No hay sesiones terminadas.")
 }
 pub fn CLEANUP_UNRECORDED() -> &'static str {
-    "Worktrees no session recorded"
+    tr(
+        "Worktrees no session recorded",
+        "Worktrees que ninguna sesión registró",
+    )
 }
 pub fn CLEANUP_CLOSE() -> &'static str {
-    "Close"
+    tr("Close", "Cerrar")
 }
 pub fn CLEANUP_REMOVE() -> &'static str {
-    "Remove"
+    tr("Remove", "Quitar")
 }
 pub fn CLEANUP_CHANGES() -> &'static str {
-    "View changes"
+    tr("View changes", "Ver cambios")
 }
 pub fn CLEANUP_FORCE() -> &'static str {
-    "Remove anyway"
+    tr("Remove anyway", "Quitar de todos modos")
 }
 pub fn CLEANUP_FORGET() -> &'static str {
-    "Forget"
+    tr("Forget", "Olvidar")
 }
 pub fn CLEANUP_UNLOCK() -> &'static str {
-    "Unlock"
+    tr("Unlock", "Desbloquear")
 }
 pub fn CLEANUP_STALE() -> &'static str {
-    "Locks left by a gvade that is no longer running"
+    tr(
+        "Locks left by a gvade that is no longer running",
+        "Bloqueos dejados por un gvade que ya no se ejecuta",
+    )
 }
 
 /// The Forget button of one session whose worktree is gone, for assistive technology.
 pub fn cleanup_forget_named(name: &str) -> String {
-    format!("Forget {name}")
+    match lang::current() {
+        Lang::En => format!("Forget {name}"),
+        Lang::Es => format!("Olvidar {name}"),
+    }
 }
 
 /// A Forget that did not happen: the worktree is there again, or cannot be told.
 pub fn cleanup_not_forgotten(name: &str) -> String {
-    format!("{name} was not forgotten: its worktree is there, or it cannot be told.")
+    match lang::current() {
+        Lang::En => {
+            format!("{name} was not forgotten: its worktree is there, or it cannot be told.")
+        }
+        Lang::Es => format!("{name} no se olvidó: su worktree sigue ahí o no se puede saber."),
+    }
 }
 
 /// A Forget refused because git's entry is locked; a stale `gvade` lock is unlocked first, from the list below.
 pub fn cleanup_forget_locked(name: &str, reason: Option<&str>, stale: bool) -> String {
-    let reason = reason.unwrap_or("no reason given");
-    if stale {
-        format!(
+    let reason = reason.unwrap_or(tr("no reason given", "sin motivo indicado"));
+    match (lang::current(), stale) {
+        (Lang::En, true) => format!(
             "{name} was not forgotten: its worktree is locked ({reason}); unlock that stale lock first."
-        )
-    } else {
-        format!("{name} was not forgotten: its worktree is locked ({reason}).")
+        ),
+        (Lang::En, false) => {
+            format!("{name} was not forgotten: its worktree is locked ({reason}).")
+        }
+        (Lang::Es, true) => format!(
+            "{name} no se olvidó: su worktree está bloqueado ({reason}); desbloquea antes ese bloqueo obsoleto."
+        ),
+        (Lang::Es, false) => format!("{name} no se olvidó: su worktree está bloqueado ({reason})."),
     }
 }
 
 /// One stale lock: the worktree and the pid that is no longer running.
 pub fn cleanup_stale(worktree: &std::path::Path, pid: u32) -> String {
-    format!(
-        "{} \u{2014} locked by gvade pid {pid}, which is not running",
-        worktree.display()
-    )
+    let worktree = worktree.display();
+    match lang::current() {
+        Lang::En => format!("{worktree} \u{2014} locked by gvade pid {pid}, which is not running"),
+        Lang::Es => {
+            format!("{worktree} \u{2014} bloqueado por gvade pid {pid}, que no se está ejecutando")
+        }
+    }
 }
 
 /// The Unlock button of one stale lock, for assistive technology.
 pub fn cleanup_unlock_named(worktree: &std::path::Path) -> String {
-    format!("Unlock {}", worktree.display())
+    let worktree = worktree.display();
+    match lang::current() {
+        Lang::En => format!("Unlock {worktree}"),
+        Lang::Es => format!("Desbloquear {worktree}"),
+    }
 }
 
 /// An unlock that did not happen: the `gvade` the lock names is running again.
 pub fn cleanup_holder_running(pid: u32) -> String {
-    format!("Not unlocked: gvade pid {pid} is running again.")
+    match lang::current() {
+        Lang::En => format!("Not unlocked: gvade pid {pid} is running again."),
+        Lang::Es => format!("No se desbloqueó: gvade pid {pid} se está ejecutando de nuevo."),
+    }
 }
 
 /// An unlock that did not happen: the lock is not the one listed any more.
 pub fn cleanup_unlock_refused(reason: Option<&str>) -> String {
-    format!(
-        "Not unlocked: the worktree is locked by another now ({}).",
-        reason.unwrap_or("no reason given")
-    )
+    let reason = reason.unwrap_or(tr("no reason given", "sin motivo indicado"));
+    match lang::current() {
+        Lang::En => format!("Not unlocked: the worktree is locked by another now ({reason})."),
+        Lang::Es => {
+            format!("No se desbloqueó: el worktree está ahora bloqueado por otro ({reason}).")
+        }
+    }
 }
 
 /// The View changes button of one session, for assistive technology.
 pub fn cleanup_changes_named(name: &str) -> String {
-    format!("View changes of {name}")
+    match lang::current() {
+        Lang::En => format!("View changes of {name}"),
+        Lang::Es => format!("Ver los cambios de {name}"),
+    }
 }
 
 /// The Remove button of one session, for assistive technology.
 pub fn cleanup_remove_named(name: &str) -> String {
-    format!("Remove {name}")
+    match lang::current() {
+        Lang::En => format!("Remove {name}"),
+        Lang::Es => format!("Quitar {name}"),
+    }
 }
 
 /// Why a session cannot be removed or forgotten while an action on its changes or a commit runs.
 pub fn cleanup_busy(name: &str) -> String {
-    format!("{name} cannot be removed until the work on its changes ends.")
+    match lang::current() {
+        Lang::En => format!("{name} cannot be removed until the work on its changes ends."),
+        Lang::Es => {
+            format!("{name} no se puede quitar hasta que termine el trabajo sobre sus cambios.")
+        }
+    }
 }
 
 /// One line under a session of the cleanup view whose terminal is running.
 pub fn cleanup_terminal_ends(name: &str) -> String {
-    format!("The terminal of {name} is running: it ends first.")
+    match lang::current() {
+        Lang::En => format!("The terminal of {name} is running: it ends first."),
+        Lang::Es => format!("La terminal de {name} se está ejecutando: termina primero."),
+    }
 }
 
 /// The disabled Remove button of a busy session, for assistive technology.
 pub fn cleanup_remove_busy_named(name: &str) -> String {
-    format!("Remove {name}: off until the work on its changes ends")
+    match lang::current() {
+        Lang::En => format!("Remove {name}: off until the work on its changes ends"),
+        Lang::Es => {
+            format!("Quitar {name}: desactivado hasta que termine el trabajo sobre sus cambios")
+        }
+    }
 }
 
 /// The disabled Remove anyway button of a busy session, for assistive technology.
 pub fn cleanup_force_busy_named(name: &str) -> String {
-    format!("Remove {name} anyway: off until the work on its changes ends")
+    match lang::current() {
+        Lang::En => format!("Remove {name} anyway: off until the work on its changes ends"),
+        Lang::Es => format!(
+            "Quitar {name} de todos modos: desactivado hasta que termine el trabajo sobre sus cambios"
+        ),
+    }
 }
 
 /// The disabled Forget button of a busy session, for assistive technology.
 pub fn cleanup_forget_busy_named(name: &str) -> String {
-    format!("Forget {name}: off until the work on its changes ends")
+    match lang::current() {
+        Lang::En => format!("Forget {name}: off until the work on its changes ends"),
+        Lang::Es => {
+            format!("Olvidar {name}: desactivado hasta que termine el trabajo sobre sus cambios")
+        }
+    }
 }
 
 fn refusals(reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
@@ -1674,24 +1809,61 @@ fn refusals(reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
     let told: Vec<String> = reasons
         .iter()
         .map(|reason| match reason {
-            Refusal::NotMerged => "commits that are not in its base".to_owned(),
-            Refusal::BaseMissing => {
-                "its base is gone, so its commits may be nowhere else".to_owned()
+            Refusal::NotMerged => tr(
+                "commits that are not in its base",
+                "commits que no están en su base",
+            )
+            .to_owned(),
+            Refusal::BaseMissing => tr(
+                "its base is gone, so its commits may be nowhere else",
+                "su base ya no existe, así que sus commits pueden no estar en ningún otro sitio",
+            )
+            .to_owned(),
+            Refusal::Uncommitted { files } => match lang::current() {
+                Lang::En => format!("{files} uncommitted file(s)"),
+                Lang::Es => format!("{files} archivo(s) sin commit"),
+            },
+            Refusal::Unreadable => tr(
+                "the worktree cannot be read",
+                "el worktree no se puede leer",
+            )
+            .to_owned(),
+            Refusal::Unpushed { commits } => match lang::current() {
+                Lang::En => format!("{commits} commit(s) not pushed"),
+                Lang::Es => format!("{commits} commit(s) sin subir"),
+            },
+            Refusal::HeadOnNoBranch => tr(
+                "commits in the worktree that no branch has",
+                "commits en el worktree que ninguna rama tiene",
+            )
+            .to_owned(),
+            Refusal::BranchNotInHead => tr(
+                "a branch that is not in its upstream or the current commit",
+                "una rama que no está en su upstream ni en el commit actual",
+            )
+            .to_owned(),
+            Refusal::Locked { reason } => {
+                let reason = reason
+                    .as_deref()
+                    .unwrap_or(tr("no reason given", "sin motivo indicado"));
+                match lang::current() {
+                    Lang::En => format!("the worktree is locked: {reason}"),
+                    Lang::Es => format!("el worktree está bloqueado: {reason}"),
+                }
             }
-            Refusal::Uncommitted { files } => format!("{files} uncommitted file(s)"),
-            Refusal::Unreadable => "the worktree cannot be read".to_owned(),
-            Refusal::Unpushed { commits } => format!("{commits} commit(s) not pushed"),
-            Refusal::HeadOnNoBranch => "commits in the worktree that no branch has".to_owned(),
-            Refusal::BranchNotInHead => {
-                "a branch that is not in its upstream or the current commit".to_owned()
+            Refusal::OutsideWorktrees => tr(
+                "it is not under .claude/worktrees",
+                "no está bajo .claude/worktrees",
+            )
+            .to_owned(),
+            Refusal::NotAGoneWorktree => tr(
+                "it is not a worktree whose gitdir is gone",
+                "no es un worktree cuyo gitdir ya no existe",
+            )
+            .to_owned(),
+            Refusal::Recorded => {
+                tr("a session records it", "una sesión lo tiene registrado").to_owned()
             }
-            Refusal::Locked { reason } => format!(
-                "the worktree is locked: {}",
-                reason.as_deref().unwrap_or("no reason given")
-            ),
-            Refusal::OutsideWorktrees => "it is not under .claude/worktrees".to_owned(),
-            Refusal::NotAGoneWorktree => "it is not a worktree whose gitdir is gone".to_owned(),
-            Refusal::Recorded => "a session records it".to_owned(),
         })
         .collect();
     told.join("; ")
@@ -1699,27 +1871,44 @@ fn refusals(reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
 
 /// A removal that did not happen and cannot be forced.
 pub fn cleanup_refused(name: &str, reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
-    format!("{name} was not removed: {}.", refusals(reasons))
+    let told = refusals(reasons);
+    match lang::current() {
+        Lang::En => format!("{name} was not removed: {told}."),
+        Lang::Es => format!("{name} no se quitó: {told}."),
+    }
 }
 
 /// The second confirmation: what would be lost, and where core keeps it (`refs/gvade/removed/`).
 pub fn cleanup_confirm(name: &str, reasons: &[gvade_core::session::cleanup::Refusal]) -> String {
-    format!(
-        "Removing {name} would lose: {}. Before removing, git keeps them as refs/gvade/removed/{name} (the \
-         branch), {name}-wip (uncommitted changes) and {name}-head (a detached HEAD); if that name is taken, \
-         {name}-2, {name}-3 and so on.",
-        refusals(reasons)
-    )
+    let told = refusals(reasons);
+    match lang::current() {
+        Lang::En => format!(
+            "Removing {name} would lose: {told}. Before removing, git keeps them as refs/gvade/removed/{name} (the \
+             branch), {name}-wip (uncommitted changes) and {name}-head (a detached HEAD); if that name is taken, \
+             {name}-2, {name}-3 and so on."
+        ),
+        Lang::Es => format!(
+            "Quitar {name} perdería: {told}. Antes de quitarlo, git los conserva como refs/gvade/removed/{name} (la \
+             rama), {name}-wip (cambios sin commit) y {name}-head (un HEAD desacoplado); si ese nombre está \
+             ocupado, {name}-2, {name}-3 y así sucesivamente."
+        ),
+    }
 }
 
 /// The sidebar entry that opens the cleanup view of a workspace.
 pub fn cleanup_in(workspace: &str) -> String {
-    format!("Clean up sessions in {workspace}")
+    match lang::current() {
+        Lang::En => format!("Clean up sessions in {workspace}"),
+        Lang::Es => format!("Limpiar sesiones en {workspace}"),
+    }
 }
 
 /// One ended session in the cleanup view: its branch, base and the three states.
 pub fn cleanup_row(name: &str, branch: &str, base: &str, state: &str) -> String {
-    format!("{name}: {branch} (base {base}) \u{2014} {state}")
+    match lang::current() {
+        Lang::En => format!("{name}: {branch} (base {base}) \u{2014} {state}"),
+        Lang::Es => format!("{name}: {branch} (base {base}) \u{2014} {state}"),
+    }
 }
 
 /// [`cleanup_state`] of a branch that counts as merged through pull request `number` (T12 B5).
@@ -1728,39 +1917,54 @@ pub fn cleanup_state_pulled(
     number: u64,
 ) -> String {
     let plain = cleanup_state(status);
-    match plain.strip_prefix("merged") {
-        Some(rest) => format!("merged by PR #{number}{rest}"),
+    let (word, by) = match lang::current() {
+        Lang::En => ("merged", "merged by PR #"),
+        Lang::Es => ("fusionada", "fusionada por la PR #"),
+    };
+    match plain.strip_prefix(word) {
+        Some(rest) => format!("{by}{number}{rest}"),
         None => plain,
     }
 }
 
 /// What the cleanup view says when the worktree went but `git branch -d` refused, so the branch stays.
 pub fn cleanup_branch_kept(name: &str, reason: &str) -> String {
-    format!(
-        "{name}: the worktree was removed but the branch was kept, git refused to delete it: {reason}"
-    )
+    match lang::current() {
+        Lang::En => format!(
+            "{name}: the worktree was removed but the branch was kept, git refused to delete it: {reason}"
+        ),
+        Lang::Es => format!(
+            "{name}: el worktree se quitó pero la rama se conservó, git se negó a borrarla: {reason}"
+        ),
+    }
 }
 
 /// The three states of an ended session, in words.
 pub fn cleanup_state(status: &gvade_core::session::cleanup::CleanupStatus) -> String {
     use gvade_core::session::cleanup::{Merged, Uncommitted, Unpushed};
     let merged = match status.merged {
-        Merged::Yes => "merged".to_owned(),
-        Merged::No => "not merged".to_owned(),
-        Merged::BranchMissing => "branch gone".to_owned(),
-        Merged::BaseMissing => "base gone".to_owned(),
+        Merged::Yes => tr("merged", "fusionada").to_owned(),
+        Merged::No => tr("not merged", "sin fusionar").to_owned(),
+        Merged::BranchMissing => tr("branch gone", "rama desaparecida").to_owned(),
+        Merged::BaseMissing => tr("base gone", "base desaparecida").to_owned(),
     };
     let uncommitted = match status.uncommitted {
-        Uncommitted::Clean => "clean".to_owned(),
-        Uncommitted::Dirty(n) => format!("{n} uncommitted"),
-        Uncommitted::WorktreeMissing => "worktree gone".to_owned(),
-        Uncommitted::Unreadable => "worktree unreadable".to_owned(),
+        Uncommitted::Clean => tr("clean", "limpia").to_owned(),
+        Uncommitted::Dirty(n) => match lang::current() {
+            Lang::En => format!("{n} uncommitted"),
+            Lang::Es => format!("{n} sin commit"),
+        },
+        Uncommitted::WorktreeMissing => tr("worktree gone", "worktree desaparecido").to_owned(),
+        Uncommitted::Unreadable => tr("worktree unreadable", "worktree ilegible").to_owned(),
     };
     let unpushed = match status.unpushed {
-        Unpushed::Synced => "pushed".to_owned(),
-        Unpushed::Commits(n) => format!("{n} not on upstream"),
-        Unpushed::NoUpstream => "no upstream".to_owned(),
-        Unpushed::BranchMissing => "branch gone".to_owned(),
+        Unpushed::Synced => tr("pushed", "subida").to_owned(),
+        Unpushed::Commits(n) => match lang::current() {
+            Lang::En => format!("{n} not on upstream"),
+            Lang::Es => format!("{n} sin subir al upstream"),
+        },
+        Unpushed::NoUpstream => tr("no upstream", "sin upstream").to_owned(),
+        Unpushed::BranchMissing => tr("branch gone", "rama desaparecida").to_owned(),
     };
     format!("{merged}, {uncommitted}, {unpushed}")
 }
@@ -1769,12 +1973,15 @@ pub fn cleanup_state(status: &gvade_core::session::cleanup::CleanupStatus) -> St
 pub fn cleanup_unrecorded(item: &gvade_core::session::cleanup::Unrecorded) -> String {
     use gvade_core::session::cleanup::UnrecordedKind;
     let mark = match item.kind {
-        UnrecordedKind::Foreign => "foreign",
-        UnrecordedKind::Orphan => "orphan",
+        UnrecordedKind::Foreign => tr("foreign", "ajeno"),
+        UnrecordedKind::Orphan => tr("orphan", "huérfano"),
     };
-    let branch = item.branch.as_deref().unwrap_or("no branch");
+    let branch = item
+        .branch
+        .as_deref()
+        .unwrap_or(tr("no branch", "sin rama"));
     let lock = if item.locked.is_some() {
-        ", locked"
+        tr(", locked", ", bloqueado")
     } else {
         ""
     };
@@ -1782,38 +1989,50 @@ pub fn cleanup_unrecorded(item: &gvade_core::session::cleanup::Unrecorded) -> St
 }
 
 pub fn NEW_SESSION_DIALOG() -> &'static str {
-    "New session"
+    tr("New session", "Nueva sesión")
 }
 pub fn NEW_SESSION_SIGN() -> &'static str {
-    "+ New session"
+    tr("+ New session", "+ Nueva sesión")
 }
 pub fn SESSION_NAME_FIELD() -> &'static str {
-    "Session name"
+    tr("Session name", "Nombre de la sesión")
 }
 pub fn SESSION_PROMPT_FIELD() -> &'static str {
-    "First prompt (optional)"
+    tr("First prompt (optional)", "Primer prompt (opcional)")
 }
 pub fn CREATE_SESSION() -> &'static str {
-    "Create"
+    tr("Create", "Crear")
 }
 pub fn CANCEL() -> &'static str {
-    "Cancel"
+    tr("Cancel", "Cancelar")
 }
 pub fn STARTING_SESSION() -> &'static str {
-    "Starting the session\u{2026}"
+    tr(
+        "Starting the session\u{2026}",
+        "Iniciando la sesión\u{2026}",
+    )
 }
 pub fn NO_AGENT() -> &'static str {
-    "No agent is installed: none of the supported programs is on the PATH."
+    tr(
+        "No agent is installed: none of the supported programs is on the PATH.",
+        "No hay ningún agente instalado: ninguno de los programas admitidos está en el PATH.",
+    )
 }
 
 /// The base line of the dialog.
 pub fn session_base(base: &str) -> String {
-    format!("Base: {base}")
+    match lang::current() {
+        Lang::En => format!("Base: {base}"),
+        Lang::Es => format!("Base: {base}"),
+    }
 }
 
 /// The agent chosen in the dialog.
 pub fn session_agent(name: &str) -> String {
-    format!("Agent: {name}")
+    match lang::current() {
+        Lang::En => format!("Agent: {name}"),
+        Lang::Es => format!("Agente: {name}"),
+    }
 }
 
 /// The running cost of a session in the header, or that the agent did not say.
@@ -1826,116 +2045,181 @@ pub fn session_cost(cost: Option<(f64, &str)>) -> String {
 
 /// The pane's warning for an agent that reported a mode in which it approves edits or commands by itself.
 pub fn auto_approve_mode(agent: &str, mode: &str) -> String {
-    format!("{agent} is in `{mode}` mode, which approves edits or commands without asking")
+    match lang::current() {
+        Lang::En => {
+            format!("{agent} is in `{mode}` mode, which approves edits or commands without asking")
+        }
+        Lang::Es => {
+            format!("{agent} está en modo `{mode}`, que aprueba ediciones o comandos sin preguntar")
+        }
+    }
 }
 
 pub fn SESSION_NOT_RUNNING() -> &'static str {
-    "Not running; the transcript is not kept"
+    tr(
+        "Not running; the transcript is not kept",
+        "No se está ejecutando; la transcripción no se conserva",
+    )
 }
 pub fn COST_UNKNOWN() -> &'static str {
-    "unknown"
+    tr("unknown", "desconocido")
 }
 pub fn SESSION_PANE() -> &'static str {
-    "Session"
+    tr("Session", "Sesión")
 }
 pub fn THOUGHT() -> &'static str {
-    "thinking"
+    tr("thinking", "pensando")
 }
 pub fn PLAN() -> &'static str {
-    "Plan"
+    tr("Plan", "Plan")
 }
 /// The line that stands for the oldest entries of a long transcript, dropped to keep it bounded.
 pub fn history_trimmed(count: usize) -> String {
-    format!("{count} older entries dropped")
+    match lang::current() {
+        Lang::En => format!("{count} older entries dropped"),
+        Lang::Es => format!("{count} entradas anteriores descartadas"),
+    }
 }
 
 pub fn FOLLOW_END() -> &'static str {
-    "Jump to the end"
+    tr("Jump to the end", "Ir al final")
 }
 /// The pane's input box, its Send button and its Stop button.
 pub fn SESSION_INPUT() -> &'static str {
-    "Message to the agent"
+    tr("Message to the agent", "Mensaje al agente")
 }
 pub fn SEND() -> &'static str {
-    "Send"
+    tr("Send", "Enviar")
 }
 pub fn STOP() -> &'static str {
-    "Stop"
+    tr("Stop", "Parar")
 }
 /// The permission box: its name for assistive technology and the line saying what the agent asks.
 pub fn PERMISSION_BOX() -> &'static str {
-    "Permission request"
+    tr("Permission request", "Solicitud de permiso")
 }
 
 /// What the permission box says: the request and how many wait behind it.
 pub fn permission_ask(title: &str, queued: usize) -> String {
     match queued {
-        0 => format!("The agent asks: {title}"),
-        more => format!("The agent asks: {title} ({more} more waiting)"),
+        0 => match lang::current() {
+            Lang::En => format!("The agent asks: {title}"),
+            Lang::Es => format!("El agente pide: {title}"),
+        },
+        more => match lang::current() {
+            Lang::En => format!("The agent asks: {title} ({more} more waiting)"),
+            Lang::Es => format!("El agente pide: {title} ({more} más esperando)"),
+        },
     }
 }
 
 /// The transcript line of a request a rule or a guard allowed without the person (T8 done-when 11).
 pub fn allowed_by(by: &crate::sessions::Resolver, title: &str) -> String {
     match by {
-        crate::sessions::Resolver::Rule(rule) => format!("Allowed by `{rule}`: {title}"),
-        crate::sessions::Resolver::Guard { name, .. } => {
-            format!("Allowed by guard `{name}`: {title}")
-        }
+        crate::sessions::Resolver::Rule(rule) => match lang::current() {
+            Lang::En => format!("Allowed by `{rule}`: {title}"),
+            Lang::Es => format!("Permitido por `{rule}`: {title}"),
+        },
+        crate::sessions::Resolver::Guard { name, .. } => match lang::current() {
+            Lang::En => format!("Allowed by guard `{name}`: {title}"),
+            Lang::Es => format!("Permitido por el guard `{name}`: {title}"),
+        },
     }
 }
 
 /// The transcript line of a request a rule or a guard denied without the person (T8 done-when 11).
 pub fn denied_by(by: &crate::sessions::Resolver, title: &str) -> String {
     match by {
-        crate::sessions::Resolver::Rule(rule) => format!("Denied by `{rule}`: {title}"),
+        crate::sessions::Resolver::Rule(rule) => match lang::current() {
+            Lang::En => format!("Denied by `{rule}`: {title}"),
+            Lang::Es => format!("Denegado por `{rule}`: {title}"),
+        },
         crate::sessions::Resolver::Guard { name, message } => denied_by_guard(name, message, title),
     }
 }
 
 /// The transcript line of a request a guard denied (T8 done-when 4): its name, what it said and the request.
 pub fn denied_by_guard(name: &str, message: &str, title: &str) -> String {
-    format!("Denied by guard `{name}`: {message} ({title})")
+    match lang::current() {
+        Lang::En => format!("Denied by guard `{name}`: {message} ({title})"),
+        Lang::Es => format!("Denegado por el guard `{name}`: {message} ({title})"),
+    }
 }
 
 /// Why the permission box asks the person, under the request.
 pub fn ask_reason(reason: &crate::sessions::AskReason) -> String {
     use crate::sessions::AskReason;
     match reason {
-        AskReason::NoRule => "No rule covers this request.".to_owned(),
-        AskReason::AskRule(rule) => format!("The rule `{rule}` asks you."),
-        AskReason::NoAllowOnce(rule) => {
-            format!("The rule `{rule}` allows it, but the agent offers no allow-once option.")
-        }
-        AskReason::Unmapped => "No rule reads this kind of request.".to_owned(),
-        AskReason::NotChecked => "Rules and guards not checked.".to_owned(),
+        AskReason::NoRule => tr(
+            "No rule covers this request.",
+            "Ninguna regla cubre esta solicitud.",
+        )
+        .to_owned(),
+        AskReason::AskRule(rule) => match lang::current() {
+            Lang::En => format!("The rule `{rule}` asks you."),
+            Lang::Es => format!("La regla `{rule}` te lo pregunta."),
+        },
+        AskReason::NoAllowOnce(rule) => match lang::current() {
+            Lang::En => {
+                format!("The rule `{rule}` allows it, but the agent offers no allow-once option.")
+            }
+            Lang::Es => format!(
+                "La regla `{rule}` lo permite, pero el agente no ofrece la opción de permitir una vez."
+            ),
+        },
+        AskReason::Unmapped => tr(
+            "No rule reads this kind of request.",
+            "Ninguna regla lee este tipo de solicitud.",
+        )
+        .to_owned(),
+        AskReason::NotChecked => tr(
+            "Rules and guards not checked.",
+            "Reglas y guards sin comprobar.",
+        )
+        .to_owned(),
         AskReason::GuardAsk { guard, message } => guard_asks(guard, message),
     }
 }
 
 /// Why the permission box asks the person when a guard asks (T8 done-when 4): its name and what it said.
 pub fn guard_asks(name: &str, message: &str) -> String {
-    format!("The guard `{name}` asks you: {message}")
+    match lang::current() {
+        Lang::En => format!("The guard `{name}` asks you: {message}"),
+        Lang::Es => format!("El guard `{name}` te lo pregunta: {message}"),
+    }
 }
 
 /// The permission box's "Always" button (T8 done-when 12).
 pub fn PERMISSION_ALWAYS() -> &'static str {
-    "Always"
+    tr("Always", "Siempre")
 }
 
 /// What the "Always" button does, for screen readers: the rule it adds.
 pub fn permission_always(rule: &str) -> String {
-    format!("Always: allow once and add `{rule}` to your own rules")
+    match lang::current() {
+        Lang::En => format!("Always: allow once and add `{rule}` to your own rules"),
+        Lang::Es => format!("Siempre: permitir una vez y añadir `{rule}` a tus propias reglas"),
+    }
 }
 
 /// The notice when "Always" could not write its rule; the agent was still allowed once.
 pub fn always_not_saved(rule: &str, error: &str) -> String {
-    format!("`{rule}` was not saved to your rules ({error}); the request was allowed once")
+    match lang::current() {
+        Lang::En => {
+            format!("`{rule}` was not saved to your rules ({error}); the request was allowed once")
+        }
+        Lang::Es => format!(
+            "`{rule}` no se guardó en tus reglas ({error}); la solicitud se permitió una vez"
+        ),
+    }
 }
 
 /// A notice about the approval rules, such as a settings file that could not be read.
 pub fn rules_notice(notice: &gvade_core::approval::Notice) -> String {
-    format!("Approval rules: {notice}")
+    match lang::current() {
+        Lang::En => format!("Approval rules: {notice}"),
+        Lang::Es => format!("Reglas de aprobación: {notice}"),
+    }
 }
 
 /// A notice about the guards (T8 done-when 4): a settings file not used, a bad hook entry, or a hook that gave no
@@ -1944,34 +2228,63 @@ pub fn guard_notice(notice: &gvade_core::approval::GuardNotice) -> String {
     use gvade_core::approval::GuardNotice;
     match notice {
         GuardNotice::FileSkipped { path, reason } => {
-            format!("Guards: {} skipped ({reason})", path.display())
+            let path = path.display();
+            match lang::current() {
+                Lang::En => format!("Guards: {path} skipped ({reason})"),
+                Lang::Es => format!("Guards: {path} omitido ({reason})"),
+            }
         }
-        GuardNotice::NotChecked { path } => format!(
-            "Guards: {} changed since it was trusted; its guards do not run",
-            path.display()
-        ),
-        GuardNotice::BadHook { matcher, reason } => {
-            format!("Guards: a hook for `{matcher}` skipped ({reason})")
+        GuardNotice::NotChecked { path } => {
+            let path = path.display();
+            match lang::current() {
+                Lang::En => {
+                    format!("Guards: {path} changed since it was trusted; its guards do not run")
+                }
+                Lang::Es => format!(
+                    "Guards: {path} cambió desde que se confió en él; sus guards no se ejecutan"
+                ),
+            }
         }
-        GuardNotice::TimedOut { guard, seconds } => {
-            format!("Guard `{guard}` gave no answer within {seconds} s and was stopped")
-        }
+        GuardNotice::BadHook { matcher, reason } => match lang::current() {
+            Lang::En => format!("Guards: a hook for `{matcher}` skipped ({reason})"),
+            Lang::Es => format!("Guards: un hook de `{matcher}` omitido ({reason})"),
+        },
+        GuardNotice::TimedOut { guard, seconds } => match lang::current() {
+            Lang::En => {
+                format!("Guard `{guard}` gave no answer within {seconds} s and was stopped")
+            }
+            Lang::Es => {
+                format!("El guard `{guard}` no respondió en {seconds} s y se detuvo")
+            }
+        },
         GuardNotice::Failed {
             guard,
             code: Some(code),
             stderr,
-        } => format!(
-            "Guard `{guard}` failed with exit code {code}: {}",
-            stderr.trim()
-        ),
+        } => {
+            let stderr = stderr.trim();
+            match lang::current() {
+                Lang::En => format!("Guard `{guard}` failed with exit code {code}: {stderr}"),
+                Lang::Es => {
+                    format!("El guard `{guard}` falló con código de salida {code}: {stderr}")
+                }
+            }
+        }
         GuardNotice::Failed {
             guard,
             code: None,
             stderr,
-        } => format!("Guard `{guard}` ended by a signal: {}", stderr.trim()),
-        GuardNotice::NotStarted { guard, error } => {
-            format!("Guard `{guard}` could not start: {error}")
+        } => {
+            let stderr = stderr.trim();
+            match lang::current() {
+                Lang::En => format!("Guard `{guard}` ended by a signal: {stderr}"),
+                Lang::Es => format!("El guard `{guard}` terminó por una señal: {stderr}"),
+            }
         }
+        GuardNotice::NotStarted { guard, error } => match lang::current() {
+            Lang::En => format!("Guard `{guard}` could not start: {error}"),
+            Lang::Es => format!("El guard `{guard}` no pudo iniciarse: {error}"),
+        },
     }
 }
 
@@ -1985,37 +2298,38 @@ pub fn permission_option(number: usize, name: &str) -> String {
     }
 }
 pub fn TURN_RUNNING() -> &'static str {
-    "Working; Send waits for the turn to end"
+    tr(
+        "Working; Send waits for the turn to end",
+        "Trabajando; Enviar espera a que termine el turno",
+    )
 }
 
 /// The neutral tag of a tool call's kind.
-pub const fn tool_kind(kind: gvade_core::agent::acp::ToolKind) -> &'static str {
+pub fn tool_kind(kind: gvade_core::agent::acp::ToolKind) -> &'static str {
     use gvade_core::agent::acp::ToolKind;
     match kind {
-        ToolKind::Read => "read",
-        ToolKind::Edit => "edit",
-        ToolKind::Delete => "delete",
-        ToolKind::Move => "move",
-        ToolKind::Search => "search",
-        ToolKind::Execute => "run",
-        ToolKind::Think => "think",
-        ToolKind::Fetch => "fetch",
-        ToolKind::SwitchMode => "mode",
-        _ => "tool",
+        ToolKind::Read => tr("read", "leer"),
+        ToolKind::Edit => tr("edit", "editar"),
+        ToolKind::Delete => tr("delete", "borrar"),
+        ToolKind::Move => tr("move", "mover"),
+        ToolKind::Search => tr("search", "buscar"),
+        ToolKind::Execute => tr("run", "ejecutar"),
+        ToolKind::Think => tr("think", "pensar"),
+        ToolKind::Fetch => tr("fetch", "traer"),
+        ToolKind::SwitchMode => tr("mode", "modo"),
+        _ => tr("tool", "herramienta"),
     }
 }
 
 /// The icon and the word of a tool call's state.
-pub const fn tool_status(
-    status: gvade_core::agent::acp::ToolCallStatus,
-) -> (&'static str, &'static str) {
+pub fn tool_status(status: gvade_core::agent::acp::ToolCallStatus) -> (&'static str, &'static str) {
     use gvade_core::agent::acp::ToolCallStatus;
     match status {
-        ToolCallStatus::Pending => ("\u{25cb}", "pending"),
-        ToolCallStatus::InProgress => ("\u{25cf}", "running"),
-        ToolCallStatus::Completed => ("\u{2713}", "done"),
-        ToolCallStatus::Failed => ("\u{2717}", "failed"),
-        _ => ("\u{25cb}", "pending"),
+        ToolCallStatus::Pending => ("\u{25cb}", tr("pending", "pendiente")),
+        ToolCallStatus::InProgress => ("\u{25cf}", tr("running", "en ejecución")),
+        ToolCallStatus::Completed => ("\u{2713}", tr("done", "hecha")),
+        ToolCallStatus::Failed => ("\u{2717}", tr("failed", "fallida")),
+        _ => ("\u{25cb}", tr("pending", "pendiente")),
     }
 }
 
