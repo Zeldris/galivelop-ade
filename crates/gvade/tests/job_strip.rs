@@ -243,7 +243,7 @@ fn push_hook(place: &Place, body: &str) {
 fn nothing_shows_before_the_first_job() {
     let place = place();
     let window = start(&place);
-    assert!(!present(&window, strings::JOB_STRIP));
+    assert!(!present(&window, strings::JOB_STRIP()));
 }
 
 #[test]
@@ -253,20 +253,20 @@ fn the_folded_line_names_the_job_and_open_shows_its_output_without_cancel_once_d
     place.theirs();
     let mut window = start(&place);
 
-    window.press(strings::FETCH);
+    window.press(strings::FETCH());
     window.wait("Fetch done");
     // Folded: the line, the way to open it, and no output.
-    assert!(present(&window, strings::JOB_STRIP));
-    assert!(!present(&window, strings::JOB_OUTPUT));
+    assert!(present(&window, strings::JOB_STRIP()));
+    assert!(!present(&window, strings::JOB_OUTPUT()));
     assert_eq!(window.holding("->"), None);
 
-    window.press(strings::SHOW_OUTPUT);
-    assert!(present(&window, strings::JOB_OUTPUT));
+    window.press(strings::SHOW_OUTPUT());
+    assert!(present(&window, strings::JOB_OUTPUT()));
     window.wait("->");
     // A job that is over has nothing to cancel.
-    assert!(!present(&window, strings::CANCEL_JOB));
-    window.press(strings::HIDE_OUTPUT);
-    assert!(!present(&window, strings::JOB_OUTPUT));
+    assert!(!present(&window, strings::CANCEL_JOB()));
+    window.press(strings::HIDE_OUTPUT());
+    assert!(!present(&window, strings::JOB_OUTPUT()));
 }
 
 #[cfg(unix)]
@@ -278,21 +278,21 @@ fn cancel_kills_the_running_job_and_its_result_says_cancelled() {
     place.trust();
     let mut window = start(&place);
 
-    window.press(strings::PUSH);
+    window.press(strings::PUSH());
     window.wait("Push running");
     // Cancel is in the open strip only.
-    assert!(!present(&window, strings::CANCEL_JOB));
-    window.press(strings::SHOW_OUTPUT);
+    assert!(!present(&window, strings::CANCEL_JOB()));
+    window.press(strings::SHOW_OUTPUT());
     window.wait("hook started");
     let t = Instant::now();
-    window.press(strings::CANCEL_JOB);
+    window.press(strings::CANCEL_JOB());
     let result = window.wait("Push failed");
     // It ended with the press, not when the hook did.
     assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
-    assert!(result.contains(strings::JOB_CANCELLED), "{result}");
-    assert!(!present(&window, strings::CANCEL_JOB));
+    assert!(result.contains(strings::JOB_CANCELLED()), "{result}");
+    assert!(!present(&window, strings::CANCEL_JOB()));
     // A cancelled push merged nothing: there is nothing to undo.
-    assert!(!present(&window, strings::UNDO_MERGE));
+    assert!(!present(&window, strings::UNDO_MERGE()));
     // The result and the output it left stay.
     assert!(window.holding("hook started").is_some());
 }
@@ -304,17 +304,17 @@ fn the_result_stays_until_the_next_job_starts() {
     place.theirs();
     let mut window = start(&place);
 
-    window.press(strings::FETCH);
+    window.press(strings::FETCH());
     window.wait("Fetch done");
-    window.press(strings::SHOW_OUTPUT);
+    window.press(strings::SHOW_OUTPUT());
     window.wait("->");
     window.settle();
     window.settle();
     assert!(window.holding("Fetch done").is_some());
 
     // The next job: nothing new to fetch, so it writes no line, and the last job's are gone.
-    window.press(strings::FETCH);
-    window.wait(strings::NO_OUTPUT);
+    window.press(strings::FETCH());
+    window.wait(strings::NO_OUTPUT());
     assert_eq!(window.holding("->"), None);
     window.wait("Fetch done");
 }
@@ -371,14 +371,14 @@ fn an_open_strip_keeps_following_the_end_after_the_kept_lines_reach_their_cap() 
     push_hook(&place, "seq 1 2100\nsleep 3\nseq 2101 2600\n");
     place.trust();
     let mut window = start(&place);
-    window.press(strings::PUSH);
-    window.press(strings::SHOW_OUTPUT);
+    window.press(strings::PUSH());
+    window.press(strings::SHOW_OUTPUT());
     window.wait("2100");
     window.wait("2600");
     window.settle();
     window.wait("Push done");
     window.settle();
-    let view = bounds(&window, 1., strings::JOB_OUTPUT).expect("the output");
+    let view = bounds(&window, 1., strings::JOB_OUTPUT()).expect("the output");
     let last = label_area(&window, "2600").expect("the last line");
     assert!(
         last.1 <= view.3 + 1. && last.0 >= view.1 - 1.,
@@ -426,15 +426,15 @@ fn a_failed_undo_merge_keeps_offering_undo_merge() {
     failing_check(&place);
     place.trust();
     let mut window = start_with(&place, "topic");
-    window.press(strings::BRANCH_MENU);
-    window.press(strings::BRING_IN_PROTECTED);
+    window.press(strings::BRANCH_MENU());
+    window.press(strings::BRING_IN_PROTECTED());
     window.wait("failed");
     // A local edit of a file the undo would change: `git reset --keep` refuses.
     write(&place.root, "theirs.txt", "edited here\n");
-    window.press(strings::UNDO_MERGE);
+    window.press(strings::UNDO_MERGE());
     window.wait("Undo merge failed");
     assert!(
-        present(&window, strings::UNDO_MERGE),
+        present(&window, strings::UNDO_MERGE()),
         "the merge is still there to undo"
     );
 }
@@ -449,18 +449,18 @@ fn undo_merge_is_offered_after_a_merge_whose_check_failed_and_takes_the_merge_ba
     let mut window = start_with(&place, "topic");
 
     // Nothing to undo before a merge job.
-    assert!(!present(&window, strings::UNDO_MERGE));
-    window.press(strings::BRANCH_MENU);
-    window.press(strings::BRING_IN_PROTECTED);
+    assert!(!present(&window, strings::UNDO_MERGE()));
+    window.press(strings::BRANCH_MENU());
+    window.press(strings::BRING_IN_PROTECTED());
     let result = window.wait("failed");
     assert!(result.contains("CHECK FAILED"), "{result}");
     assert_ne!(place.sha(&place.root, "HEAD"), before, "the merge was made");
 
-    window.press(strings::UNDO_MERGE);
+    window.press(strings::UNDO_MERGE());
     window.wait("Undo merge done");
     assert_eq!(place.sha(&place.root, "HEAD"), before);
     // Once undone there is nothing more to undo.
-    assert!(!present(&window, strings::UNDO_MERGE));
+    assert!(!present(&window, strings::UNDO_MERGE()));
 }
 
 #[cfg(unix)]
@@ -471,9 +471,9 @@ fn a_failed_job_that_merged_nothing_does_not_offer_undo_merge() {
     push_hook(&place, "echo no\nexit 1\n");
     place.trust();
     let mut window = start(&place);
-    window.press(strings::PUSH);
+    window.press(strings::PUSH());
     window.wait("Push failed");
-    assert!(!present(&window, strings::UNDO_MERGE));
+    assert!(!present(&window, strings::UNDO_MERGE()));
 }
 
 #[test]
@@ -483,15 +483,15 @@ fn the_strip_fits_the_smallest_window_at_every_scale_open_or_folded() {
         place.trust();
         place.theirs();
         let mut window = start_scaled(&place, "0 changes", (960., 600.), scale);
-        window.press(strings::GIT_MENU);
-        window.press(strings::FETCH);
+        window.press(strings::GIT_MENU());
+        window.press(strings::FETCH());
         window.wait("Fetch done");
-        window.press(strings::SHOW_OUTPUT);
+        window.press(strings::SHOW_OUTPUT());
         window.wait("->");
         for name in [
-            strings::JOB_STRIP,
-            strings::JOB_OUTPUT,
-            strings::HIDE_OUTPUT,
+            strings::JOB_STRIP(),
+            strings::JOB_OUTPUT(),
+            strings::HIDE_OUTPUT(),
         ] {
             let (left, top, right, bottom) =
                 bounds(&window, scale, name).unwrap_or_else(|| panic!("{name} missing"));
@@ -501,8 +501,8 @@ fn the_strip_fits_the_smallest_window_at_every_scale_open_or_folded() {
                 "{name} at {scale}: {right} {bottom}"
             );
         }
-        let strip = bounds(&window, scale, strings::JOB_STRIP).expect("strip");
-        let view = bounds(&window, scale, strings::FILE_VIEW).expect("view");
+        let strip = bounds(&window, scale, strings::JOB_STRIP()).expect("strip");
+        let view = bounds(&window, scale, strings::FILE_VIEW()).expect("view");
         assert!(view.3 <= strip.1 + 0.5, "the view ends above the strip");
         assert!(view.3 - view.1 >= 150., "the view keeps room: {view:?}");
     }

@@ -347,8 +347,8 @@ fn two() -> (Place, PathBuf, PathBuf, String) {
 
 fn scanned(runner: &mut TestingRunner, detached: &str) {
     wait(runner, "the scans", |runner| {
-        !labels_in(runner, strings::SIDEBAR, "topic").is_empty()
-            && !labels_in(runner, strings::SIDEBAR, detached).is_empty()
+        !labels_in(runner, strings::SIDEBAR(), "topic").is_empty()
+            && !labels_in(runner, strings::SIDEBAR(), detached).is_empty()
     });
 }
 
@@ -358,8 +358,8 @@ fn each_open_workspace_shows_its_branch_under_its_name_and_the_active_one_the_ac
     let mut runner = start(&place, WIDE, 1.);
     scanned(&mut runner, &detached);
     for (name, head) in [("alpha", "topic"), ("beta", detached.as_str())] {
-        let top = label_in(&runner, strings::SIDEBAR, name);
-        let under = label_in(&runner, strings::SIDEBAR, head);
+        let top = label_in(&runner, strings::SIDEBAR(), name);
+        let under = label_in(&runner, strings::SIDEBAR(), head);
         assert!(top.bottom <= under.top + 0.5, "{top:?} {under:?}");
         assert!(under.inside(one(&runner, name)), "{under:?}");
     }
@@ -367,7 +367,7 @@ fn each_open_workspace_shows_its_branch_under_its_name_and_the_active_one_the_ac
         let at = one(&runner, name).centre();
         click(&mut runner, at);
         assert_eq!(place.saved().active_workspace(), Some(root.as_path()));
-        let bar = one(&runner, strings::ACTIVE_WORKSPACE);
+        let bar = one(&runner, strings::ACTIVE_WORKSPACE());
         let entry = one(&runner, name);
         assert!(bar.right <= entry.left + 0.5, "{bar:?} {entry:?}");
         assert!(bar.top <= entry.top + 0.5 && bar.bottom >= entry.bottom - 0.5);
@@ -385,14 +385,14 @@ fn the_open_entry_at_the_bottom_goes_to_the_welcome_screen() {
     for size in [WIDE, NARROW] {
         let (place, ..) = two();
         let mut runner = start(&place, size, 1.);
-        let open = one(&runner, strings::OPEN_ENTRY);
-        let sidebar = one(&runner, strings::SIDEBAR);
+        let open = one(&runner, strings::OPEN_ENTRY());
+        let sidebar = one(&runner, strings::SIDEBAR());
         assert!(open.inside(sidebar), "{open:?}");
         assert!((open.bottom - size.1).abs() < 0.5, "{open:?}");
         assert!(open.height() >= tokens::OBJETIVO_TACTIL);
         assert!(open.top >= one(&runner, "beta").bottom);
         click(&mut runner, open.centre());
-        assert!(shows(&runner, strings::RECENT));
+        assert!(shows(&runner, strings::RECENT()));
         assert_eq!(place.saved().open_workspaces().len(), 2);
     }
 }
@@ -411,7 +411,7 @@ fn the_close_button_shows_on_hover_and_closing_changes_nothing_on_disk() {
     let button = one(&runner, &close);
     assert!(button.width() >= tokens::OBJETIVO_TACTIL);
     assert!(button.height() >= tokens::OBJETIVO_TACTIL);
-    assert!(button.inside(one(&runner, strings::SIDEBAR)));
+    assert!(button.inside(one(&runner, strings::SIDEBAR())));
     assert!(!button.overlaps(one(&runner, "alpha")));
     assert!(named(&runner, &strings::close_workspace("beta")).is_empty());
     hover(&mut runner, (700., 500.));
@@ -431,7 +431,7 @@ fn the_close_button_shows_on_hover_and_closing_changes_nothing_on_disk() {
     hover(&mut runner, at);
     let target = one(&runner, &strings::close_workspace("beta")).centre();
     click(&mut runner, target);
-    assert!(shows(&runner, strings::RECENT));
+    assert!(shows(&runner, strings::RECENT()));
     assert!(shows(&runner, "alpha") && shows(&runner, "beta"));
 }
 
@@ -441,10 +441,10 @@ fn the_context_menu_closes_the_workspace_also_in_the_folded_strip() {
         let (place, alpha, beta, _) = two();
         let mut runner = start(&place, size, 1.);
         let entry = one(&runner, "alpha").centre();
-        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        assert!(named(&runner, strings::CLOSE_WORKSPACE()).is_empty());
 
         right_click(&mut runner, entry);
-        let item = one(&runner, strings::CLOSE_WORKSPACE);
+        let item = one(&runner, strings::CLOSE_WORKSPACE());
         assert!(item.height() >= tokens::OBJETIVO_TACTIL, "{item:?}");
         assert!(item.right <= size.0 && item.bottom <= size.1, "{item:?}");
         // Opening the menu neither switches nor closes.
@@ -452,20 +452,20 @@ fn the_context_menu_closes_the_workspace_also_in_the_folded_strip() {
 
         // A press elsewhere, and Escape, leave everything open.
         click(&mut runner, (700., 500.));
-        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        assert!(named(&runner, strings::CLOSE_WORKSPACE()).is_empty());
         right_click(&mut runner, entry);
         key(&mut runner, NamedKey::Escape);
-        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        assert!(named(&runner, strings::CLOSE_WORKSPACE()).is_empty());
         assert_eq!(place.saved().open_workspaces().len(), 2);
 
         // Only one menu at a time.
         let other = one(&runner, "beta").centre();
         right_click(&mut runner, other);
         right_click(&mut runner, entry);
-        let item = one(&runner, strings::CLOSE_WORKSPACE);
+        let item = one(&runner, strings::CLOSE_WORKSPACE());
         click(&mut runner, item.centre());
         assert!(named(&runner, "alpha").is_empty(), "{size:?}");
-        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        assert!(named(&runner, strings::CLOSE_WORKSPACE()).is_empty());
         let saved = place.saved();
         assert_eq!(saved.open_workspaces(), std::slice::from_ref(&beta));
         assert!(saved.recent().iter().any(|entry| entry.path == alpha));
@@ -478,8 +478,8 @@ fn a_tree_drag_released_over_an_open_menu_ends_there() {
     let mut runner = start(&place, NARROW, 1.);
     let entry = one(&runner, "alpha").centre();
     right_click(&mut runner, entry);
-    let item = one(&runner, strings::CLOSE_WORKSPACE);
-    let from = one(&runner, strings::RESIZE_TREE).centre();
+    let item = one(&runner, strings::CLOSE_WORKSPACE());
+    let from = one(&runner, strings::RESIZE_TREE()).centre();
     let over = item.centre();
     assert!(from.0 > f64::from(item.right), "{from:?} {item:?}");
 
@@ -487,13 +487,13 @@ fn a_tree_drag_released_over_an_open_menu_ends_there() {
     runner.move_cursor(over);
     runner.release_cursor(over);
     settle(&mut runner);
-    let left = one(&runner, strings::RESIZE_TREE).left;
+    let left = one(&runner, strings::RESIZE_TREE()).left;
     assert!(f64::from(left) < from.0 - 22., "the drag moved the tree");
     // A release inside the menu leaves it open.
-    one(&runner, strings::CLOSE_WORKSPACE);
+    one(&runner, strings::CLOSE_WORKSPACE());
 
     hover(&mut runner, (700., 500.));
-    assert_eq!(one(&runner, strings::RESIZE_TREE).left, left);
+    assert_eq!(one(&runner, strings::RESIZE_TREE()).left, left);
 }
 
 #[test]
@@ -505,7 +505,7 @@ fn by_touch_a_long_press_opens_the_context_menu_of_the_folded_strip() {
         let first = one(&runner, "alpha").centre();
         tap(&mut runner, first);
         assert_eq!(place.saved().active_workspace(), Some(alpha.as_path()));
-        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        assert!(named(&runner, strings::CLOSE_WORKSPACE()).is_empty());
 
         // A finger that drags is scrolling the list: neither a menu nor a switch.
         let second = one(&runner, "beta").centre();
@@ -514,18 +514,18 @@ fn by_touch_a_long_press_opens_the_context_menu_of_the_folded_strip() {
             second,
             (second.0, second.1 + 16. * f64::from(scale)),
         );
-        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        assert!(named(&runner, strings::CLOSE_WORKSPACE()).is_empty());
         assert_eq!(place.saved().active_workspace(), Some(alpha.as_path()));
 
         // Held still, it opens the menu without switching, and the release leaves it open.
         hold(&mut runner, second, second);
-        let item = one(&runner, strings::CLOSE_WORKSPACE);
+        let item = one(&runner, strings::CLOSE_WORKSPACE());
         assert_eq!(place.saved().active_workspace(), Some(alpha.as_path()));
         assert_eq!(place.saved().open_workspaces().len(), 2);
 
         tap(&mut runner, item.centre());
         assert!(named(&runner, "beta").is_empty());
-        assert!(named(&runner, strings::CLOSE_WORKSPACE).is_empty());
+        assert!(named(&runner, strings::CLOSE_WORKSPACE()).is_empty());
         let saved = place.saved();
         assert_eq!(saved.open_workspaces(), std::slice::from_ref(&alpha));
         assert!(saved.recent().iter().any(|entry| entry.path == beta));
@@ -576,7 +576,7 @@ fn the_keyboard_opens_the_context_menu_of_the_folded_strip() {
     let entry = one(&runner, "alpha");
     tab_to_ring(&mut runner, entry.left + 1., entry.bottom - 8.);
     key(&mut runner, NamedKey::ContextMenu);
-    let item = one(&runner, strings::CLOSE_WORKSPACE);
+    let item = one(&runner, strings::CLOSE_WORKSPACE());
     assert_eq!(
         pixel(&mut runner, item.left + 1., item.bottom - 8.),
         rgb(tokens::OSCURO.acento_texto)
@@ -589,10 +589,10 @@ fn the_keyboard_opens_the_context_menu_of_the_folded_strip() {
 fn the_open_entry_and_the_refresh_button_draw_their_focus() {
     let (place, ..) = two();
     let mut runner = start_keyboard(&place, WIDE);
-    let open = one(&runner, strings::OPEN_ENTRY);
+    let open = one(&runner, strings::OPEN_ENTRY());
     tab_to_ring(&mut runner, open.left + 1., open.bottom - 8.);
     let mut runner = start_keyboard(&place, WIDE);
-    let refresh = one(&runner, strings::REFRESH);
+    let refresh = one(&runner, strings::REFRESH());
     tab_to_ring(&mut runner, refresh.left.ceil(), refresh.top + 20.);
 }
 
@@ -626,7 +626,7 @@ fn switching_keeps_each_workspace_its_folders_selection_and_open_file() {
                 rect()
                     .width(Size::px(tokens::BARRA_LATERAL_ANCHO))
                     .height(Size::fill())
-                    .a11y_alt(strings::SIDEBAR)
+                    .a11y_alt(strings::SIDEBAR())
                     .child(Sidebar { folded: false }),
             )
             .child(
@@ -688,11 +688,11 @@ fn the_folded_strip_shows_initials_with_name_and_branch_in_a_tooltip() {
     place.open(&[&long, &other]);
     let mut runner = start(&place, NARROW, 1.);
     wait(&mut runner, "the scan", |runner| shows(runner, "main"));
-    let sidebar = one(&runner, strings::SIDEBAR);
+    let sidebar = one(&runner, strings::SIDEBAR());
     assert!((sidebar.width() - tokens::ESPACIO_56).abs() < 0.5);
-    let initials = label_in(&runner, strings::SIDEBAR, "GA");
-    label_in(&runner, strings::SIDEBAR, "B");
-    assert!(labels_in(&runner, strings::SIDEBAR, "galivelop-ade").is_empty());
+    let initials = label_in(&runner, strings::SIDEBAR(), "GA");
+    label_in(&runner, strings::SIDEBAR(), "B");
+    assert!(labels_in(&runner, strings::SIDEBAR(), "galivelop-ade").is_empty());
     let entry = one(&runner, "galivelop-ade");
     assert!(entry.inside(sidebar) && initials.inside(entry), "{entry:?}");
     assert!(entry.width() >= tokens::OBJETIVO_TACTIL);
@@ -729,12 +729,12 @@ fn the_tooltip_shows_over_the_handle_of_the_tree() {
     let (place, ..) = two();
     let mut runner = start(&place, NARROW, 1.);
     // Drag the tree to its narrowest, so the handle comes as close to the strip as it can.
-    let from = one(&runner, strings::RESIZE_TREE).centre();
+    let from = one(&runner, strings::RESIZE_TREE()).centre();
     runner.press_cursor(from);
     runner.move_cursor((from.0 - 500., from.1));
     runner.release_cursor((from.0 - 500., from.1));
     settle(&mut runner);
-    let line = one(&runner, strings::RESIZE_TREE).left;
+    let line = one(&runner, strings::RESIZE_TREE()).left;
     let second = one(&runner, "beta");
     let y = second.top + 8.;
     assert_eq!(pixel(&mut runner, line, y), rgb(tokens::OSCURO.filete));
@@ -751,20 +751,20 @@ fn the_header_shows_name_branch_path_mark_and_refreshes() {
     place.open(&[&plain, &flow]);
     let mut runner = start(&place, WIDE, 1.);
     wait(&mut runner, "the scan", |runner| {
-        !labels_in(runner, strings::HEADER, "main").is_empty()
+        !labels_in(runner, strings::HEADER(), "main").is_empty()
     });
-    let header = one(&runner, strings::HEADER);
-    let name = label_in(&runner, strings::HEADER, "flow");
-    let head = label_in(&runner, strings::HEADER, "main");
-    let mark = label_in(&runner, strings::HEADER, strings::WORKFLOW);
-    let path = labels_in(&runner, strings::HEADER, &flow.display().to_string());
+    let header = one(&runner, strings::HEADER());
+    let name = label_in(&runner, strings::HEADER(), "flow");
+    let head = label_in(&runner, strings::HEADER(), "main");
+    let mark = label_in(&runner, strings::HEADER(), strings::WORKFLOW());
+    let path = labels_in(&runner, strings::HEADER(), &flow.display().to_string());
     assert_eq!(path.len(), 1);
     let dimmed = tokens::OSCURO.texto_3;
     assert_eq!(
         path[0].1,
         Some(Color::from_argb(dimmed.a, dimmed.r, dimmed.g, dimmed.b).into())
     );
-    let refresh = one(&runner, strings::REFRESH);
+    let refresh = one(&runner, strings::REFRESH());
     assert!(refresh.height() >= tokens::OBJETIVO_TACTIL);
     let all = [name, head, mark, path[0].0, refresh];
     for (index, first) in all.iter().enumerate() {
@@ -775,23 +775,23 @@ fn the_header_shows_name_branch_path_mark_and_refreshes() {
     }
 
     branch(&flow, "later");
-    assert!(labels_in(&runner, strings::HEADER, "later").is_empty());
+    assert!(labels_in(&runner, strings::HEADER(), "later").is_empty());
     click(&mut runner, refresh.centre());
     wait(&mut runner, "the refresh", |runner| {
-        !labels_in(runner, strings::HEADER, "later").is_empty()
+        !labels_in(runner, strings::HEADER(), "later").is_empty()
     });
 
     let detached = detach(&flow);
     click(&mut runner, refresh.centre());
     wait(&mut runner, "the detached head", |runner| {
-        !labels_in(runner, strings::HEADER, &detached).is_empty()
+        !labels_in(runner, strings::HEADER(), &detached).is_empty()
     });
 
     // Without the workflow there is no mark.
     let at = one(&runner, "plain").centre();
     click(&mut runner, at);
-    label_in(&runner, strings::HEADER, "plain");
-    assert!(labels_in(&runner, strings::HEADER, strings::WORKFLOW).is_empty());
+    label_in(&runner, strings::HEADER(), "plain");
+    assert!(labels_in(&runner, strings::HEADER(), strings::WORKFLOW()).is_empty());
 }
 
 #[test]
@@ -800,11 +800,11 @@ fn a_missing_workspace_says_so_in_the_sidebar_and_the_header() {
     fs::remove_dir_all(&alpha).expect("removed");
     let mut runner = start(&place, WIDE, 1.);
     wait(&mut runner, "the scan", |runner| {
-        !labels_in(runner, strings::SIDEBAR, strings::MISSING).is_empty()
+        !labels_in(runner, strings::SIDEBAR(), strings::MISSING()).is_empty()
     });
     let at = one(&runner, "alpha").centre();
     click(&mut runner, at);
-    label_in(&runner, strings::HEADER, strings::MISSING);
+    label_in(&runner, strings::HEADER(), strings::MISSING());
 }
 
 #[test]
@@ -819,7 +819,7 @@ fn long_names_and_paths_push_and_overlap_nothing() {
     for (size, scale) in [(NARROW, 1.), (NARROW, 2.), (WIDE, 1.)] {
         let mut runner = start(&place, size, scale);
         wait(&mut runner, "the scan", |runner| {
-            !labels_in(runner, strings::HEADER, &head).is_empty()
+            !labels_in(runner, strings::HEADER(), &head).is_empty()
         });
         let window = Bounds {
             left: 0.,
@@ -827,8 +827,8 @@ fn long_names_and_paths_push_and_overlap_nothing() {
             right: size.0 * scale,
             bottom: size.1 * scale,
         };
-        let sidebar = one(&runner, strings::SIDEBAR);
-        let header = one(&runner, strings::HEADER);
+        let sidebar = one(&runner, strings::SIDEBAR());
+        let header = one(&runner, strings::HEADER());
         let width = if size == WIDE {
             tokens::BARRA_LATERAL_ANCHO
         } else {
@@ -836,13 +836,13 @@ fn long_names_and_paths_push_and_overlap_nothing() {
         };
         assert!((sidebar.width() - width * scale).abs() < 0.5, "{sidebar:?}");
         assert!((header.right - window.right).abs() < 0.5, "{header:?}");
-        let refresh = one(&runner, strings::REFRESH);
+        let refresh = one(&runner, strings::REFRESH());
         assert!(refresh.width() >= tokens::OBJETIVO_TACTIL * scale);
         let all = [
-            label_in(&runner, strings::HEADER, &name),
-            label_in(&runner, strings::HEADER, &head),
-            label_in(&runner, strings::HEADER, strings::WORKFLOW),
-            label_in(&runner, strings::HEADER, &long.display().to_string()),
+            label_in(&runner, strings::HEADER(), &name),
+            label_in(&runner, strings::HEADER(), &head),
+            label_in(&runner, strings::HEADER(), strings::WORKFLOW()),
+            label_in(&runner, strings::HEADER(), &long.display().to_string()),
             refresh,
         ];
         for (index, first) in all.iter().enumerate() {
@@ -862,7 +862,7 @@ fn long_names_and_paths_push_and_overlap_nothing() {
         if size == WIDE {
             let close = one(&runner, &strings::close_workspace(&name));
             assert!(close.inside(sidebar) && !close.overlaps(entry), "{close:?}");
-            assert!(label_in(&runner, strings::SIDEBAR, &name).inside(entry));
+            assert!(label_in(&runner, strings::SIDEBAR(), &name).inside(entry));
         } else {
             // The header's and the tooltip's.
             let found = labels(&runner, &name);
@@ -882,16 +882,19 @@ fn at_960_by_600_and_scale_2_many_workspaces_leave_the_open_entry_in_place() {
         .collect();
     place.open(&roots.iter().map(PathBuf::as_path).collect::<Vec<_>>());
     let runner = start(&place, NARROW, 2.);
-    let sidebar = one(&runner, strings::SIDEBAR);
-    let open = one(&runner, strings::OPEN_ENTRY);
+    let sidebar = one(&runner, strings::SIDEBAR());
+    let open = one(&runner, strings::OPEN_ENTRY());
     assert!(open.inside(sidebar), "{open:?}");
     assert!((open.bottom - 1200.).abs() < 0.5, "{open:?}");
     assert!(open.height() >= tokens::OBJETIVO_TACTIL * 2.);
     let first = one(&runner, "repo-00");
     assert!(first.width() >= tokens::OBJETIVO_TACTIL * 2.);
     assert!(first.height() >= tokens::OBJETIVO_TACTIL * 2.);
-    let refresh = one(&runner, strings::REFRESH);
-    assert!(refresh.inside(one(&runner, strings::HEADER)), "{refresh:?}");
+    let refresh = one(&runner, strings::REFRESH());
+    assert!(
+        refresh.inside(one(&runner, strings::HEADER())),
+        "{refresh:?}"
+    );
 }
 
 #[test]
@@ -908,7 +911,7 @@ fn notices_stay_visible_on_the_workspace_screen_until_dismissed() {
     let notice = |runner: &TestingRunner| {
         runner.find(|node, element| {
             Label::try_downcast(element)
-                .filter(|label| label.text.starts_with(strings::STATE_NOT_SAVED))
+                .filter(|label| label.text.starts_with(strings::STATE_NOT_SAVED()))
                 .map(|_| {
                     let area = node.layout().area;
                     (area.min_y(), area.max_x(), area.max_y())
@@ -917,16 +920,16 @@ fn notices_stay_visible_on_the_workspace_screen_until_dismissed() {
     };
     let (top, right, bottom) = notice(&runner).expect("the notice");
     assert!(right <= NARROW.0 && bottom <= NARROW.1);
-    assert!(top >= one(&runner, strings::HEADER).bottom - 0.5);
-    let tree = one(&runner, strings::TREE);
+    assert!(top >= one(&runner, strings::HEADER()).bottom - 0.5);
+    let tree = one(&runner, strings::TREE());
     assert!(tree.top >= bottom - 0.5 && tree.height() > 300., "{tree:?}");
     let size = runner.find(|_, element| {
         Label::try_downcast(element)
-            .filter(|label| label.text.starts_with(strings::STATE_NOT_SAVED))
+            .filter(|label| label.text.starts_with(strings::STATE_NOT_SAVED()))
             .map(|label| label.text_style_data.font_size)
     });
     assert_eq!(size, Some(Some(tokens::LETRA_100.into())));
-    let dismiss = one(&runner, strings::DISMISS);
+    let dismiss = one(&runner, strings::DISMISS());
     assert!(dismiss.right <= NARROW.0);
     click(&mut runner, dismiss.centre());
     assert!(notice(&runner).is_none());
@@ -945,7 +948,7 @@ fn escape_and_tab_close_the_context_menu_and_give_the_focus_back_to_its_entry() 
         assert_ne!(pixel(&mut runner, x, y), accent, "the item has the focus");
         key(&mut runner, closing);
         assert!(
-            named(&runner, strings::CLOSE_WORKSPACE).is_empty(),
+            named(&runner, strings::CLOSE_WORKSPACE()).is_empty(),
             "{closing:?}"
         );
         assert_eq!(pixel(&mut runner, x, y), accent, "{closing:?}");
@@ -967,7 +970,10 @@ fn shift_f10_opens_the_context_menu_and_f10_alone_does_not() {
             modifiers,
         });
         settle(&mut runner);
-        assert_eq!(!named(&runner, strings::CLOSE_WORKSPACE).is_empty(), opens);
+        assert_eq!(
+            !named(&runner, strings::CLOSE_WORKSPACE()).is_empty(),
+            opens
+        );
     }
 }
 

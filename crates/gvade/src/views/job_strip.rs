@@ -57,9 +57,9 @@ impl Component for JobStrip {
 
         let toggle = action(
             if opened {
-                strings::HIDE_OUTPUT
+                strings::HIDE_OUTPUT()
             } else {
-                strings::SHOW_OUTPUT
+                strings::SHOW_OUTPUT()
             },
             move || {
                 seen.set(0);
@@ -84,10 +84,10 @@ impl Component for JobStrip {
             .child(toggle)
             .maybe_child(
                 (opened && busy)
-                    .then(|| action(strings::CANCEL_JOB, move || model.write().cancel_git())),
+                    .then(|| action(strings::CANCEL_JOB(), move || model.write().cancel_git())),
             )
             .maybe_child(undoable.then(|| {
-                action(strings::UNDO_MERGE, move || {
+                action(strings::UNDO_MERGE(), move || {
                     model.write().run_git(GitAction::UndoMerge)
                 })
             }))
@@ -96,7 +96,7 @@ impl Component for JobStrip {
             let body = if lines.is_empty() {
                 vec![
                     label()
-                        .text(strings::NO_OUTPUT)
+                        .text(strings::NO_OUTPUT())
                         .font_size(LETRA_75)
                         .color(theme::color(OSCURO.tinta_2)),
                 ]
@@ -113,7 +113,7 @@ impl Component for JobStrip {
                     .collect()
             };
             rect()
-                .a11y_alt(strings::JOB_OUTPUT)
+                .a11y_alt(strings::JOB_OUTPUT())
                 .width(Size::fill())
                 .height(Size::px(OUTPUT_HEIGHT))
                 .overflow(Overflow::Clip)
@@ -126,7 +126,7 @@ impl Component for JobStrip {
                 )
         });
         rect()
-            .a11y_alt(strings::JOB_STRIP)
+            .a11y_alt(strings::JOB_STRIP())
             .width(Size::fill())
             .padding(ESPACIO_8)
             .spacing(ESPACIO_8)
@@ -150,5 +150,5 @@ fn idle(model: State<Model>) -> Element {
 }
 
 fn terminal_button(mut model: State<Model>) -> impl IntoElement {
-    action(strings::TERMINAL, move || model.write().toggle_terminal())
+    action(strings::TERMINAL(), move || model.write().toggle_terminal())
 }

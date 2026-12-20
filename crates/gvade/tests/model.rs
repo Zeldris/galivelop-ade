@@ -435,7 +435,7 @@ fn a_bad_state_file_is_kept_aside_and_reported() {
     assert_eq!(model.notices().len(), 1);
     let notice = &model.notices()[0];
     assert!(notice.contains(&kept.display().to_string()), "{notice}");
-    assert!(notice.starts_with(strings::STATE_SET_ASIDE), "{notice}");
+    assert!(notice.starts_with(strings::STATE_SET_ASIDE()), "{notice}");
     model.dismiss_notice(0);
     assert!(model.notices().is_empty());
 }
@@ -450,7 +450,7 @@ fn a_state_file_that_cannot_be_loaded_is_reported() {
     let model = start(scratch.path());
     assert_eq!(model.screen(), Screen::Welcome);
     let notice = &model.notices()[0];
-    assert!(notice.starts_with(strings::STATE_NOT_LOADED), "{notice}");
+    assert!(notice.starts_with(strings::STATE_NOT_LOADED()), "{notice}");
 }
 
 #[test]
@@ -495,7 +495,7 @@ fn a_failed_save_is_reported_and_made_again_with_the_next_change() {
     assert_eq!(model.screen(), Screen::Workspace);
     assert_eq!(model.notices().len(), 1);
     let notice = &model.notices()[0];
-    assert!(notice.starts_with(strings::STATE_NOT_SAVED), "{notice}");
+    assert!(notice.starts_with(strings::STATE_NOT_SAVED()), "{notice}");
 
     fs::remove_file(scratch.path().join("config")).expect("out of the way");
     model.add_repos_folder(scratch.path().to_path_buf());
@@ -506,7 +506,7 @@ fn a_failed_save_is_reported_and_made_again_with_the_next_change() {
 #[test]
 fn with_no_config_folder_it_says_that_nothing_will_be_remembered() {
     let model = Model::load(git_cli(), None);
-    assert_eq!(model.notices(), [strings::NO_CONFIG_FOLDER]);
+    assert_eq!(model.notices(), [strings::NO_CONFIG_FOLDER()]);
 }
 
 #[test]

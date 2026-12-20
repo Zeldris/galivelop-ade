@@ -423,9 +423,9 @@ fn the_header_is_told_when_two_minutes_after_a_push_run_out() {
 
 fn the_ci_list_says_why_it_lists_nothing() {
     use gvade::strings::{CI_NO_CHECKS, ci_list_empty};
-    assert_ne!(ci_list_empty(&CiShown::NotRead), CI_NO_CHECKS);
+    assert_ne!(ci_list_empty(&CiShown::NotRead), CI_NO_CHECKS());
     assert!(ci_list_empty(&CiShown::Unknown("not pushed".into())).contains("not pushed"));
-    assert_eq!(ci_list_empty(&CiShown::NoCi), CI_NO_CHECKS);
+    assert_eq!(ci_list_empty(&CiShown::NoCi), CI_NO_CHECKS());
 }
 
 fn a_cancelled_read_changes_nothing() {

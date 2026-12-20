@@ -29,7 +29,7 @@ impl Component for CleanupView {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_auto_focus(true)
-            .a11y_alt(strings::CLEANUP_DIALOG)
+            .a11y_alt(strings::CLEANUP_DIALOG())
             .width(Size::px(560.))
             .padding(ESPACIO_16)
             .spacing(ESPACIO_12)
@@ -40,7 +40,7 @@ impl Component for CleanupView {
                     model.write().escape_cleanup();
                 }
             })
-            .child(text(strings::CLEANUP_DIALOG, LETRA_100, OSCURO.tinta));
+            .child(text(strings::CLEANUP_DIALOG(), LETRA_100, OSCURO.tinta));
         // The list scrolls in what the window leaves, so the title and Close stay in sight.
         let height = Platform::get().current_window().root_size.read().height;
         let room = (height - OBJETIVO_TACTIL * 4.).max(OBJETIVO_TACTIL);
@@ -63,9 +63,9 @@ impl Component for CleanupView {
         let asking = view.confirm.is_some();
         let rows = if asking { &[][..] } else { &view.rows[..] };
         if view.loading {
-            list = list.child(text(strings::CLEANUP_LOADING, LETRA_90, OSCURO.tinta_2));
+            list = list.child(text(strings::CLEANUP_LOADING(), LETRA_90, OSCURO.tinta_2));
         } else if view.rows.is_empty() && !asking {
-            list = list.child(text(strings::CLEANUP_NONE, LETRA_90, OSCURO.tinta_2));
+            list = list.child(text(strings::CLEANUP_NONE(), LETRA_90, OSCURO.tinta_2));
         }
         for row in rows {
             let (state, ink) = match &row.status {
@@ -101,7 +101,7 @@ impl Component for CleanupView {
             if row.has_worktree {
                 let id = row.id.clone();
                 list = list.child(
-                    action(strings::CLEANUP_CHANGES, move || {
+                    action(strings::CLEANUP_CHANGES(), move || {
                         model.write().show_changes(&id)
                     })
                     .named(strings::cleanup_changes_named(&row.name))
@@ -114,9 +114,9 @@ impl Component for CleanupView {
             list = list.child(
                 action(
                     if merging {
-                        strings::CANCEL_MERGE
+                        strings::CANCEL_MERGE()
                     } else {
-                        strings::MERGE_SESSION
+                        strings::MERGE_SESSION()
                     },
                     move || model.write().toggle_merge_box(&id),
                 )
@@ -131,7 +131,7 @@ impl Component for CleanupView {
             }
             let id = row.id.clone();
             list = list.child(
-                action(strings::CLEANUP_REMOVE, move || {
+                action(strings::CLEANUP_REMOVE(), move || {
                     model.write().remove_session(&id)
                 })
                 .named(if busy {
@@ -144,7 +144,7 @@ impl Component for CleanupView {
             if row.gone {
                 let id = row.id.clone();
                 list = list.child(
-                    action(strings::CLEANUP_FORGET, move || {
+                    action(strings::CLEANUP_FORGET(), move || {
                         model.write().forget_session(&id)
                     })
                     .named(if busy {
@@ -157,7 +157,11 @@ impl Component for CleanupView {
             }
         }
         if !view.unrecorded.is_empty() && !asking {
-            list = list.child(text(strings::CLEANUP_UNRECORDED, LETRA_90, OSCURO.tinta_2));
+            list = list.child(text(
+                strings::CLEANUP_UNRECORDED(),
+                LETRA_90,
+                OSCURO.tinta_2,
+            ));
         }
         for item in view.unrecorded.iter().filter(|_| !asking) {
             list = list.child(text(
@@ -167,7 +171,7 @@ impl Component for CleanupView {
             ));
         }
         if !view.stale.is_empty() && !asking {
-            list = list.child(text(strings::CLEANUP_STALE, LETRA_90, OSCURO.tinta_2));
+            list = list.child(text(strings::CLEANUP_STALE(), LETRA_90, OSCURO.tinta_2));
         }
         for lock in view.stale.iter().filter(|_| !asking) {
             list = list.child(text(
@@ -177,7 +181,7 @@ impl Component for CleanupView {
             ));
             let worktree = lock.worktree.clone();
             list = list.child(
-                action(strings::CLEANUP_UNLOCK, move || {
+                action(strings::CLEANUP_UNLOCK(), move || {
                     model.write().unlock_stale_lock(&worktree)
                 })
                 .named(strings::cleanup_unlock_named(&lock.worktree))
@@ -198,7 +202,7 @@ impl Component for CleanupView {
         let mut buttons = rect().horizontal().spacing(ESPACIO_8);
         if let Some(ask) = &view.confirm {
             let id = ask.id.clone();
-            let mut force = action(strings::CLEANUP_FORCE, move || {
+            let mut force = action(strings::CLEANUP_FORCE(), move || {
                 model.write().confirm_removal(&id)
             });
             if let Some(name) = &asked_busy {
@@ -207,12 +211,12 @@ impl Component for CleanupView {
                     .disabled(true);
             }
             buttons = buttons
-                .child(action(strings::CANCEL, move || {
+                .child(action(strings::CANCEL(), move || {
                     model.write().escape_cleanup()
                 }))
                 .child(force);
         } else {
-            buttons = buttons.child(action(strings::CLEANUP_CLOSE, move || {
+            buttons = buttons.child(action(strings::CLEANUP_CLOSE(), move || {
                 model.write().close_cleanup()
             }));
         }

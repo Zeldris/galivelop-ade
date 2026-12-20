@@ -33,7 +33,7 @@ impl Component for Header {
                         .width(ESPACIO_1),
                 )
                 .child(line(
-                    strings::WORKFLOW.to_string(),
+                    strings::WORKFLOW().to_string(),
                     LETRA_75,
                     OSCURO.tinta_2,
                 ))
@@ -45,7 +45,7 @@ impl Component for Header {
                 .max_width(Size::percent(35.))
                 .a11y_focusable(true)
                 .a11y_role(AccessibilityRole::Button)
-                .a11y_alt(strings::BRANCH_MENU)
+                .a11y_alt(strings::BRANCH_MENU())
                 .on_press(move |_| model.write().toggle_branch_menu())
                 .child(line(head_text, LETRA_85, OSCURO.tinta))
         } else {
@@ -72,14 +72,14 @@ impl Component for Header {
             .and_then(|availability| match availability {
                 crate::github::Availability::Ready => None,
                 crate::github::Availability::GhMissing => {
-                    Some((strings::GH_CHIP_MISSING, strings::GH_CHIP_MISSING_NAME))
+                    Some((strings::GH_CHIP_MISSING(), strings::GH_CHIP_MISSING_NAME()))
                 }
                 crate::github::Availability::SignedOut => Some((
-                    strings::GH_CHIP_SIGNED_OUT,
-                    strings::GH_CHIP_SIGNED_OUT_NAME,
+                    strings::GH_CHIP_SIGNED_OUT(),
+                    strings::GH_CHIP_SIGNED_OUT_NAME(),
                 )),
                 crate::github::Availability::NoRepo(_) => {
-                    Some((strings::GH_CHIP_NO_REPO, strings::GH_CHIP_NO_REPO_NAME))
+                    Some((strings::GH_CHIP_NO_REPO(), strings::GH_CHIP_NO_REPO_NAME()))
                 }
             })
             .map(|(short, name)| {
@@ -110,7 +110,7 @@ impl Component for Header {
             .map(|why| line(why.clone(), LETRA_75, OSCURO.tinta_2).max_width(Size::percent(30.)));
         let merging = repo.filter(|repo| repo.merging).map(|_| {
             line(
-                strings::MERGE_IN_PROGRESS.to_string(),
+                strings::MERGE_IN_PROGRESS().to_string(),
                 LETRA_85,
                 OSCURO.tinta,
             )
@@ -139,11 +139,11 @@ impl Component for Header {
         };
         let abort = repo
             .filter(|repo| repo.merging)
-            .map(|_| button(strings::ABORT_MERGE, GitAction::AbortMerge, !trusted));
+            .map(|_| button(strings::ABORT_MERGE(), GitAction::AbortMerge, !trusted));
         let narrow = Platform::get().current_window().root_size.read().width < GIT_MENU_CORTE_ANCHO;
         let buttons = repo.map(|_| {
             if narrow {
-                return rect().child(action(strings::GIT_MENU, move || {
+                return rect().child(action(strings::GIT_MENU(), move || {
                     model.write().toggle_git_menu()
                 }));
             }
@@ -154,10 +154,10 @@ impl Component for Header {
                 && github.is_none_or(|github| {
                     github.branch_pull.data.as_ref().is_none_or(Option::is_none)
                 }) {
-                action(strings::PULLS_BUTTON_SHORT, move || {
+                action(strings::PULLS_BUTTON_SHORT(), move || {
                     model.write().open_pulls_view()
                 })
-                .named(strings::PULLS_BUTTON.to_owned())
+                .named(strings::PULLS_BUTTON().to_owned())
             } else {
                 action(pulls_button_text(github), move || {
                     model.write().open_pulls_view()
@@ -166,9 +166,9 @@ impl Component for Header {
             rect()
                 .horizontal()
                 .spacing(ESPACIO_6)
-                .child(button(strings::FETCH, GitAction::Fetch, blocked))
-                .child(button(strings::BRING_IN, GitAction::BringIn, blocked))
-                .child(button(strings::PUSH, GitAction::Push, blocked))
+                .child(button(strings::FETCH(), GitAction::Fetch, blocked))
+                .child(button(strings::BRING_IN(), GitAction::BringIn, blocked))
+                .child(button(strings::PUSH(), GitAction::Push, blocked))
                 .child(pulls)
         });
         let untrusted = repo.filter(|_| !trusted).map(|_| {
@@ -177,11 +177,11 @@ impl Component for Header {
                 .cross_align(Alignment::Center)
                 .spacing(ESPACIO_6)
                 .child(line(
-                    strings::TRUST_FIRST.to_string(),
+                    strings::TRUST_FIRST().to_string(),
                     LETRA_75,
                     OSCURO.tinta_2,
                 ))
-                .child(action(strings::TRUST_REPO, move || {
+                .child(action(strings::TRUST_REPO(), move || {
                     model.write().ask_git_trust()
                 }))
         });
@@ -207,18 +207,18 @@ impl Component for Header {
             .maybe_child(changes)
             .maybe_child(repo.map(|_| {
                 if reading {
-                    action(strings::CANCEL_GITHUB_SHORT, move || {
+                    action(strings::CANCEL_GITHUB_SHORT(), move || {
                         model.write().github_cancel()
                     })
-                    .named(strings::CANCEL_GITHUB.to_owned())
+                    .named(strings::CANCEL_GITHUB().to_owned())
                 } else {
-                    action(strings::REFRESH_GITHUB_SHORT, move || {
+                    action(strings::REFRESH_GITHUB_SHORT(), move || {
                         model.write().github_refresh()
                     })
-                    .named(strings::REFRESH_GITHUB.to_owned())
+                    .named(strings::REFRESH_GITHUB().to_owned())
                 }
             }))
-            .child(action(strings::REFRESH, move || model.write().refresh()))
+            .child(action(strings::REFRESH(), move || model.write().refresh()))
     }
 }
 
@@ -238,7 +238,7 @@ pub fn pulls_button_text(github: Option<&crate::github::RootGithub>) -> String {
         .and_then(|github| github.branch_pull.data.as_ref())
         .and_then(|pull| pull.as_ref())
         .map_or_else(
-            || strings::PULLS_BUTTON.to_owned(),
+            || strings::PULLS_BUTTON().to_owned(),
             |pull| strings::pulls_button_branch(pull.number),
         )
 }

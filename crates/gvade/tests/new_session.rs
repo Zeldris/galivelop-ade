@@ -294,7 +294,7 @@ impl Window {
 
 fn opened_on(place: &Place) -> Window {
     let mut window = start(place);
-    window.wait("the workspace", |window| window.has(strings::FILE_VIEW));
+    window.wait("the workspace", |window| window.has(strings::FILE_VIEW()));
     window
 }
 
@@ -304,14 +304,14 @@ fn the_sidebar_entry_opens_the_dialog_and_cancel_and_escape_close_it() {
     place.open("project");
     let mut window = opened_on(&place);
     window.click(&strings::new_session_in("project"));
-    assert!(window.has(strings::NEW_SESSION_DIALOG), "no dialog");
+    assert!(window.has(strings::NEW_SESSION_DIALOG()), "no dialog");
     assert!(window.shows(&strings::session_base("")), "no base line");
-    window.click(strings::CANCEL);
-    assert!(!window.has(strings::NEW_SESSION_DIALOG));
+    window.click(strings::CANCEL());
+    assert!(!window.has(strings::NEW_SESSION_DIALOG()));
     window.click(&strings::new_session_in("project"));
-    assert!(window.has(strings::NEW_SESSION_DIALOG));
+    assert!(window.has(strings::NEW_SESSION_DIALOG()));
     window.key(NamedKey::Escape);
-    assert!(!window.has(strings::NEW_SESSION_DIALOG));
+    assert!(!window.has(strings::NEW_SESSION_DIALOG()));
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn control_n_opens_the_dialog() {
     let ready = strings::new_session_in("project");
     window.wait("the sessions", |window| window.has(&ready));
     window.press(Key::Character("n".into()), Modifiers::ctrl_or_meta());
-    assert!(window.has(strings::NEW_SESSION_DIALOG));
+    assert!(window.has(strings::NEW_SESSION_DIALOG()));
 }
 
 #[test]
@@ -337,14 +337,14 @@ fn enter_on_a_bad_name_shows_why_in_the_dialog() {
     window.wait("the preview", |window| {
         window.shows_where(|shown| shown.starts_with(&empty) && shown.len() > empty.len())
     });
-    window.click(strings::SESSION_NAME_FIELD);
+    window.click(strings::SESSION_NAME_FIELD());
     window.press(Key::Character("?".into()), Modifiers::default());
     window.key(NamedKey::Enter);
     window.wait("the reason", |window| {
         window.shows("cannot be a folder name")
     });
     assert!(
-        window.has(strings::NEW_SESSION_DIALOG),
+        window.has(strings::NEW_SESSION_DIALOG()),
         "closed on a refusal"
     );
 }

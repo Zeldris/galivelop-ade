@@ -29,7 +29,7 @@ impl Component for TreeHandle {
             OSCURO.filete
         };
         rect()
-            .a11y_alt(strings::RESIZE_TREE)
+            .a11y_alt(strings::RESIZE_TREE())
             .position(Position::new_absolute().left(0.).top(0.))
             .width(Size::px(OBJETIVO_TACTIL))
             // Not `fill`: that is what its sibling leaves, nothing.

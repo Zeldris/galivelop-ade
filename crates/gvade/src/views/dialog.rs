@@ -51,7 +51,7 @@ impl FolderPicker {
             return None;
         }
         let open = Open(self.open.clone());
-        let picking = (self.ask)(strings::DIALOG_TITLE);
+        let picking = (self.ask)(strings::DIALOG_TITLE());
         Some(Box::pin(async move {
             let _open = open;
             picking.await

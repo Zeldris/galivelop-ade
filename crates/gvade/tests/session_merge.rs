@@ -347,7 +347,7 @@ fn a_refused_merge_shows_the_reason_in_the_box_and_changes_nothing() {
     // Once in the job strip, once in the box.
     assert_eq!(count(&window, &reason), 2, "{reason}");
     assert!(!place.root.join("session.txt").exists());
-    assert!(!present(&window, strings::UNDO_MERGE));
+    assert!(!present(&window, strings::UNDO_MERGE()));
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn a_conflict_is_told_leaves_the_merge_in_progress_and_offers_no_undo() {
             .success()
     );
     // Nothing was merged, so there is nothing to undo.
-    assert!(!present(&window, strings::UNDO_MERGE));
+    assert!(!present(&window, strings::UNDO_MERGE()));
 }
 
 #[test]
@@ -376,12 +376,12 @@ fn an_untrusted_workspace_has_merge_disabled_and_says_why() {
     let place = place();
     let mut window = start(&place);
     open_pane(&mut window, &place);
-    assert!(count(&window, strings::TRUST_FIRST) >= 1);
-    assert!(present(&window, strings::TRUST_REPO));
+    assert!(count(&window, strings::TRUST_FIRST()) >= 1);
+    assert!(present(&window, strings::TRUST_REPO()));
     window.press(&strings::merge_now_named("s1"));
     assert_eq!(window.holding("Merge running"), None);
     assert_eq!(window.holding("Merge failed"), None);
-    assert!(!present(&window, strings::JOB_STRIP));
+    assert!(!present(&window, strings::JOB_STRIP()));
     assert!(!place.root.join("session.txt").exists());
 }
 
@@ -409,7 +409,7 @@ fn pane_alone(place: &Place, size: (f32, f32), scale: f32) -> Window {
     runner.sync_and_update();
     runner.sync_and_update();
     let mut window = Window { runner };
-    window.wait(strings::SESSION_NOT_RUNNING);
+    window.wait(strings::SESSION_NOT_RUNNING());
     window
 }
 
@@ -419,7 +419,7 @@ fn the_merge_box_fits_the_smallest_window_at_every_scale() {
         let place = place();
         place.trust();
         let mut window = pane_alone(&place, (960., 600.), scale);
-        window.wait(strings::MERGE_SESSION);
+        window.wait(strings::MERGE_SESSION());
         for name in [
             strings::merge_now_named("s1"),
             strings::merge_box_named("s1"),
@@ -504,9 +504,9 @@ mod script {
         window.press(&strings::merge_row_named("s1"));
         window.press(&strings::merge_now_named("s1"));
         window.wait("Merge failed");
-        assert!(present(&window, strings::UNDO_MERGE));
+        assert!(present(&window, strings::UNDO_MERGE()));
         assert_ne!(git(&place.root, &["rev-parse", "HEAD"]), before);
-        window.press(strings::UNDO_MERGE);
+        window.press(strings::UNDO_MERGE());
         window.wait("Undo merge done");
         assert_eq!(git(&place.root, &["rev-parse", "HEAD"]), before);
     }
@@ -588,8 +588,8 @@ mod script {
                 .join("trust.json"),
         )
         .expect("trust file");
-        window.press_text(strings::REFRESH);
-        window.wait(strings::TRUST_FIRST);
+        window.press_text(strings::REFRESH());
+        window.wait(strings::TRUST_FIRST());
         let before = git(&place.root, &["rev-parse", "HEAD"]);
         window.press(&strings::commit_ledger_named("s1"));
         assert_eq!(window.holding("Commit the ledger done"), None);

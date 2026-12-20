@@ -68,16 +68,16 @@ impl Component for Fields {
             .width(Size::fill())
             .spacing(ESPACIO_12)
             .child(lone(
-                strings::PULL_FORM_TITLE,
-                field(strings::PULL_FORM_TITLE, title, |_| {}).disabled(creating),
+                strings::PULL_FORM_TITLE(),
+                field(strings::PULL_FORM_TITLE(), title, |_| {}).disabled(creating),
             ))
             .child(lone(
-                strings::PULL_FORM_BASE,
-                field(strings::PULL_FORM_BASE, base, |_| {}).disabled(creating),
+                strings::PULL_FORM_BASE(),
+                field(strings::PULL_FORM_BASE(), base, |_| {}).disabled(creating),
             ))
             .child(lone(
-                strings::PULL_FORM_BODY,
-                field(strings::PULL_FORM_BODY, body, |_| {})
+                strings::PULL_FORM_BODY(),
+                field(strings::PULL_FORM_BODY(), body, |_| {})
                     .multiline(false, || {})
                     .disabled(creating),
             ))
@@ -85,7 +85,7 @@ impl Component for Fields {
                 action(strings::pull_form_draft(draft), move || {
                     model.write().toggle_create_draft()
                 })
-                .named(strings::PULL_FORM_DRAFT.to_owned())
+                .named(strings::PULL_FORM_DRAFT().to_owned())
                 .disabled(creating),
             )
     }
@@ -115,13 +115,13 @@ impl Component for PullForm {
         let facts = read.create_facts();
         // What is known without a process refuses at once, with its reason, while the person types.
         let (why, help) = match (&facts, form) {
-            (None, _) => (Some(strings::PULL_FORM_DETACHED.to_owned()), Help::None),
+            (None, _) => (Some(strings::PULL_FORM_DETACHED().to_owned()), Help::None),
             (Some(facts), Some(form)) => match refuse(facts, &form.request()) {
                 Some(Refusal::NotTrusted) => {
-                    (Some(strings::PULL_FORM_UNTRUSTED.to_owned()), Help::Trust)
+                    (Some(strings::PULL_FORM_UNTRUSTED().to_owned()), Help::Trust)
                 }
                 Some(Refusal::NotPushed) => {
-                    (Some(strings::PULL_FORM_NOT_PUSHED.to_owned()), Help::Push)
+                    (Some(strings::PULL_FORM_NOT_PUSHED().to_owned()), Help::Push)
                 }
                 Some(Refusal::Ahead { count }) => {
                     (Some(strings::pull_form_unpushed(count)), Help::Push)
@@ -143,11 +143,11 @@ impl Component for PullForm {
             .cross_align(Alignment::Center)
             .spacing(ESPACIO_8);
         if self.narrow {
-            top = top.child(action(strings::PULL_FORM_BACK, move || {
+            top = top.child(action(strings::PULL_FORM_BACK(), move || {
                 model.write().close_create_form()
             }));
         }
-        top = top.child(words(strings::PULL_NEW, LETRA_100, OSCURO.tinta));
+        top = top.child(words(strings::PULL_NEW(), LETRA_100, OSCURO.tinta));
         let mut body = rect()
             .width(Size::fill())
             .spacing(ESPACIO_12)
@@ -157,7 +157,7 @@ impl Component for PullForm {
             body.child(Fields)
         } else {
             body.child(words(
-                strings::PULL_FORM_PREFILLING,
+                strings::PULL_FORM_PREFILLING(),
                 LETRA_90,
                 OSCURO.tinta_2,
             ))
@@ -173,7 +173,11 @@ impl Component for PullForm {
             ));
         }
         if creating {
-            body = body.child(words(strings::PULL_FORM_CREATING, LETRA_90, OSCURO.tinta_2));
+            body = body.child(words(
+                strings::PULL_FORM_CREATING(),
+                LETRA_90,
+                OSCURO.tinta_2,
+            ));
         }
         if let Some(confirm) = &confirm {
             body = body
@@ -191,40 +195,40 @@ impl Component for PullForm {
                     rect()
                         .horizontal()
                         .spacing(ESPACIO_8)
-                        .child(action(strings::PULL_FORM_CONFIRM, move || {
+                        .child(action(strings::PULL_FORM_CONFIRM(), move || {
                             model.write().confirm_create()
                         }))
-                        .child(action(strings::PULL_FORM_CANCEL_CONFIRM, move || {
+                        .child(action(strings::PULL_FORM_CANCEL_CONFIRM(), move || {
                             model.write().decline_create()
                         })),
                 );
         }
         let mut buttons = rect().horizontal().spacing(ESPACIO_8).child(
-            action(strings::PULL_FORM_CREATE, move || {
+            action(strings::PULL_FORM_CREATE(), move || {
                 model.write().create_pull()
             })
-            .named(strings::PULL_FORM_CREATE_NAME.to_owned())
+            .named(strings::PULL_FORM_CREATE_NAME().to_owned())
             .disabled(why.is_some() || creating || confirm.is_some() || !prefilled),
         );
         buttons = match help {
             Help::Push => buttons.child(
-                action(strings::PULL_FORM_PUSH, move || {
+                action(strings::PULL_FORM_PUSH(), move || {
                     model.write().run_git(GitAction::Push)
                 })
-                .named(strings::PULL_FORM_PUSH_NAME.to_owned())
+                .named(strings::PULL_FORM_PUSH_NAME().to_owned())
                 .disabled(git_busy),
             ),
             Help::Trust => buttons.child(
-                action(strings::PULL_FORM_TRUST, move || {
+                action(strings::PULL_FORM_TRUST(), move || {
                     model.write().ask_git_trust()
                 })
-                .named(strings::PULL_FORM_TRUST_NAME.to_owned()),
+                .named(strings::PULL_FORM_TRUST_NAME().to_owned()),
             ),
             Help::None => buttons,
         };
         body = body.child(buttons);
         rect()
-            .a11y_alt(strings::PULL_FORM)
+            .a11y_alt(strings::PULL_FORM())
             .width(if self.narrow {
                 Size::fill()
             } else {

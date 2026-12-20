@@ -192,12 +192,12 @@ fn fetch_counts_what_is_behind_and_bring_in_fast_forwards() {
     let mut window = start(&place);
     let head = place.sha(&place.root, "HEAD");
 
-    window.press(strings::FETCH);
+    window.press(strings::FETCH());
     window.wait("Fetch done");
     window.wait(&strings::ahead_behind(0, 1));
     assert_eq!(place.sha(&place.root, "HEAD"), head);
 
-    window.press(strings::BRING_IN);
+    window.press(strings::BRING_IN());
     window.wait("Bring in done");
     window.wait(&strings::ahead_behind(0, 0));
     assert_eq!(
@@ -214,7 +214,7 @@ fn push_sends_the_branch_to_its_upstream() {
     let mut window = start(&place);
     window.wait(&strings::ahead_behind(1, 0));
 
-    window.press(strings::PUSH);
+    window.press(strings::PUSH());
     window.wait("Push done");
     window.wait(&strings::ahead_behind(0, 0));
     assert_eq!(
@@ -231,7 +231,7 @@ fn a_rejected_push_says_why() {
     place.trust();
     let mut window = start(&place);
 
-    window.press(strings::PUSH);
+    window.press(strings::PUSH());
     let line = window.wait("Push failed: ");
     assert!(line.contains("[rejected]"), "{line}");
 }
@@ -246,17 +246,17 @@ fn a_diverged_bring_in_merges_only_after_a_yes() {
     let mut window = start(&place);
     let head = place.sha(&place.root, "HEAD");
 
-    window.press(strings::BRING_IN);
+    window.press(strings::BRING_IN());
     window.wait(&strings::merge_diverged(1, 1));
-    window.press(strings::CANCEL);
-    assert_eq!(window.holding(strings::MERGE_DIALOG), None);
+    window.press(strings::CANCEL());
+    assert_eq!(window.holding(strings::MERGE_DIALOG()), None);
     assert_eq!(place.sha(&place.root, "HEAD"), head);
 
-    window.press(strings::BRING_IN);
-    window.wait(strings::MERGE_DIALOG);
-    window.press(strings::MERGE_YES);
+    window.press(strings::BRING_IN());
+    window.wait(strings::MERGE_DIALOG());
+    window.press(strings::MERGE_YES());
     window.wait("Bring in done");
-    assert_eq!(window.holding(strings::MERGE_DIALOG), None);
+    assert_eq!(window.holding(strings::MERGE_DIALOG()), None);
     assert_eq!(place.sha(&place.root, "HEAD^1"), head);
     assert_eq!(
         place.sha(&place.root, "HEAD^2"),
@@ -274,18 +274,18 @@ fn a_yes_to_the_merge_is_refused_when_the_upstream_moved_meanwhile() {
     let mut window = start(&place);
     let head = place.sha(&place.root, "HEAD");
 
-    window.press(strings::BRING_IN);
+    window.press(strings::BRING_IN());
     window.wait(&strings::merge_diverged(1, 1));
     // A fetch in a terminal while the dialog is open.
     place.theirs_again();
     git(&place.root, &["fetch", "--quiet"]);
-    window.press(strings::MERGE_YES);
+    window.press(strings::MERGE_YES());
     let line = window.wait("Bring in failed: ");
     assert!(
         line.contains("the branch or its upstream moved since the merge was asked"),
         "{line}"
     );
-    assert_eq!(window.holding(strings::MERGE_DIALOG), None);
+    assert_eq!(window.holding(strings::MERGE_DIALOG()), None);
     assert_eq!(place.sha(&place.root, "HEAD"), head);
     assert!(!place.root.join(".git").join("MERGE_HEAD").exists());
 }
@@ -302,9 +302,9 @@ fn with_a_merge_in_progress_only_its_abort_runs() {
     assert!(!try_git(&place.root, &["merge", "other"]).status.success());
     place.trust();
     let merge_head = place.root.join(".git").join("MERGE_HEAD");
-    let mut window = start_with(&place, strings::MERGE_IN_PROGRESS);
+    let mut window = start_with(&place, strings::MERGE_IN_PROGRESS());
 
-    for name in [strings::FETCH, strings::BRING_IN, strings::PUSH] {
+    for name in [strings::FETCH(), strings::BRING_IN(), strings::PUSH()] {
         window.press(name);
         assert_eq!(window.holding(name).as_deref(), Some(name), "{name} ran");
         assert_eq!(window.holding("failed"), None);
@@ -312,11 +312,11 @@ fn with_a_merge_in_progress_only_its_abort_runs() {
         assert_eq!(window.holding("done"), None);
     }
 
-    window.press(strings::ABORT_MERGE);
+    window.press(strings::ABORT_MERGE());
     window.wait("Abort merge done");
     window.wait("0 changes");
     assert!(!merge_head.exists());
-    assert_eq!(window.holding(strings::MERGE_IN_PROGRESS), None);
+    assert_eq!(window.holding(strings::MERGE_IN_PROGRESS()), None);
 }
 
 #[test]
@@ -324,18 +324,18 @@ fn an_untrusted_workspace_runs_nothing_until_it_is_trusted() {
     let place = place();
     place.theirs();
     let mut window = start(&place);
-    window.wait(strings::TRUST_FIRST);
+    window.wait(strings::TRUST_FIRST());
     let tracked = place.sha(&place.root, "origin/main");
 
-    window.press(strings::FETCH);
+    window.press(strings::FETCH());
     assert_eq!(window.holding("Fetch "), None);
     assert_eq!(place.sha(&place.root, "origin/main"), tracked);
 
-    window.press(strings::TRUST_REPO);
-    window.wait(strings::TRUST_DIALOG);
-    window.press(strings::TRUST_ONLY);
+    window.press(strings::TRUST_REPO());
+    window.wait(strings::TRUST_DIALOG());
+    window.press(strings::TRUST_ONLY());
     let started = Instant::now();
-    while window.holding(strings::TRUST_FIRST).is_some() {
+    while window.holding(strings::TRUST_FIRST()).is_some() {
         assert!(
             started.elapsed() < Duration::from_secs(10),
             "still untrusted"
@@ -344,7 +344,7 @@ fn an_untrusted_workspace_runs_nothing_until_it_is_trusted() {
     }
     window.settle();
 
-    window.press(strings::FETCH);
+    window.press(strings::FETCH());
     window.wait("Fetch done");
     assert_ne!(place.sha(&place.root, "origin/main"), tracked);
 }
@@ -413,13 +413,13 @@ fn the_branch_menu_lists_the_groups_and_session_branches_have_no_actions() {
     place.trust();
     let mut window = start(&place);
 
-    assert_eq!(window.holding(strings::BRANCH_MENU_DIALOG), None);
-    window.press(strings::BRANCH_MENU);
-    window.wait(strings::BRANCH_MENU_DIALOG);
+    assert_eq!(window.holding(strings::BRANCH_MENU_DIALOG()), None);
+    window.press(strings::BRANCH_MENU());
+    window.wait(strings::BRANCH_MENU_DIALOG());
     for group in [
-        strings::BRANCHES_LOCAL,
-        strings::BRANCHES_REMOTE,
-        strings::BRANCHES_SESSIONS,
+        strings::BRANCHES_LOCAL(),
+        strings::BRANCHES_REMOTE(),
+        strings::BRANCHES_SESSIONS(),
     ] {
         window.wait(group);
     }
@@ -433,7 +433,7 @@ fn the_branch_menu_lists_the_groups_and_session_branches_have_no_actions() {
     assert_eq!(window.holding(&strings::switch_to("agent/s1")), None);
     assert_eq!(window.holding(&strings::delete_named("agent/s1")), None);
     // Not a workflow repo: no bring in of the protected branch.
-    assert_eq!(window.holding(strings::BRING_IN_PROTECTED), None);
+    assert_eq!(window.holding(strings::BRING_IN_PROTECTED()), None);
 }
 
 #[test]
@@ -443,13 +443,13 @@ fn the_menu_switches_to_a_local_branch_and_a_remote_only_one_becomes_tracking() 
     place.trust();
     let mut window = start(&place);
 
-    window.press(strings::BRANCH_MENU);
+    window.press(strings::BRANCH_MENU());
     window.press(&strings::switch_to("feature"));
     window.wait("Switch done");
     assert_eq!(current(&place), "feature");
-    assert_eq!(window.holding(strings::BRANCH_MENU_DIALOG), None);
+    assert_eq!(window.holding(strings::BRANCH_MENU_DIALOG()), None);
 
-    window.press(strings::BRANCH_MENU);
+    window.press(strings::BRANCH_MENU());
     window.press(&strings::switch_to("origin/topic"));
     window.wait("Switch done");
     assert_eq!(current(&place), "topic");
@@ -466,7 +466,7 @@ fn the_menu_deletes_a_merged_branch_and_shows_gits_refusal_for_an_unmerged_one()
     place.trust();
     let mut window = start(&place);
 
-    window.press(strings::BRANCH_MENU);
+    window.press(strings::BRANCH_MENU());
     window.press(&strings::delete_named("wip"));
     let line = window.wait("Delete merged failed: ");
     assert!(line.contains("not fully merged"), "{line}");
@@ -476,7 +476,7 @@ fn the_menu_deletes_a_merged_branch_and_shows_gits_refusal_for_an_unmerged_one()
             .is_empty()
     );
 
-    window.press(strings::BRANCH_MENU);
+    window.press(strings::BRANCH_MENU());
     window.press(&strings::delete_named("feature"));
     window.wait("Delete merged done");
     assert!(
@@ -550,8 +550,8 @@ fn bring_in_protected_shows_only_in_a_workflow_repo() {
     place.trust();
     let mut window = start(&place);
 
-    window.press(strings::BRANCH_MENU);
-    window.wait(strings::BRING_IN_PROTECTED);
+    window.press(strings::BRANCH_MENU());
+    window.wait(strings::BRING_IN_PROTECTED());
 }
 
 #[test]
@@ -559,16 +559,16 @@ fn an_untrusted_workspace_has_the_menus_actions_disabled() {
     let place = place();
     with_branches(&place);
     let mut window = start(&place);
-    window.wait(strings::TRUST_FIRST);
+    window.wait(strings::TRUST_FIRST());
 
-    window.press(strings::BRANCH_MENU);
+    window.press(strings::BRANCH_MENU());
     window.press(&strings::switch_to("feature"));
     assert_eq!(current(&place), "main");
     assert_eq!(window.holding("Switch failed"), None);
     assert_eq!(window.holding("Switch running"), None);
     assert_eq!(window.holding("Switch done"), None);
     // The menu says why, and stays open.
-    window.wait(strings::BRANCH_MENU_DIALOG);
+    window.wait(strings::BRANCH_MENU_DIALOG());
 }
 
 #[test]
@@ -582,9 +582,9 @@ fn with_a_merge_in_progress_the_menus_actions_are_disabled() {
     commit(&place.root, "mine");
     assert!(!try_git(&place.root, &["merge", "other"]).status.success());
     place.trust();
-    let mut window = start_with(&place, strings::MERGE_IN_PROGRESS);
+    let mut window = start_with(&place, strings::MERGE_IN_PROGRESS());
 
-    window.press(strings::BRANCH_MENU);
+    window.press(strings::BRANCH_MENU());
     window.press(&strings::switch_to("other"));
     assert_eq!(current(&place), "main");
     assert_eq!(window.holding("Switch failed"), None);
@@ -607,10 +607,10 @@ fn a_wide_window_has_the_three_buttons_and_no_git_menu() {
     let place = place();
     place.trust();
     let window = start_sized(&place, "0 changes", (1200., 800.));
-    for name in [strings::FETCH, strings::BRING_IN, strings::PUSH] {
+    for name in [strings::FETCH(), strings::BRING_IN(), strings::PUSH()] {
         assert!(named(&window, name), "{name}");
     }
-    assert!(!named(&window, strings::GIT_MENU));
+    assert!(!named(&window, strings::GIT_MENU()));
 }
 
 #[test]
@@ -620,21 +620,21 @@ fn a_narrow_window_folds_them_into_the_git_menu_that_runs_and_closes() {
     place.trust();
     let mut window = start_sized(&place, "0 changes", (1199., 800.));
     let head = place.sha(&place.root, "HEAD");
-    for name in [strings::FETCH, strings::BRING_IN, strings::PUSH] {
+    for name in [strings::FETCH(), strings::BRING_IN(), strings::PUSH()] {
         assert!(!named(&window, name), "{name} is still in the header");
     }
-    assert_eq!(window.holding(strings::GIT_MENU_DIALOG), None);
+    assert_eq!(window.holding(strings::GIT_MENU_DIALOG()), None);
 
-    window.press(strings::GIT_MENU);
-    window.wait(strings::GIT_MENU_DIALOG);
-    window.press(strings::FETCH);
+    window.press(strings::GIT_MENU());
+    window.wait(strings::GIT_MENU_DIALOG());
+    window.press(strings::FETCH());
     window.wait("Fetch done");
     window.wait(&strings::ahead_behind(0, 1));
     // Running closes the menu, and Bring in then works from it too.
-    assert_eq!(window.holding(strings::GIT_MENU_DIALOG), None);
+    assert_eq!(window.holding(strings::GIT_MENU_DIALOG()), None);
     assert_eq!(place.sha(&place.root, "HEAD"), head);
-    window.press(strings::GIT_MENU);
-    window.press(strings::BRING_IN);
+    window.press(strings::GIT_MENU());
+    window.press(strings::BRING_IN());
     window.wait("Bring in done");
     assert_eq!(
         place.sha(&place.root, "HEAD"),
@@ -646,15 +646,15 @@ fn a_narrow_window_folds_them_into_the_git_menu_that_runs_and_closes() {
 fn the_git_menu_closes_with_cancel_and_has_its_actions_disabled_when_untrusted() {
     let place = place();
     let mut window = start_sized(&place, "0 changes", (1000., 800.));
-    window.wait(strings::TRUST_FIRST);
+    window.wait(strings::TRUST_FIRST());
 
-    window.press(strings::GIT_MENU);
-    window.wait(strings::GIT_MENU_DIALOG);
-    window.press(strings::FETCH);
+    window.press(strings::GIT_MENU());
+    window.wait(strings::GIT_MENU_DIALOG());
+    window.press(strings::FETCH());
     assert_eq!(window.holding("Fetch running"), None);
     assert_eq!(window.holding("Fetch done"), None);
     assert_eq!(window.holding("Fetch failed"), None);
-    window.wait(strings::GIT_MENU_DIALOG);
-    window.press(strings::CANCEL);
-    assert_eq!(window.holding(strings::GIT_MENU_DIALOG), None);
+    window.wait(strings::GIT_MENU_DIALOG());
+    window.press(strings::CANCEL());
+    assert_eq!(window.holding(strings::GIT_MENU_DIALOG()), None);
 }

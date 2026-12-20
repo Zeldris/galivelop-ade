@@ -460,9 +460,9 @@ fn the_form_is_prefilled_from_the_branch() {
         );
     }
     for name in [
-        strings::PULL_FORM_TITLE,
-        strings::PULL_FORM_BODY,
-        strings::PULL_FORM_BASE,
+        strings::PULL_FORM_TITLE(),
+        strings::PULL_FORM_BODY(),
+        strings::PULL_FORM_BASE(),
     ] {
         assert!(window.named(name).is_some(), "no field {name}");
     }
@@ -509,7 +509,7 @@ fn each_refusal_is_shown_with_its_reason() {
     window.settle();
     assert!(window.labels("the title is empty") == 1);
     // Disabled: pressing it starts nothing.
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_CREATE_NAME());
     assert!(window.calls("pr create").is_empty());
     // The branch already has an open pull request: known only after asking `gh`.
     window
@@ -523,7 +523,7 @@ fn each_refusal_is_shown_with_its_reason() {
         gh("refusals-open").with_env("FAKE_HEAD", open),
     );
     window.open_form();
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_CREATE_NAME());
     window.until("the refusal", |w| {
         w.has_text_with("already has the open pull request #11")
     });
@@ -544,10 +544,10 @@ fn unpushed_commits_disable_create_with_the_count_and_offer_push() {
     window.open_form();
     assert_eq!(window.labels(&strings::pull_form_unpushed(2)), 1);
     assert!(
-        window.named(strings::PULL_FORM_PUSH_NAME).is_some(),
+        window.named(strings::PULL_FORM_PUSH_NAME()).is_some(),
         "Push is offered"
     );
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_CREATE_NAME());
     assert!(window.calls("pr create").is_empty(), "Create is disabled");
     let setup = Setup {
         pushed: false,
@@ -555,8 +555,8 @@ fn unpushed_commits_disable_create_with_the_count_and_offer_push() {
     };
     let mut window = start("not-pushed", &setup, gh("not-pushed"));
     window.open_form();
-    assert_eq!(window.labels(strings::PULL_FORM_NOT_PUSHED), 1);
-    assert!(window.named(strings::PULL_FORM_PUSH_NAME).is_some());
+    assert_eq!(window.labels(strings::PULL_FORM_NOT_PUSHED()), 1);
+    assert!(window.named(strings::PULL_FORM_PUSH_NAME()).is_some());
 }
 
 fn an_untrusted_workspace_offers_the_trust_dialog() {
@@ -566,10 +566,10 @@ fn an_untrusted_workspace_offers_the_trust_dialog() {
     };
     let mut window = start("untrusted", &setup, gh("untrusted"));
     window.open_form();
-    assert_eq!(window.labels(strings::PULL_FORM_UNTRUSTED), 1);
-    assert!(window.named(strings::PULL_FORM_PUSH_NAME).is_none());
+    assert_eq!(window.labels(strings::PULL_FORM_UNTRUSTED()), 1);
+    assert!(window.named(strings::PULL_FORM_PUSH_NAME()).is_none());
     assert!(window.model.peek().trust_dialog().is_none());
-    window.click(strings::PULL_FORM_TRUST_NAME);
+    window.click(strings::PULL_FORM_TRUST_NAME());
     window.until("the trust dialog", |w| {
         w.model.peek().trust_dialog().is_some()
     });
@@ -584,7 +584,7 @@ fn a_guard_that_asks_needs_the_confirmation() {
     };
     let mut window = start("guard-ask", &setup, gh("guard-ask"));
     window.open_form();
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_CREATE_NAME());
     window.until("the question", |w| {
         w.has_text_with("asks before this runs: sure?")
     });
@@ -592,14 +592,14 @@ fn a_guard_that_asks_needs_the_confirmation() {
         window.calls("pr create").is_empty(),
         "nothing ran before the answer"
     );
-    window.click(strings::PULL_FORM_CANCEL_CONFIRM);
+    window.click(strings::PULL_FORM_CANCEL_CONFIRM());
     assert!(window.calls("pr create").is_empty());
     assert!(!window.has_text_with("asks before this runs"));
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_CREATE_NAME());
     window.until("the question", |w| {
         w.has_text_with("asks before this runs: sure?")
     });
-    window.click(strings::PULL_FORM_CONFIRM);
+    window.click(strings::PULL_FORM_CONFIRM());
     window.until("the creation", |w| w.calls("pr create").len() == 1);
     window.until("the new pull request", |w| {
         w.model
@@ -618,7 +618,7 @@ fn a_guard_that_denies_or_cannot_be_checked_shows_why_and_nothing_runs() {
     };
     let mut window = start("guard-deny", &setup, gh("guard-deny"));
     window.open_form();
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_CREATE_NAME());
     window.until("the denial", |w| w.has_text_with("no pull requests today"));
     assert!(window.calls("pr create").is_empty());
     let setup = Setup {
@@ -627,7 +627,7 @@ fn a_guard_that_denies_or_cannot_be_checked_shows_why_and_nothing_runs() {
     };
     let mut window = start("guard-fail", &setup, gh("guard-fail"));
     window.open_form();
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_CREATE_NAME());
     window.until("the refusal", |w| {
         w.has_text_with("the guards could not be checked")
     });
@@ -640,10 +640,10 @@ fn typed_text_survives_a_failure_and_a_switch_of_view() {
         .with_env("FAKE_ERR", "boom happened");
     let mut window = start("survives", &Setup::new(), failing);
     window.open_form();
-    window.type_in(strings::PULL_FORM_TITLE, "ZQ");
+    window.type_in(strings::PULL_FORM_TITLE(), "ZQ");
     let typed = window.form_title();
     assert!(typed.contains("ZQ"), "{typed:?}");
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_CREATE_NAME());
     window.until("the failure", |w| w.has_text_with("boom happened"));
     assert!(window.has_text_with("No pull request was created"));
     assert_eq!(
@@ -660,7 +660,7 @@ fn typed_text_survives_a_failure_and_a_switch_of_view() {
     window.settle();
     assert_eq!(window.form_title(), typed);
     window.until("the fields", |w| {
-        w.named(strings::PULL_FORM_TITLE).is_some()
+        w.named(strings::PULL_FORM_TITLE()).is_some()
     });
     // A pull request chosen takes the form's place and Back to the form keeps the text.
     window.model.write().select_pull(Some(3));
@@ -679,8 +679,8 @@ fn a_created_pull_request_opens_and_the_list_is_read_again() {
     );
     window.open_form();
     let before = window.calls("pr list").len();
-    window.click(strings::PULL_FORM_DRAFT);
-    window.click(strings::PULL_FORM_CREATE_NAME);
+    window.click(strings::PULL_FORM_DRAFT());
+    window.click(strings::PULL_FORM_CREATE_NAME());
     window.until("the pull request", |w| {
         w.model
             .peek()

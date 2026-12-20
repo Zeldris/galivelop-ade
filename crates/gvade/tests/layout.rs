@@ -125,7 +125,7 @@ fn region(runner: &TestingRunner, scale: f32, name: &str) -> Bounds {
 
 /// The top of the job strip, which before the first git job holds only the Terminal button.
 fn strip_top(runner: &TestingRunner, scale: f32) -> f32 {
-    region(runner, scale, strings::TERMINAL).top - tokens::ESPACIO_8
+    region(runner, scale, strings::TERMINAL()).top - tokens::ESPACIO_8
 }
 
 fn shows(runner: &TestingRunner, text: &str) -> bool {
@@ -141,10 +141,10 @@ fn the_regions_fit_every_window_size_and_scale() {
         for scale in SCALES {
             let at = format!("{size:?} at scale {scale}");
             let runner = workspace_window(&fixture, size, scale);
-            let sidebar = region(&runner, scale, strings::SIDEBAR);
-            let header = region(&runner, scale, strings::HEADER);
-            let tree = region(&runner, scale, strings::TREE);
-            let view = region(&runner, scale, strings::FILE_VIEW);
+            let sidebar = region(&runner, scale, strings::SIDEBAR());
+            let header = region(&runner, scale, strings::HEADER());
+            let tree = region(&runner, scale, strings::TREE());
+            let view = region(&runner, scale, strings::FILE_VIEW());
             let all = [sidebar, header, tree, view];
             for (index, one) in all.iter().enumerate() {
                 assert!(
@@ -190,7 +190,7 @@ fn the_regions_fit_every_window_size_and_scale() {
                 "{at}: {view:?}"
             );
 
-            let handle = region(&runner, scale, strings::RESIZE_TREE);
+            let handle = region(&runner, scale, strings::RESIZE_TREE());
             assert!(near(handle.width(), tokens::OBJETIVO_TACTIL), "{at}");
             assert!(near(handle.left, tree.right), "{at}: {handle:?}");
             assert!(near(handle.top, tree.top), "{at}: {handle:?}");
@@ -211,10 +211,10 @@ fn the_sidebar_folds_below_the_breakpoint_only() {
         (cut, tokens::BARRA_LATERAL_ANCHO),
     ] {
         let runner = workspace_window(&fixture, (width, 800.), 1.);
-        let sidebar = region(&runner, 1., strings::SIDEBAR);
+        let sidebar = region(&runner, 1., strings::SIDEBAR());
         assert!(near(sidebar.width(), expected), "{width}: {sidebar:?}");
         // The folded strip has no room for the placeholder name.
-        assert_eq!(shows(&runner, strings::SIDEBAR), width >= cut, "{width}");
+        assert_eq!(shows(&runner, strings::SIDEBAR()), width >= cut, "{width}");
     }
 }
 
@@ -222,14 +222,14 @@ fn the_sidebar_folds_below_the_breakpoint_only() {
 fn tree_after(scale: f32, drag: impl FnOnce(&mut TestingRunner, f64, f64)) -> f32 {
     let fixture = fixture();
     let mut runner = workspace_window(&fixture, (1280., 800.), scale);
-    let handle = region(&runner, scale, strings::RESIZE_TREE);
+    let handle = region(&runner, scale, strings::RESIZE_TREE());
     // Events take physical coordinates.
     let x = f64::from((handle.left + handle.right) / 2. * scale);
     let y = f64::from((handle.top + handle.bottom) / 2. * scale);
     drag(&mut runner, x, y);
     runner.sync_and_update();
-    let tree = region(&runner, scale, strings::TREE);
-    let view = region(&runner, scale, strings::FILE_VIEW);
+    let tree = region(&runner, scale, strings::TREE());
+    let view = region(&runner, scale, strings::FILE_VIEW());
     assert!(near(view.left, tree.right), "{tree:?} {view:?}");
     assert!(near(view.right, 1280.), "{view:?}");
     tree.width()
@@ -279,7 +279,7 @@ fn the_handle_lies_over_the_file_view_only_not_among_the_overlays() {
     let fixture = fixture();
     let runner = workspace_window(&fixture, (1280., 800.), 1.);
     let layer = runner.find(|_, element| {
-        (element.accessibility().builder.label() == Some(strings::RESIZE_TREE))
+        (element.accessibility().builder.label() == Some(strings::RESIZE_TREE()))
             .then(|| element.layer())
     });
     assert!(
@@ -338,7 +338,7 @@ fn the_welcome_screen_has_no_workspace_regions() {
         1.,
     );
     assert!(shows(&runner, &gvade_core::banner()), "no placeholder");
-    for name in [strings::SIDEBAR, strings::TREE, strings::FILE_VIEW] {
+    for name in [strings::SIDEBAR(), strings::TREE(), strings::FILE_VIEW()] {
         assert!(bounds(&runner, 1., name).is_none(), "{name} is shown");
     }
 }
@@ -451,12 +451,12 @@ fn with_the_tree_hidden_the_view_takes_its_room_at_every_size_and_scale() {
             });
             runner.sync_and_update();
             runner.sync_and_update();
-            for name in [strings::TREE, strings::RESIZE_TREE] {
+            for name in [strings::TREE(), strings::RESIZE_TREE()] {
                 assert!(bounds(&runner, scale, name).is_none(), "{name}, {at}");
             }
-            let sidebar = region(&runner, scale, strings::SIDEBAR);
-            let header = region(&runner, scale, strings::HEADER);
-            let view = region(&runner, scale, strings::FILE_VIEW);
+            let sidebar = region(&runner, scale, strings::SIDEBAR());
+            let header = region(&runner, scale, strings::HEADER());
+            let view = region(&runner, scale, strings::FILE_VIEW());
             assert!(near(sidebar.left, 0.) && near(sidebar.top, 0.), "{at}");
             assert!(near(sidebar.bottom, size.1), "{at}: {sidebar:?}");
             assert!(
@@ -486,10 +486,10 @@ fn the_welcome_screen_fits_every_window_size_and_scale() {
     model.close(&root);
     drop(model);
     let names = [
-        strings::OPEN_FOLDER,
-        strings::PATH_FIELD,
-        strings::OPEN,
-        strings::FILTER_FIELD,
+        strings::OPEN_FOLDER(),
+        strings::PATH_FIELD(),
+        strings::OPEN(),
+        strings::FILTER_FIELD(),
         "project",
     ];
     for size in SIZES {
@@ -522,7 +522,7 @@ fn the_widest_tree_in_the_smallest_window_leaves_room_for_the_view() {
     let size = SIZES[0];
     for scale in SCALES {
         let mut runner = workspace_window(&fixture, size, scale);
-        let handle = region(&runner, scale, strings::RESIZE_TREE);
+        let handle = region(&runner, scale, strings::RESIZE_TREE());
         let y = f64::from((handle.top + handle.bottom) / 2. * scale);
         let from = f64::from((handle.left + 2.) * scale);
         let to = f64::from(size.0 * scale);
@@ -531,8 +531,8 @@ fn the_widest_tree_in_the_smallest_window_leaves_room_for_the_view() {
         runner.release_cursor((to, y));
         runner.sync_and_update();
         runner.sync_and_update();
-        let tree = region(&runner, scale, strings::TREE);
-        let view = region(&runner, scale, strings::FILE_VIEW);
+        let tree = region(&runner, scale, strings::TREE());
+        let view = region(&runner, scale, strings::FILE_VIEW());
         assert!(near(tree.width(), tokens::ARBOL_MAXIMO_ANCHO), "{tree:?}");
         assert!(
             near(view.left, tree.right) && near(view.right, size.0),
@@ -596,22 +596,22 @@ fn the_workflow_band_fits_every_window_size_and_scale_folded_and_open() {
             let at = format!("{size:?} at scale {scale}");
             let mut runner = workspace_window(&fixture, size, scale);
             wait_for(&mut runner, "the band", |runner| {
-                bounds(runner, scale, strings::WORKFLOW_BAND).is_some()
+                bounds(runner, scale, strings::WORKFLOW_BAND()).is_some()
             });
             for open in [false, true] {
                 if open {
-                    let button = region_of_button(&runner, scale, strings::BAND_OPEN);
+                    let button = region_of_button(&runner, scale, strings::BAND_OPEN());
                     runner.move_cursor(button);
                     runner.click_cursor(button);
                     runner.sync_and_update();
-                    let details = region(&runner, scale, strings::BAND_DETAILS);
+                    let details = region(&runner, scale, strings::BAND_DETAILS());
                     assert_answer_controls(&runner, scale, details, &at);
                 }
                 let at = format!("{at}, open {open}");
-                let header = region(&runner, scale, strings::HEADER);
-                let band = region(&runner, scale, strings::WORKFLOW_BAND);
-                let tree = region(&runner, scale, strings::TREE);
-                let view = region(&runner, scale, strings::FILE_VIEW);
+                let header = region(&runner, scale, strings::HEADER());
+                let band = region(&runner, scale, strings::WORKFLOW_BAND());
+                let tree = region(&runner, scale, strings::TREE());
+                let view = region(&runner, scale, strings::FILE_VIEW());
                 assert!(
                     band.left > -0.5
                         && band.top > -0.5
@@ -685,7 +685,7 @@ fn region_of_button(runner: &TestingRunner, scale: f32, name: &str) -> (f64, f64
 fn a_workspace_that_does_not_use_the_workflow_has_no_band() {
     let fixture = fixture();
     let runner = workspace_window(&fixture, (1280., 800.), 1.);
-    assert!(bounds(&runner, 1., strings::WORKFLOW_BAND).is_none());
+    assert!(bounds(&runner, 1., strings::WORKFLOW_BAND()).is_none());
 }
 
 #[test]
@@ -699,9 +699,9 @@ fn a_click_on_the_folded_line_opens_the_band_and_the_notice_path_stays_on_one_li
     );
     let mut runner = workspace_window(&fixture, (960., 600.), 1.);
     wait_for(&mut runner, "the band", |runner| {
-        bounds(runner, 1., strings::WORKFLOW_BAND).is_some()
+        bounds(runner, 1., strings::WORKFLOW_BAND()).is_some()
     });
-    let line = region(&runner, 1., strings::WORKFLOW_BAND);
+    let line = region(&runner, 1., strings::WORKFLOW_BAND());
     let at = (
         f64::from(line.left + 20.),
         f64::from((line.top + line.bottom) / 2.),
@@ -709,7 +709,7 @@ fn a_click_on_the_folded_line_opens_the_band_and_the_notice_path_stays_on_one_li
     runner.move_cursor(at);
     runner.click_cursor(at);
     runner.sync_and_update();
-    assert!(bounds(&runner, 1., strings::BAND_DETAILS).is_some());
+    assert!(bounds(&runner, 1., strings::BAND_DETAILS()).is_some());
     assert!(
         shows_containing(&runner, "docs/missing name .md"),
         "the control characters are spaces"

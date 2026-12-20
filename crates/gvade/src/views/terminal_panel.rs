@@ -263,7 +263,8 @@ impl Component for Live {
             ended,
             restart.clone(),
         );
-        let notice = (*ended.read()).then(|| notice_bar(strings::SHELL_ENDED.to_owned(), restart));
+        let notice =
+            (*ended.read()).then(|| notice_bar(strings::SHELL_ENDED().to_owned(), restart));
         rect()
             .expanded()
             .child(
@@ -295,7 +296,7 @@ fn notice_bar(text: String, restart: impl Fn() + 'static) -> impl IntoElement {
                 .font_size(LETRA_85)
                 .color(theme::color(OSCURO.terminal.foreground)),
         )
-        .child(action(strings::RESTART, restart))
+        .child(action(strings::RESTART(), restart))
 }
 
 #[derive(PartialEq)]
@@ -344,7 +345,7 @@ impl Component for TerminalPanel {
                         .cloned()
                         .map(|started| (place, started)),
                 ),
-                None => (strings::NO_TERMINAL_PLACE.to_owned(), None),
+                None => (strings::NO_TERMINAL_PLACE().to_owned(), None),
             }
         };
         let title = rect()
@@ -375,7 +376,7 @@ impl Component for TerminalPanel {
                     room: (shown - OBJETIVO_TACTIL).max(0.),
                 })
                 .into_element(),
-            Err(why) => notice_bar(format!("{} {why}", strings::TERMINAL_FAILED), move || {
+            Err(why) => notice_bar(format!("{} {why}", strings::TERMINAL_FAILED()), move || {
                 let (mut model, mut wants_focus) = (model, wants_focus);
                 wants_focus.set(Some(place.clone()));
                 let started = start(&place);
@@ -389,7 +390,7 @@ impl Component for TerminalPanel {
             .background(theme::color(OSCURO.terminal.background))
             .maybe_child(content);
         rect()
-            .a11y_alt(strings::TERMINAL_PANEL)
+            .a11y_alt(strings::TERMINAL_PANEL())
             .width(Size::fill())
             .height(Size::px(shown))
             .overflow(Overflow::Clip)

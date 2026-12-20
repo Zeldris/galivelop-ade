@@ -216,7 +216,7 @@ fn a_changed_list_asks_again_with_each_change_marked_and_cancel_starts_nothing()
     assert!(place.model.trust_dialog().is_none());
     assert_eq!(
         place.model.start_state(ticket),
-        Some(&StartState::Failed(strings::TRUST_CANCELLED.to_owned()))
+        Some(&StartState::Failed(strings::TRUST_CANCELLED().to_owned()))
     );
     // The first session still runs; no second one started, and its worktree is taken back.
     assert_eq!(rows(&place), 1);
@@ -363,12 +363,12 @@ fn an_unavailable_gate_starts_nothing() {
     let mut place = place();
     place
         .model
-        .set_trust(TrustGate::Unavailable(strings::TRUST_NO_HOME.to_owned()));
+        .set_trust(TrustGate::Unavailable(strings::TRUST_NO_HOME().to_owned()));
     let ticket = place.model.start_session(request(&place.root, "first"));
     settle(&mut place.model);
     assert_eq!(
         place.model.start_state(ticket),
-        Some(&StartState::Failed(strings::TRUST_NO_HOME.to_owned()))
+        Some(&StartState::Failed(strings::TRUST_NO_HOME().to_owned()))
     );
     assert_eq!(rows(&place), 0);
 }

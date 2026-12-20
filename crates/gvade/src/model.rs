@@ -477,7 +477,7 @@ fn output_tail(output: String) -> String {
     while !output.is_char_boundary(from) {
         from += 1;
     }
-    format!("{}{}", strings::OUTPUT_CUT, &output[from..])
+    format!("{}{}", strings::OUTPUT_CUT(), &output[from..])
 }
 
 /// Slow work to run off the UI thread.
@@ -1126,7 +1126,7 @@ fn workspace_trust(gate: &TrustGate, root: &Path) -> Result<TrustProof, String> 
             .proof()
             .map_err(|error| strings::git_error(&error)),
         TrustGate::Unavailable(reason) => Err(reason.clone()),
-        TrustGate::Off => Err(strings::TRUST_GATE_OFF.to_owned()),
+        TrustGate::Off => Err(strings::TRUST_GATE_OFF().to_owned()),
     }
 }
 
@@ -1203,7 +1203,7 @@ fn git_operation(
             .map_err(|error| error.to_string())?,
         GitAction::MergeSession { message, .. } => {
             let Some(target) = merging.as_deref() else {
-                return Err(strings::MERGE_NO_SESSION.to_owned());
+                return Err(strings::MERGE_NO_SESSION().to_owned());
             };
             match merge_session(
                 &git,
@@ -1223,7 +1223,7 @@ fn git_operation(
         }
         GitAction::CommitLedger { .. } => {
             let Some(target) = merging.as_deref() else {
-                return Err(strings::MERGE_NO_SESSION.to_owned());
+                return Err(strings::MERGE_NO_SESSION().to_owned());
             };
             // It ends before it returns: the new commit is the whole result.
             let committed = commit_ledger(&git, trust, jobs, &target.record);
@@ -1282,7 +1282,7 @@ fn job_failure(job: &GitJob) -> Option<String> {
         return None;
     }
     if result.cancelled {
-        return Some(strings::JOB_CANCELLED.to_owned());
+        return Some(strings::JOB_CANCELLED().to_owned());
     }
     // A check that did not run because another holds the lock says whose.
     if let Some(other) = another_check(&result) {
@@ -1530,7 +1530,7 @@ impl SessionView {
 
     /// What the pane says instead of a transcript, for a session that does not run here.
     pub fn note(&self) -> Option<&'static str> {
-        (!self.live).then_some(strings::SESSION_NOT_RUNNING)
+        (!self.live).then_some(strings::SESSION_NOT_RUNNING())
     }
 
     /// What the session header says of how the agent asks, when it cannot ask before everything (Codex, Q-209).
@@ -1643,7 +1643,7 @@ impl Model {
                 AppState::default()
             }
             None => {
-                notices.push(strings::NO_CONFIG_FOLDER.to_owned());
+                notices.push(strings::NO_CONFIG_FOLDER().to_owned());
                 AppState::default()
             }
         };
@@ -1866,13 +1866,13 @@ impl Model {
                     self.queue(Work::Discard {
                         ticket,
                         prepared,
-                        reason: strings::TRUST_BUSY.to_owned(),
+                        reason: strings::TRUST_BUSY().to_owned(),
                     });
                 } else if !self.sessions.contains_key(prepared.root()) {
                     self.queue(Work::Discard {
                         ticket,
                         prepared,
-                        reason: strings::TRUST_CANCELLED.to_owned(),
+                        reason: strings::TRUST_CANCELLED().to_owned(),
                     });
                 } else {
                     let dialog = TrustDialog::of(&shown);
@@ -2157,7 +2157,7 @@ impl Model {
             self.queue(Work::Discard {
                 ticket: ask.ticket,
                 prepared: ask.prepared,
-                reason: strings::TRUST_CANCELLED.to_owned(),
+                reason: strings::TRUST_CANCELLED().to_owned(),
             });
         }
         self.exit_ready = self.exit_discard.is_none();
@@ -2204,7 +2204,7 @@ impl Model {
             self.queue(Work::Discard {
                 ticket: ask.ticket,
                 prepared: ask.prepared,
-                reason: strings::TRUST_CANCELLED.to_owned(),
+                reason: strings::TRUST_CANCELLED().to_owned(),
             });
         }
         if self.closing.as_deref() == Some(root) {
@@ -2772,7 +2772,7 @@ impl Model {
         }
         // An accept, reject, undo or commit in the same checkout is on its way: a job would race it (finding B2d).
         if self.acting.contains(&Self::workspace_key(&root)) {
-            self.git_refused(&root, Some(action), strings::GIT_WAITS_CHANGES.to_owned());
+            self.git_refused(&root, Some(action), strings::GIT_WAITS_CHANGES().to_owned());
             return;
         }
         let merging = match &action {
@@ -2787,7 +2787,11 @@ impl Model {
                         state: self.state.clone(),
                     })),
                     None => {
-                        self.git_refused(&root, Some(action), strings::MERGE_NO_SESSION.to_owned());
+                        self.git_refused(
+                            &root,
+                            Some(action),
+                            strings::MERGE_NO_SESSION().to_owned(),
+                        );
                         return;
                     }
                 }
@@ -2983,7 +2987,7 @@ impl Model {
             TrustGate::Store(store) => self.queue(Work::GitAsk { root, store }),
             TrustGate::Unavailable(reason) => self.git_refused(&root, None, reason),
             TrustGate::Off => {
-                self.git_refused(&root, None, strings::TRUST_GATE_OFF.to_owned());
+                self.git_refused(&root, None, strings::TRUST_GATE_OFF().to_owned());
             }
         }
     }
@@ -3589,7 +3593,7 @@ impl Model {
             _ => Work::Discard {
                 ticket: ask.ticket,
                 prepared: ask.prepared,
-                reason: strings::TRUST_CANCELLED.to_owned(),
+                reason: strings::TRUST_CANCELLED().to_owned(),
             },
         };
         self.queue(work);
@@ -3602,7 +3606,7 @@ impl Model {
             self.queue(Work::Discard {
                 ticket: ask.ticket,
                 prepared: ask.prepared,
-                reason: strings::TRUST_CANCELLED.to_owned(),
+                reason: strings::TRUST_CANCELLED().to_owned(),
             });
         } else {
             self.git_ask = None;
@@ -4058,7 +4062,7 @@ impl Model {
             return;
         }
         let Some(offered) = self.agents.iter().find(|one| one.id == agent).cloned() else {
-            dialog.error = Some(strings::NO_AGENT.to_owned());
+            dialog.error = Some(strings::NO_AGENT().to_owned());
             return;
         };
         dialog.error = None;

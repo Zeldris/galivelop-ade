@@ -216,9 +216,9 @@ fn the_header_count_opens_the_changes_where_the_file_view_is() {
 
     window.press("1 change");
     window.wait("+more");
-    window.centre(strings::WORKSPACE_CHANGES);
+    window.centre(strings::WORKSPACE_CHANGES());
     // Its own button goes back to the file view.
-    window.press(strings::CLOSE_CHANGES);
+    window.press(strings::CLOSE_CHANGES());
     window.wait_gone("+more");
 }
 
@@ -230,16 +230,16 @@ fn a_change_is_accepted_and_committed_from_the_view() {
     window.press("1 change");
     window.wait("+more");
 
-    window.press(&strings::file_action_name(strings::ACCEPT, "readme.txt"));
+    window.press(&strings::file_action_name(strings::ACCEPT(), "readme.txt"));
     window.wait(&strings::accepted_files(1));
-    let (x, y) = window.centre(strings::COMMIT_MESSAGE);
+    let (x, y) = window.centre(strings::COMMIT_MESSAGE());
     window.runner.move_cursor((x, y));
     window.runner.click_cursor((x, y));
     window.settle();
     window.runner.write_text("Say more");
     window.settle();
     window.settle();
-    window.press(strings::COMMIT_NAME);
+    window.press(strings::COMMIT_NAME());
     window.wait("0 changes");
     assert_eq!(git(&place.root, &["log", "-1", "--format=%s"]), "Say more");
     assert_eq!(git(&place.root, &["status", "--porcelain"]), "");
@@ -266,15 +266,15 @@ fn a_merge_resolved_to_head_is_concluded_from_the_view() {
     let mut window = start_showing(&place, "0 changes");
     window.press("0 changes");
     window.wait(&strings::accepted_files(0));
-    let (x, y) = window.centre(strings::COMMIT_MESSAGE);
+    let (x, y) = window.centre(strings::COMMIT_MESSAGE());
     window.runner.move_cursor((x, y));
     window.runner.click_cursor((x, y));
     window.settle();
     window.runner.write_text("Merge side");
     window.settle();
     window.settle();
-    assert_eq!(window.count(strings::COMMIT_NOTHING), 0);
-    window.press(strings::COMMIT_NAME);
+    assert_eq!(window.count(strings::COMMIT_NOTHING()), 0);
+    window.press(strings::COMMIT_NAME());
     let started = Instant::now();
     while root.join(".git/MERGE_HEAD").exists() {
         assert!(started.elapsed() < Duration::from_secs(10), "still merging");
@@ -291,7 +291,7 @@ fn a_reject_saves_its_patch_under_workspace_rejected_and_can_be_undone() {
     window.press("1 change");
     window.wait("+more");
 
-    window.press(&strings::file_action_name(strings::REJECT, "readme.txt"));
+    window.press(&strings::file_action_name(strings::REJECT(), "readme.txt"));
     window.wait("0 changes");
     let patches = rejected_patches(&place.root);
     assert_eq!(patches.len(), 1, "{patches:?}");
@@ -306,7 +306,7 @@ fn a_reject_saves_its_patch_under_workspace_rejected_and_can_be_undone() {
         "hello\n"
     );
 
-    window.press(strings::UNDO_REJECT);
+    window.press(strings::UNDO_REJECT());
     window.wait("1 change");
     assert_eq!(
         std::fs::read_to_string(place.root.join("readme.txt")).expect("the file"),
@@ -321,10 +321,10 @@ fn an_untrusted_workspace_shows_its_diffs_and_disables_every_action() {
     window.press("1 change");
     window.wait("+more");
     // The header says it and so does the view, with the trust button in both.
-    assert_eq!(window.count(strings::TRUST_FIRST), 2);
-    assert_eq!(window.count(strings::TRUST_REPO), 2);
+    assert_eq!(window.count(strings::TRUST_FIRST()), 2);
+    assert_eq!(window.count(strings::TRUST_REPO()), 2);
 
-    for verb in [strings::ACCEPT, strings::REJECT] {
+    for verb in [strings::ACCEPT(), strings::REJECT()] {
         window.press(&strings::file_action_name(verb, "readme.txt"));
     }
     // Disabled, not tried and refused: the gate's own refusal would have said "Not done".
@@ -336,7 +336,7 @@ fn an_untrusted_workspace_shows_its_diffs_and_disables_every_action() {
         "hello\nmore\n"
     );
     // There is no commit box to write in.
-    assert_eq!(window.count(strings::COMMIT_MESSAGE), 0);
+    assert_eq!(window.count(strings::COMMIT_MESSAGE()), 0);
 }
 
 #[test]
@@ -347,10 +347,10 @@ fn the_view_fits_960_by_600_at_both_scales() {
         let mut window = start_sized(&place, (960., 600.), scale);
         window.press("1 change");
         window.wait("+more");
-        window.wait(strings::COMMIT_NOTHING);
-        let (left, top, right, bottom) = window.bounds(strings::WORKSPACE_CHANGES);
+        window.wait(strings::COMMIT_NOTHING());
+        let (left, top, right, bottom) = window.bounds(strings::WORKSPACE_CHANGES());
         assert!(left >= 0. && top >= 0. && right <= 960. && bottom <= 600.);
-        for name in [strings::COMMIT_NAME, strings::CLOSE_CHANGES] {
+        for name in [strings::COMMIT_NAME(), strings::CLOSE_CHANGES()] {
             let (l, t, r, b) = window.bounds(name);
             assert!(
                 l >= left && t >= top && r <= right && b <= bottom,
@@ -413,11 +413,11 @@ fn show_anyway_in_an_untrusted_workspace_runs_none_of_its_filters() {
     );
     let mut window = start(&place);
     window.press("1 change");
-    window.wait(strings::TRUST_FIRST);
+    window.wait(strings::TRUST_FIRST());
     press_starting(&mut window, "modified big.txt");
     assert!(!marker.exists(), "listed without the filter");
 
-    window.press(&format!("{} big.txt", strings::SHOW_ANYWAY));
+    window.press(&format!("{} big.txt", strings::SHOW_ANYWAY()));
     window.wait("+line 5999");
     assert!(!marker.exists(), "the filter ran past the trust gate");
 }
@@ -528,9 +528,9 @@ mod jobs {
     fn accept_and_write(window: &mut Window, message: &str) {
         window.press("1 change");
         window.wait("+more");
-        window.press(&strings::file_action_name(strings::ACCEPT, "readme.txt"));
+        window.press(&strings::file_action_name(strings::ACCEPT(), "readme.txt"));
         window.wait(&strings::accepted_files(1));
-        let (x, y) = window.centre(strings::COMMIT_MESSAGE);
+        let (x, y) = window.centre(strings::COMMIT_MESSAGE());
         window.runner.move_cursor((x, y));
         window.runner.click_cursor((x, y));
         window.settle();
@@ -546,10 +546,10 @@ mod jobs {
         let mut window = start(place);
         accept_and_write(&mut window, "Say more");
 
-        window.press(strings::PUSH);
+        window.press(strings::PUSH());
         window.wait("Push running");
-        window.press(strings::COMMIT_NAME);
-        window.press(&strings::file_action_name(strings::REJECT, "readme.txt"));
+        window.press(strings::COMMIT_NAME());
+        window.press(&strings::file_action_name(strings::REJECT(), "readme.txt"));
         window.settle();
         assert!(!slow.committed.exists(), "a commit started during the job");
         assert_eq!(git(&place.root, &["log", "-1", "--format=%s"]), "mine");
@@ -558,11 +558,11 @@ mod jobs {
             std::fs::read_to_string(place.root.join("readme.txt")).expect("the file"),
             "hello\nmore\n"
         );
-        window.wait(strings::CHANGES_BLOCKED_BY_JOB);
+        window.wait(strings::CHANGES_BLOCKED_BY_JOB());
 
         std::fs::write(&slow.go, "").expect("let it go");
         window.wait("Push done");
-        window.wait_gone(strings::CHANGES_BLOCKED_BY_JOB);
+        window.wait_gone(strings::CHANGES_BLOCKED_BY_JOB());
     }
 
     #[test]
@@ -572,10 +572,10 @@ mod jobs {
         let mut window = start(place);
         accept_and_write(&mut window, "Say more");
 
-        window.press(strings::COMMIT_NAME);
-        window.wait(strings::COMMITTING);
-        window.press(strings::PUSH);
-        window.wait(&format!("Push failed: {}", strings::GIT_WAITS_CHANGES));
+        window.press(strings::COMMIT_NAME());
+        window.wait(strings::COMMITTING());
+        window.press(strings::PUSH());
+        window.wait(&format!("Push failed: {}", strings::GIT_WAITS_CHANGES()));
         assert!(!slow.pushed.exists(), "a push started during the commit");
 
         std::fs::write(&slow.go, "").expect("let it go");

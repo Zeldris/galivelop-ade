@@ -54,7 +54,7 @@ impl Component for Welcome {
                     .background(theme::color(OSCURO.superficie_2))
                     .padding(ESPACIO_8)
                     .child(line_wrapped(notice.clone()))
-                    .child(action(strings::DISMISS, move || {
+                    .child(action(strings::DISMISS(), move || {
                         model.write().dismiss_notice(index)
                     })),
             );
@@ -64,20 +64,20 @@ impl Component for Welcome {
         page = page
             .child(
                 row()
-                    .child(action(strings::OPEN_FOLDER, move || {
+                    .child(action(strings::OPEN_FOLDER(), move || {
                         open_folder(model, &open_picker)
                     }))
                     .child(rect().width(Size::flex(1.)).child(field(
-                        strings::PATH_FIELD,
+                        strings::PATH_FIELD(),
                         path,
                         move |text| open_typed(model, &text),
                     )))
-                    .child(action(strings::OPEN, move || {
+                    .child(action(strings::OPEN(), move || {
                         let text = path.peek().clone();
                         open_typed(model, &text)
                     })),
             )
-            .child(field(strings::FILTER_FIELD, filter, move |text| {
+            .child(field(strings::FILTER_FIELD(), filter, move |text| {
                 let found = model
                     .peek()
                     .welcome()
@@ -88,16 +88,16 @@ impl Component for Welcome {
                     open_known(model, &found);
                 }
             }))
-            .child(row().child(title(strings::RECENT.to_string())));
+            .child(row().child(title(strings::RECENT().to_string())));
 
         for item in &shown.recent {
             page = page.child(recent_entry(model, item));
         }
         if shown.recent.is_empty() {
             page = page.child(quiet(if filtering && !all.recent.is_empty() {
-                strings::NO_MATCH
+                strings::NO_MATCH()
             } else {
-                strings::NO_RECENT
+                strings::NO_RECENT()
             }));
         }
 
@@ -106,7 +106,7 @@ impl Component for Welcome {
         }
         if all.folders.is_empty() {
             let picker = picker.clone();
-            page = page.child(row().child(action(strings::ADD_REPOS_FOLDER, move || {
+            page = page.child(row().child(action(strings::ADD_REPOS_FOLDER(), move || {
                 add_folder(model, &picker)
             })));
         }
@@ -286,10 +286,10 @@ fn recent_entry(mut model: State<Model>, item: &RecentItem) -> Rect {
     let name = &item.entry.name;
     let mut heading = row().child(line(name.clone(), Size::flex(1.), LETRA_100, ink));
     if item.entry.uses_workflow {
-        heading = heading.child(mark(strings::WORKFLOW, OSCURO.acento_texto));
+        heading = heading.child(mark(strings::WORKFLOW(), OSCURO.acento_texto));
     }
     if item.missing {
-        heading = heading.child(mark(strings::MISSING, ink));
+        heading = heading.child(mark(strings::MISSING(), ink));
     }
     let root = (!item.missing).then(|| path.clone());
     let location = line(path.display().to_string(), Size::fill(), LETRA_90, second);
@@ -299,7 +299,7 @@ fn recent_entry(mut model: State<Model>, item: &RecentItem) -> Rect {
         None => entry(body(name).children(lines)),
     };
     if item.missing {
-        shown.child(action(strings::REMOVE, move || {
+        shown.child(action(strings::REMOVE(), move || {
             model.write().remove_recent(&path)
         }))
     } else {
@@ -309,7 +309,7 @@ fn recent_entry(mut model: State<Model>, item: &RecentItem) -> Rect {
 
 fn repo_entry(repo: &RepoEntry, now: SystemTime) -> Rect {
     let age = repo.last_commit.map_or_else(
-        || strings::NO_COMMITS.to_string(),
+        || strings::NO_COMMITS().to_string(),
         |then| strings::ago(relative_time(then, now)),
     );
     let head = strings::head(&repo.head);
@@ -336,10 +336,10 @@ fn folder_section(
     page = page.child(
         row()
             .child(title(strings::repos_in(&folder)))
-            .child(action(strings::ADD_REPOS_FOLDER, move || {
+            .child(action(strings::ADD_REPOS_FOLDER(), move || {
                 add_folder(model, &picker)
             }))
-            .child(action(strings::REMOVE_REPOS_FOLDER, move || {
+            .child(action(strings::REMOVE_REPOS_FOLDER(), move || {
                 model.write().remove_repos_folder(&removed)
             })),
     );
@@ -347,16 +347,16 @@ fn folder_section(
         page = page.child(repo_entry(repo, now));
     }
     match read.folder_report(&folder) {
-        FolderReport::Reading => page.child(quiet(strings::READING)),
+        FolderReport::Reading => page.child(quiet(strings::READING())),
         FolderReport::Failed(reason) => {
             page.child(quiet(strings::folder_unreadable(&folder, reason)))
         }
         FolderReport::Read { broken } => {
             if section.repos.is_empty() && broken.is_empty() {
                 page = page.child(quiet(if filtering {
-                    strings::NO_MATCH
+                    strings::NO_MATCH()
                 } else {
-                    strings::NO_REPOS
+                    strings::NO_REPOS()
                 }));
             }
             for repo in broken {

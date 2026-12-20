@@ -47,3 +47,6 @@ harness = false
 name = "github_cleanup"
 # The test binary re-runs itself as a fake `gh`.
 harness = false
+
+[target.'cfg(windows)'.dependencies]
+sys-locale = "0.3"

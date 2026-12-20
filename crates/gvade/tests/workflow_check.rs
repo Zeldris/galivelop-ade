@@ -226,9 +226,9 @@ fn run_check_shows_the_closing_ok_line_with_its_commit() {
     let place = place();
     workflow(&place, "true");
     place.trust();
-    let mut window = start_with(&place, strings::RUN_CHECK);
+    let mut window = start_with(&place, strings::RUN_CHECK());
     let commit = short_head(&place);
-    window.press(strings::RUN_CHECK);
+    window.press(strings::RUN_CHECK());
     let line = window.wait("Last check on");
     window.wait("Run check done");
     let line = window.holding("Last check on").unwrap_or(line);
@@ -241,9 +241,9 @@ fn run_check_shows_a_failed_check_with_its_commit() {
     let place = place();
     workflow(&place, "echo broken; false");
     place.trust();
-    let mut window = start_with(&place, strings::RUN_CHECK);
+    let mut window = start_with(&place, strings::RUN_CHECK());
     let commit = short_head(&place);
-    window.press(strings::RUN_CHECK);
+    window.press(strings::RUN_CHECK());
     let failed = window.wait("Run check failed");
     assert!(failed.contains("CHECK FAILED"), "{failed}");
     let line = window.wait("Last check on");
@@ -256,12 +256,12 @@ fn run_check_streams_its_output_in_the_job_strip_and_can_be_cancelled() {
     let place = place();
     workflow(&place, "echo started; sleep 60");
     place.trust();
-    let mut window = start_with(&place, strings::RUN_CHECK);
-    window.press(strings::RUN_CHECK);
+    let mut window = start_with(&place, strings::RUN_CHECK());
+    window.press(strings::RUN_CHECK());
     window.wait("Run check running");
-    window.press(strings::SHOW_OUTPUT);
+    window.press(strings::SHOW_OUTPUT());
     window.wait("started");
-    window.press(strings::CANCEL_JOB);
+    window.press(strings::CANCEL_JOB());
     window.wait("Run check failed: cancelled");
     assert_eq!(window.holding("Last check on"), None);
 }
@@ -291,8 +291,8 @@ fn a_check_holding_the_lock_is_named_with_its_pid_and_commit() {
         .expect("started")
         != "started"
     {}
-    let mut window = start_with(&place, strings::RUN_CHECK);
-    window.press(strings::RUN_CHECK);
+    let mut window = start_with(&place, strings::RUN_CHECK());
+    window.press(strings::RUN_CHECK());
     let refused = window.wait("Run check failed");
     assert!(
         refused.contains("another check is running (pid "),
@@ -312,13 +312,13 @@ fn a_check_holding_the_lock_is_named_with_its_pid_and_commit() {
 fn an_untrusted_workspace_has_run_check_disabled_and_says_why() {
     let place = place();
     workflow(&place, "true");
-    let mut window = start_with(&place, strings::RUN_CHECK);
-    window.wait(strings::TRUST_FIRST);
-    window.press(strings::RUN_CHECK);
+    let mut window = start_with(&place, strings::RUN_CHECK());
+    window.wait(strings::TRUST_FIRST());
+    window.press(strings::RUN_CHECK());
     assert_eq!(window.holding("Run check running"), None);
     assert_eq!(window.holding("Run check failed"), None);
     assert_eq!(window.holding("Last check on"), None);
-    assert!(!present(&window, strings::JOB_STRIP));
+    assert!(!present(&window, strings::JOB_STRIP()));
 }
 
 #[test]
@@ -326,13 +326,13 @@ fn run_check_is_disabled_while_another_git_job_runs() {
     let place = place();
     workflow(&place, "echo started; sleep 60");
     place.trust();
-    let mut window = start_with(&place, strings::RUN_CHECK);
-    window.press(strings::RUN_CHECK);
-    window.wait(strings::GIT_JOB_RUNNING);
-    window.press(strings::RUN_CHECK);
+    let mut window = start_with(&place, strings::RUN_CHECK());
+    window.press(strings::RUN_CHECK());
+    window.wait(strings::GIT_JOB_RUNNING());
+    window.press(strings::RUN_CHECK());
     assert_eq!(window.holding("failed"), None);
-    window.press(strings::SHOW_OUTPUT);
-    window.press(strings::CANCEL_JOB);
+    window.press(strings::SHOW_OUTPUT());
+    window.press(strings::CANCEL_JOB());
     window.wait("cancelled");
 }
 
@@ -341,7 +341,7 @@ fn a_repo_without_the_workflow_has_no_run_check() {
     let place = place();
     place.trust();
     let window = start(&place);
-    assert!(!present(&window, strings::RUN_CHECK));
+    assert!(!present(&window, strings::RUN_CHECK()));
 }
 
 #[test]
@@ -350,10 +350,10 @@ fn the_band_with_run_check_fits_the_smallest_window_at_every_scale() {
         let place = place();
         workflow(&place, "true");
         place.trust();
-        let mut window = start_scaled(&place, strings::RUN_CHECK, (960., 600.), scale);
-        window.press(strings::RUN_CHECK);
+        let mut window = start_scaled(&place, strings::RUN_CHECK(), (960., 600.), scale);
+        window.press(strings::RUN_CHECK());
         window.wait("Last check on");
-        for name in [strings::RUN_CHECK, strings::BAND_OPEN] {
+        for name in [strings::RUN_CHECK(), strings::BAND_OPEN()] {
             let (left, top, right, bottom) = bounds(&window, scale, name).expect(name);
             assert!(
                 left >= 0. && top >= 0. && right <= 960. && bottom <= 600.,

@@ -55,12 +55,12 @@ impl Component for Workspace {
         let show_band = is_shown(&model.read());
         let show_tree = unusable || !*self.tree_hidden.read();
 
-        let sidebar = region(strings::SIDEBAR, OSCURO.superficie_2)
+        let sidebar = region(strings::SIDEBAR(), OSCURO.superficie_2)
             .width(Size::px(sidebar_width))
             .height(Size::fill())
             .child(Sidebar { folded });
         let opened = model.read().opened_session().map(|open| open.id.clone());
-        let header = region(strings::HEADER, OSCURO.superficie)
+        let header = region(strings::HEADER(), OSCURO.superficie)
             .width(Size::fill())
             .height(Size::px(ESPACIO_56))
             .child(match &opened {
@@ -68,12 +68,12 @@ impl Component for Workspace {
                 None => Header.into_element(),
             });
         let band = show_band.then(|| {
-            region(strings::WORKFLOW_BAND, OSCURO.superficie_2)
+            region(strings::WORKFLOW_BAND(), OSCURO.superficie_2)
                 .width(Size::fill())
                 .child(WorkflowBand)
         });
         let tree = show_tree.then(|| {
-            region(strings::TREE, OSCURO.superficie)
+            region(strings::TREE(), OSCURO.superficie)
                 .key(1)
                 .width(Size::px(*self.tree_width.read()))
                 .height(Size::fill())
@@ -88,33 +88,32 @@ impl Component for Workspace {
                 .read()
                 .active()
                 .is_some_and(|open| matches!(open.status, Status::Ready(_)));
-        let view =
-            region(strings::FILE_VIEW, OSCURO.fondo)
-                .expanded()
-                .child(match (opened, changes_of) {
-                    (Some(_), _) => SessionPane.into_element(),
-                    // Keyed by the workspace, as the Changes view is.
-                    (None, _) if pulls_open => rect()
-                        .expanded()
-                        .a11y_alt(strings::PULLS_VIEW)
-                        .key(format!(
-                            "pulls {}",
-                            model
-                                .read()
-                                .active()
-                                .map(|open| open.root.display().to_string())
-                                .unwrap_or_default()
-                        ))
-                        .child(PullsView)
-                        .into_element(),
-                    // Keyed by the workspace: another one's view reads its own changes, not the last one's.
-                    (None, Some(root)) => rect()
-                        .expanded()
-                        .key(format!("workspace changes {}", root.display()))
-                        .child(WorkspaceChanges { root })
-                        .into_element(),
-                    (None, None) => FileView.into_element(),
-                });
+        let view = region(strings::FILE_VIEW(), OSCURO.fondo).expanded().child(
+            match (opened, changes_of) {
+                (Some(_), _) => SessionPane.into_element(),
+                // Keyed by the workspace, as the Changes view is.
+                (None, _) if pulls_open => rect()
+                    .expanded()
+                    .a11y_alt(strings::PULLS_VIEW())
+                    .key(format!(
+                        "pulls {}",
+                        model
+                            .read()
+                            .active()
+                            .map(|open| open.root.display().to_string())
+                            .unwrap_or_default()
+                    ))
+                    .child(PullsView)
+                    .into_element(),
+                // Keyed by the workspace: another one's view reads its own changes, not the last one's.
+                (None, Some(root)) => rect()
+                    .expanded()
+                    .key(format!("workspace changes {}", root.display()))
+                    .child(WorkspaceChanges { root })
+                    .into_element(),
+                (None, None) => FileView.into_element(),
+            },
+        );
         // The handle lies over the view, so that the tree and its scrollbar keep their whole width. The keys keep the
         // view as it is when the tree beside it comes and goes.
         let view_and_handle =
@@ -188,7 +187,7 @@ impl Component for Notice {
                         .font_size(LETRA_100)
                         .color(theme::color(OSCURO.tinta)),
                 )
-                .child(action(strings::DISMISS, move || {
+                .child(action(strings::DISMISS(), move || {
                     model.write().dismiss_notice(0)
                 }))
         }))

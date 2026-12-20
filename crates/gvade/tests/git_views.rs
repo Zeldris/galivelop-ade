@@ -198,7 +198,7 @@ fn the_header_shows_the_branch_what_is_ahead_and_behind_and_the_changes() {
         window.named("2 ahead and 1 behind origin/main").is_some(),
         "the counts have no name for a screen reader"
     );
-    assert_eq!(window.labels(strings::MERGE_IN_PROGRESS), 0);
+    assert_eq!(window.labels(strings::MERGE_IN_PROGRESS()), 0);
 
     let model = window.model.expect("the model");
     let requested = move || model.peek().active().expect("open").changes_requested;
@@ -222,7 +222,7 @@ fn the_header_says_a_merge_is_in_progress_and_a_head_is_detached() {
         assert!(!try_git(root, &["merge", "other"]).status.success());
     });
     let mut window = start(&place, false);
-    window.wait(strings::MERGE_IN_PROGRESS);
+    window.wait(strings::MERGE_IN_PROGRESS());
     assert_eq!(window.labels("1 change"), 1);
 
     git(&place.root, &["merge", "--abort"]);
@@ -231,7 +231,7 @@ fn the_header_says_a_merge_is_in_progress_and_a_head_is_detached() {
     window.f5();
     window.wait(&format!("detached at {sha}"));
     window.wait("0 changes");
-    assert_eq!(window.labels(strings::MERGE_IN_PROGRESS), 0);
+    assert_eq!(window.labels(strings::MERGE_IN_PROGRESS()), 0);
 }
 
 #[test]

@@ -1,6 +1,8 @@
 //! Every interface string, in English, in this module alone (Q-89), ready for translation. What git, the system or
 //! the core's state file say about a failure goes through as they say it.
 
+#![allow(non_snake_case)]
+
 use crate::model::{GitAction, GitResult};
 use std::path::Path;
 
@@ -15,19 +17,27 @@ use gvade_core::workflow::{Notice, Problem, SOURCE_LIMIT, Source};
 use gvade_core::workspace::OpenError;
 
 /// Start of the notice of a state file that was renamed.
-pub const STATE_SET_ASIDE: &str = "The saved state could not be used";
+pub fn STATE_SET_ASIDE() -> &'static str {
+    "The saved state could not be used"
+}
 /// Start of the notice of a state file that could not be loaded nor renamed.
-pub const STATE_NOT_LOADED: &str = "The saved state could not be loaded";
+pub fn STATE_NOT_LOADED() -> &'static str {
+    "The saved state could not be loaded"
+}
 /// Start of the notice of a failed save.
-pub const STATE_NOT_SAVED: &str = "Your changes could not be saved";
+pub fn STATE_NOT_SAVED() -> &'static str {
+    "Your changes could not be saved"
+}
 /// The system names no folder for the state file.
-pub const NO_CONFIG_FOLDER: &str =
-    "No config folder was found: what you open will not be remembered.";
+pub fn NO_CONFIG_FOLDER() -> &'static str {
+    "No config folder was found: what you open will not be remembered."
+}
 
 /// The notice of a state file that was renamed.
 pub fn state_set_aside(report: &SetAside) -> String {
     format!(
-        "{STATE_SET_ASIDE} ({}). The file was kept as {}.",
+        "{} ({}). The file was kept as {}.",
+        STATE_SET_ASIDE(),
         report.reason,
         report.moved_to.display()
     )
@@ -35,12 +45,12 @@ pub fn state_set_aside(report: &SetAside) -> String {
 
 /// The notice of a state file that could not be loaded.
 pub fn state_not_loaded(error: &StateError) -> String {
-    format!("{STATE_NOT_LOADED}: {}", state_error(error))
+    format!("{}: {}", STATE_NOT_LOADED(), state_error(error))
 }
 
 /// The notice of a failed save.
 pub fn state_not_saved(error: &StateError) -> String {
-    format!("{STATE_NOT_SAVED}: {}", state_error(error))
+    format!("{}: {}", STATE_NOT_SAVED(), state_error(error))
 }
 
 fn state_error(error: &StateError) -> String {
@@ -176,44 +186,82 @@ pub fn broken_repo(repo: &BrokenRepo) -> String {
 }
 
 /// The workspaces sidebar.
-pub const SIDEBAR: &str = "Workspaces";
+pub fn SIDEBAR() -> &'static str {
+    "Workspaces"
+}
 /// The workspace header.
-pub const HEADER: &str = "Workspace";
+pub fn HEADER() -> &'static str {
+    "Workspace"
+}
 /// The tree pane.
-pub const TREE: &str = "Files";
+pub fn TREE() -> &'static str {
+    "Files"
+}
 /// The file view.
-pub const FILE_VIEW: &str = "File";
+pub fn FILE_VIEW() -> &'static str {
+    "File"
+}
 /// The handle that resizes the tree pane.
-pub const RESIZE_TREE: &str = "Resize the file tree";
+pub fn RESIZE_TREE() -> &'static str {
+    "Resize the file tree"
+}
 /// The terminal panel's button and title.
-pub const TERMINAL: &str = "Terminal";
+pub fn TERMINAL() -> &'static str {
+    "Terminal"
+}
 /// The terminal panel.
-pub const TERMINAL_PANEL: &str = "Terminal panel";
+pub fn TERMINAL_PANEL() -> &'static str {
+    "Terminal panel"
+}
 /// The title of the panel with no workspace to start a terminal in.
-pub const NO_TERMINAL_PLACE: &str = "No workspace open";
+pub fn NO_TERMINAL_PLACE() -> &'static str {
+    "No workspace open"
+}
 /// Before the reason why a terminal did not start.
-pub const TERMINAL_FAILED: &str = "The terminal did not start:";
+pub fn TERMINAL_FAILED() -> &'static str {
+    "The terminal did not start:"
+}
 /// The line under the last screen of a shell that ended.
-pub const SHELL_ENDED: &str = "The shell ended";
+pub fn SHELL_ENDED() -> &'static str {
+    "The shell ended"
+}
 /// The action that starts the shell of a place again.
-pub const RESTART: &str = "Restart";
+pub fn RESTART() -> &'static str {
+    "Restart"
+}
 /// The handle that resizes the terminal panel.
-pub const RESIZE_TERMINAL: &str = "Resize the terminal panel";
+pub fn RESIZE_TERMINAL() -> &'static str {
+    "Resize the terminal panel"
+}
 
 /// The section of what was opened before.
-pub const RECENT: &str = "Recent";
+pub fn RECENT() -> &'static str {
+    "Recent"
+}
 /// The button that asks for a folder to open.
-pub const OPEN_FOLDER: &str = "Open folder";
+pub fn OPEN_FOLDER() -> &'static str {
+    "Open folder"
+}
 /// The title of the folder dialog.
-pub const DIALOG_TITLE: &str = "Choose a folder";
+pub fn DIALOG_TITLE() -> &'static str {
+    "Choose a folder"
+}
 /// The path field.
-pub const PATH_FIELD: &str = "Path of a repository";
+pub fn PATH_FIELD() -> &'static str {
+    "Path of a repository"
+}
 /// The button that opens the typed path.
-pub const OPEN: &str = "Open";
+pub fn OPEN() -> &'static str {
+    "Open"
+}
 /// The filter over the lists.
-pub const FILTER_FIELD: &str = "Filter by name";
+pub fn FILTER_FIELD() -> &'static str {
+    "Filter by name"
+}
 /// The button that adds a repos folder.
-pub const ADD_REPOS_FOLDER: &str = "Add a repos folder";
+pub fn ADD_REPOS_FOLDER() -> &'static str {
+    "Add a repos folder"
+}
 /// The notice for a folder that was added as a repos folder because it holds repositories (T46).
 pub fn folder_added(folder: &std::path::Path) -> String {
     format!(
@@ -222,49 +270,85 @@ pub fn folder_added(folder: &std::path::Path) -> String {
     )
 }
 /// The button that takes a repos folder out.
-pub const REMOVE_REPOS_FOLDER: &str = "Remove folder";
+pub fn REMOVE_REPOS_FOLDER() -> &'static str {
+    "Remove folder"
+}
 /// The button that takes a missing repository out of the recent list.
-pub const REMOVE: &str = "Remove";
+pub fn REMOVE() -> &'static str {
+    "Remove"
+}
 /// The button that closes a notice.
-pub const DISMISS: &str = "Dismiss";
+pub fn DISMISS() -> &'static str {
+    "Dismiss"
+}
 /// The mark of a repository that uses Galivelop-workflow (Q-88).
-pub const WORKFLOW: &str = "workflow";
+pub fn WORKFLOW() -> &'static str {
+    "workflow"
+}
 /// The name, for assistive technology, of the bar that marks the active workspace.
-pub const ACTIVE_WORKSPACE: &str = "Active workspace";
+pub fn ACTIVE_WORKSPACE() -> &'static str {
+    "Active workspace"
+}
 /// The name, for assistive technology, of the sidebar's entry that reads [`OPEN`].
-pub const OPEN_ENTRY: &str = "Open a workspace";
+pub fn OPEN_ENTRY() -> &'static str {
+    "Open a workspace"
+}
 /// The item of a workspace's context menu.
-pub const CLOSE_WORKSPACE: &str = "Close workspace";
+pub fn CLOSE_WORKSPACE() -> &'static str {
+    "Close workspace"
+}
 /// The sign on the close button of a workspace.
-pub const CLOSE_SIGN: &str = "\u{d7}";
+pub fn CLOSE_SIGN() -> &'static str {
+    "\u{d7}"
+}
 /// The button of the workspace header that scans it again.
-pub const REFRESH: &str = "Refresh";
+pub fn REFRESH() -> &'static str {
+    "Refresh"
+}
 /// The header's note of a merge waiting to be committed or aborted.
-pub const MERGE_IN_PROGRESS: &str = "merge in progress";
+pub fn MERGE_IN_PROGRESS() -> &'static str {
+    "merge in progress"
+}
 
 /// The header's button that reads GitHub again (pull requests and CI).
-pub const REFRESH_GITHUB: &str = "Refresh GitHub";
+pub fn REFRESH_GITHUB() -> &'static str {
+    "Refresh GitHub"
+}
 /// The same button while a read runs: it ends it.
-pub const CANCEL_GITHUB: &str = "Cancel GitHub read";
+pub fn CANCEL_GITHUB() -> &'static str {
+    "Cancel GitHub read"
+}
 /// What the refresh button shows, short because the header is tight; the long text is its name.
-pub const REFRESH_GITHUB_SHORT: &str = "GitHub";
+pub fn REFRESH_GITHUB_SHORT() -> &'static str {
+    "GitHub"
+}
 /// What the cancel button shows.
-pub const CANCEL_GITHUB_SHORT: &str = "Stop";
+pub fn CANCEL_GITHUB_SHORT() -> &'static str {
+    "Stop"
+}
 /// The name of the list of the CI's checks.
-pub const CI_LIST: &str = "CI checks";
+pub fn CI_LIST() -> &'static str {
+    "CI checks"
+}
 /// A check of the list that `ciIgnore` leaves out of the verdict.
-pub const CI_IGNORED: &str = "ignored";
+pub fn CI_IGNORED() -> &'static str {
+    "ignored"
+}
 /// The CI list's note when the commit has no check.
-pub const CI_NO_CHECKS: &str = "No checks";
+pub fn CI_NO_CHECKS() -> &'static str {
+    "No checks"
+}
 /// The CI list's note when nothing was read yet.
-pub const CI_NOT_READ: &str = "Not read yet";
+pub fn CI_NOT_READ() -> &'static str {
+    "Not read yet"
+}
 /// The CI list's note when it has no check to list: why, when it is not known.
 pub fn ci_list_empty(shown: &crate::github::CiShown) -> String {
     use crate::github::CiShown;
     match shown {
-        CiShown::NotRead => CI_NOT_READ.to_owned(),
+        CiShown::NotRead => CI_NOT_READ().to_owned(),
         CiShown::Unknown(why) => format!("CI unknown: {why}"),
-        _ => CI_NO_CHECKS.to_owned(),
+        _ => CI_NO_CHECKS().to_owned(),
     }
 }
 /// The CI list's note when the last read failed and what is listed is the one before.
@@ -272,7 +356,9 @@ pub fn ci_read_failed(why: &str) -> String {
     format!("The last read failed: {why}")
 }
 /// The button of a check's link.
-pub const CI_OPEN_LINK: &str = "Open";
+pub fn CI_OPEN_LINK() -> &'static str {
+    "Open"
+}
 /// What the header's CI mark says, as glyph and word, never colour alone (Q-309, Q-316).
 pub fn ci_mark(shown: &crate::github::CiShown) -> String {
     use crate::github::CiShown;
@@ -305,96 +391,207 @@ pub fn check_state(state: gvade_core::github::pulls::CheckState) -> &'static str
 }
 
 /// The GitHub dialog's name.
-pub const GITHUB_DIALOG: &str = "GitHub";
+pub fn GITHUB_DIALOG() -> &'static str {
+    "GitHub"
+}
 /// The header's short label when `gh` is not installed; the long text is its name.
-pub const GH_CHIP_MISSING: &str = "No gh";
-pub const GH_CHIP_MISSING_NAME: &str = "GitHub CLI not installed: show how to get it";
+pub fn GH_CHIP_MISSING() -> &'static str {
+    "No gh"
+}
+pub fn GH_CHIP_MISSING_NAME() -> &'static str {
+    "GitHub CLI not installed: show how to get it"
+}
 /// The header's short label when nobody is signed in.
-pub const GH_CHIP_SIGNED_OUT: &str = "Sign in";
-pub const GH_CHIP_SIGNED_OUT_NAME: &str = "Not signed in to GitHub: sign in";
+pub fn GH_CHIP_SIGNED_OUT() -> &'static str {
+    "Sign in"
+}
+pub fn GH_CHIP_SIGNED_OUT_NAME() -> &'static str {
+    "Not signed in to GitHub: sign in"
+}
 /// The header's short label when the workspace has no repo on github.com.
-pub const GH_CHIP_NO_REPO: &str = "No GitHub";
-pub const GH_CHIP_NO_REPO_NAME: &str = "This workspace has no repo on github.com: why";
+pub fn GH_CHIP_NO_REPO() -> &'static str {
+    "No GitHub"
+}
+pub fn GH_CHIP_NO_REPO_NAME() -> &'static str {
+    "This workspace has no repo on github.com: why"
+}
 /// `gh` is missing: what it is and the next step.
-pub const GH_MISSING_TEXT: &str = "GitHub features use the GitHub CLI (`gh`), which is not installed. Install it, sign in once with it, and press Refresh.";
-pub const GH_INSTALL: &str = "Open the install page";
+pub fn GH_MISSING_TEXT() -> &'static str {
+    "GitHub features use the GitHub CLI (`gh`), which is not installed. Install it, sign in once with it, and press Refresh."
+}
+pub fn GH_INSTALL() -> &'static str {
+    "Open the install page"
+}
 /// Not signed in: what it is and the next step.
-pub const GH_SIGNED_OUT_TEXT: &str =
-    "You are not signed in to github.com. Sign in to see pull requests and CI for this repo.";
-pub const GH_SIGN_IN: &str = "Sign in";
+pub fn GH_SIGNED_OUT_TEXT() -> &'static str {
+    "You are not signed in to github.com. Sign in to see pull requests and CI for this repo."
+}
+pub fn GH_SIGN_IN() -> &'static str {
+    "Sign in"
+}
 /// No repo on github.com: what it is and the next step; the reason follows.
-pub const GH_NO_REPO_TEXT: &str = "This workspace has no repo on github.com, so there is nothing to read from GitHub. To use it, give the repo an `origin` remote on github.com.";
+pub fn GH_NO_REPO_TEXT() -> &'static str {
+    "This workspace has no repo on github.com, so there is nothing to read from GitHub. To use it, give the repo an `origin` remote on github.com."
+}
 /// The workspace is not trusted: the workflow's own CI verdict is not used.
-pub const GH_UNTRUSTED_NOTE: &str = "This workspace is not trusted: the CI shown comes from GitHub's checks, not from the repo's own script. Trust the workspace to use the script.";
+pub fn GH_UNTRUSTED_NOTE() -> &'static str {
+    "This workspace is not trusted: the CI shown comes from GitHub's checks, not from the repo's own script. Trust the workspace to use the script."
+}
 /// Signed in: who and where the token is kept.
 pub fn gh_signed_in(login: &str) -> String {
     format!("Signed in to github.com as {login}.")
 }
 /// A read of GitHub failed: the reason follows.
-pub const GH_READ_FAILED: &str = "GitHub could not be read:";
+pub fn GH_READ_FAILED() -> &'static str {
+    "GitHub could not be read:"
+}
 /// The one-time code's label and the steps around it.
-pub const LOGIN_CODE: &str = "One-time code";
-pub const LOGIN_WAITING: &str = "Starting the sign-in\u{2026}";
-pub const LOGIN_STEPS: &str =
-    "Copy the code, open GitHub, type it there and approve. This window waits up to 10 minutes.";
-pub const LOGIN_COPY: &str = "Copy code";
-pub const LOGIN_OPEN_BROWSER: &str = "Open browser";
-pub const LOGIN_GIT_ON: &str = "\u{2611} Use this login for git push and fetch too";
-pub const LOGIN_GIT_OFF: &str = "\u{2610} Use this login for git push and fetch too";
-pub const LOGIN_GIT_NAME_ON: &str = "Use this login for git push and fetch too, ticked";
-pub const LOGIN_GIT_NAME_OFF: &str = "Use this login for git push and fetch too, not ticked";
-pub const LOGIN_SIGNED: &str = "Signed in.";
-pub const LOGIN_PLAIN_FILE: &str =
-    "Warning: gh kept the token in a plain file (hosts.yml), not in the system keyring.";
-pub const LOGIN_NO_GIT: &str = "Signed in, but git was not set up with this login:";
+pub fn LOGIN_CODE() -> &'static str {
+    "One-time code"
+}
+pub fn LOGIN_WAITING() -> &'static str {
+    "Starting the sign-in\u{2026}"
+}
+pub fn LOGIN_STEPS() -> &'static str {
+    "Copy the code, open GitHub, type it there and approve. This window waits up to 10 minutes."
+}
+pub fn LOGIN_COPY() -> &'static str {
+    "Copy code"
+}
+pub fn LOGIN_OPEN_BROWSER() -> &'static str {
+    "Open browser"
+}
+pub fn LOGIN_GIT_ON() -> &'static str {
+    "\u{2611} Use this login for git push and fetch too"
+}
+pub fn LOGIN_GIT_OFF() -> &'static str {
+    "\u{2610} Use this login for git push and fetch too"
+}
+pub fn LOGIN_GIT_NAME_ON() -> &'static str {
+    "Use this login for git push and fetch too, ticked"
+}
+pub fn LOGIN_GIT_NAME_OFF() -> &'static str {
+    "Use this login for git push and fetch too, not ticked"
+}
+pub fn LOGIN_SIGNED() -> &'static str {
+    "Signed in."
+}
+pub fn LOGIN_PLAIN_FILE() -> &'static str {
+    "Warning: gh kept the token in a plain file (hosts.yml), not in the system keyring."
+}
+pub fn LOGIN_NO_GIT() -> &'static str {
+    "Signed in, but git was not set up with this login:"
+}
 pub fn login_failed(why: &str) -> String {
     format!("Sign-in failed: {why}")
 }
 
-pub const FETCH: &str = "Fetch";
-pub const BRING_IN: &str = "Bring in";
-pub const PUSH: &str = "Push";
-pub const ABORT_MERGE: &str = "Abort merge";
+pub fn FETCH() -> &'static str {
+    "Fetch"
+}
+pub fn BRING_IN() -> &'static str {
+    "Bring in"
+}
+pub fn PUSH() -> &'static str {
+    "Push"
+}
+pub fn ABORT_MERGE() -> &'static str {
+    "Abort merge"
+}
 /// The header's button that holds Fetch, Bring in and Push when the window is narrow, and the menu's own name.
-pub const GIT_MENU: &str = "Git";
-pub const GIT_MENU_DIALOG: &str = "Git menu";
+pub fn GIT_MENU() -> &'static str {
+    "Git"
+}
+pub fn GIT_MENU_DIALOG() -> &'static str {
+    "Git menu"
+}
 /// Why the git buttons of an untrusted workspace take nothing.
-pub const TRUST_FIRST: &str = "trust this repo first";
+pub fn TRUST_FIRST() -> &'static str {
+    "trust this repo first"
+}
 /// The header's button that opens the trust dialog.
-pub const TRUST_REPO: &str = "Trust\u{2026}";
+pub fn TRUST_REPO() -> &'static str {
+    "Trust\u{2026}"
+}
 /// The trust dialog's yes when no session waits for it.
-pub const TRUST_ONLY: &str = "Trust";
+pub fn TRUST_ONLY() -> &'static str {
+    "Trust"
+}
 /// The workflow band's button that runs the repo's check as a job.
-pub const RUN_CHECK: &str = "Run check";
+pub fn RUN_CHECK() -> &'static str {
+    "Run check"
+}
 /// Why the band's Run check takes nothing while a git job runs.
-pub const GIT_JOB_RUNNING: &str = "another git job is running";
+pub fn GIT_JOB_RUNNING() -> &'static str {
+    "another git job is running"
+}
 /// The band's line for the last check that ran: its commit and its closing line.
 pub fn last_check(commit: &str, line: &str) -> String {
     format!("Last check on {commit}: {line}")
 }
-pub const UNDO_MERGE: &str = "Undo merge";
-pub const JOB_CANCELLED: &str = "cancelled";
-pub const JOB_STRIP: &str = "Git job";
-pub const JOB_OUTPUT: &str = "Git job output";
-pub const SHOW_OUTPUT: &str = "Show output";
-pub const HIDE_OUTPUT: &str = "Hide output";
-pub const CANCEL_JOB: &str = "Cancel job";
-pub const NO_OUTPUT: &str = "No output yet.";
-pub const MERGE_DIALOG: &str = "Merge the upstream?";
+pub fn UNDO_MERGE() -> &'static str {
+    "Undo merge"
+}
+pub fn JOB_CANCELLED() -> &'static str {
+    "cancelled"
+}
+pub fn JOB_STRIP() -> &'static str {
+    "Git job"
+}
+pub fn JOB_OUTPUT() -> &'static str {
+    "Git job output"
+}
+pub fn SHOW_OUTPUT() -> &'static str {
+    "Show output"
+}
+pub fn HIDE_OUTPUT() -> &'static str {
+    "Hide output"
+}
+pub fn CANCEL_JOB() -> &'static str {
+    "Cancel job"
+}
+pub fn NO_OUTPUT() -> &'static str {
+    "No output yet."
+}
+pub fn MERGE_DIALOG() -> &'static str {
+    "Merge the upstream?"
+}
 /// The header's branch menu: the group titles, the items and the field.
-pub const BRANCH_MENU: &str = "Branches";
+pub fn BRANCH_MENU() -> &'static str {
+    "Branches"
+}
 /// The menu's own name, apart from the header button that opens it.
-pub const BRANCH_MENU_DIALOG: &str = "Branch menu";
-pub const BRANCHES_LOCAL: &str = "Local";
-pub const BRANCHES_REMOTE: &str = "Remote only";
-pub const BRANCHES_SESSIONS: &str = "Sessions and worktrees";
-pub const BRANCH_NAME_FIELD: &str = "New branch name";
-pub const SWITCH: &str = "Switch";
-pub const CREATE_BRANCH: &str = "Create and switch";
-pub const DELETE_BRANCH: &str = "Delete merged";
-pub const BRING_IN_PROTECTED: &str = "Bring in the protected branch";
+pub fn BRANCH_MENU_DIALOG() -> &'static str {
+    "Branch menu"
+}
+pub fn BRANCHES_LOCAL() -> &'static str {
+    "Local"
+}
+pub fn BRANCHES_REMOTE() -> &'static str {
+    "Remote only"
+}
+pub fn BRANCHES_SESSIONS() -> &'static str {
+    "Sessions and worktrees"
+}
+pub fn BRANCH_NAME_FIELD() -> &'static str {
+    "New branch name"
+}
+pub fn SWITCH() -> &'static str {
+    "Switch"
+}
+pub fn CREATE_BRANCH() -> &'static str {
+    "Create and switch"
+}
+pub fn DELETE_BRANCH() -> &'static str {
+    "Delete merged"
+}
+pub fn BRING_IN_PROTECTED() -> &'static str {
+    "Bring in the protected branch"
+}
 /// The menu's note on a session or worktree branch: the cleanup view owns it.
-pub const SESSION_BRANCH_NOTE: &str = "managed in the cleanup view";
+pub fn SESSION_BRANCH_NOTE() -> &'static str {
+    "managed in the cleanup view"
+}
 
 pub fn switch_to(name: &str) -> String {
     format!("Switch to {name}")
@@ -404,17 +601,31 @@ pub fn delete_named(name: &str) -> String {
     format!("Delete {name}")
 }
 
-pub const MERGE_YES: &str = "Merge";
+pub fn MERGE_YES() -> &'static str {
+    "Merge"
+}
 
 /// Merging an ended session (T11 done-when 17): the button, the box and the notes.
-pub const MERGE_SESSION: &str = "Merge";
-pub const CANCEL_MERGE: &str = "Cancel merge";
-pub const MERGE_MESSAGE: &str = "Merge message";
+pub fn MERGE_SESSION() -> &'static str {
+    "Merge"
+}
+pub fn CANCEL_MERGE() -> &'static str {
+    "Cancel merge"
+}
+pub fn MERGE_MESSAGE() -> &'static str {
+    "Merge message"
+}
 /// The merge box's action when the metrics ledger is the only uncommitted path; the person presses Merge afterwards.
-pub const COMMIT_LEDGER: &str = "Commit the ledger";
-pub const MERGE_BOX: &str = "Merge the session";
+pub fn COMMIT_LEDGER() -> &'static str {
+    "Commit the ledger"
+}
+pub fn MERGE_BOX() -> &'static str {
+    "Merge the session"
+}
 /// Why a merge could not find the session it was asked for.
-pub const MERGE_NO_SESSION: &str = "the session is not in this workspace";
+pub fn MERGE_NO_SESSION() -> &'static str {
+    "the session is not in this workspace"
+}
 
 pub fn merge_row_named(name: &str) -> String {
     format!("Merge {name}")
@@ -441,18 +652,18 @@ pub fn merge_diverged(ahead: usize, behind: usize) -> String {
 
 fn git_action(action: Option<&GitAction>) -> &'static str {
     match action {
-        Some(GitAction::Fetch) => FETCH,
-        Some(GitAction::BringIn | GitAction::MergeDiverged) => BRING_IN,
-        Some(GitAction::Push) => PUSH,
-        Some(GitAction::AbortMerge) => ABORT_MERGE,
-        Some(GitAction::Switch(_) | GitAction::SwitchRemote { .. }) => SWITCH,
-        Some(GitAction::CreateBranch(_)) => CREATE_BRANCH,
-        Some(GitAction::DeleteBranch(_)) => DELETE_BRANCH,
-        Some(GitAction::BringInProtected) => BRING_IN_PROTECTED,
-        Some(GitAction::UndoMerge) => UNDO_MERGE,
-        Some(GitAction::Check) => RUN_CHECK,
-        Some(GitAction::MergeSession { .. }) => MERGE_SESSION,
-        Some(GitAction::CommitLedger { .. }) => COMMIT_LEDGER,
+        Some(GitAction::Fetch) => FETCH(),
+        Some(GitAction::BringIn | GitAction::MergeDiverged) => BRING_IN(),
+        Some(GitAction::Push) => PUSH(),
+        Some(GitAction::AbortMerge) => ABORT_MERGE(),
+        Some(GitAction::Switch(_) | GitAction::SwitchRemote { .. }) => SWITCH(),
+        Some(GitAction::CreateBranch(_)) => CREATE_BRANCH(),
+        Some(GitAction::DeleteBranch(_)) => DELETE_BRANCH(),
+        Some(GitAction::BringInProtected) => BRING_IN_PROTECTED(),
+        Some(GitAction::UndoMerge) => UNDO_MERGE(),
+        Some(GitAction::Check) => RUN_CHECK(),
+        Some(GitAction::MergeSession { .. }) => MERGE_SESSION(),
+        Some(GitAction::CommitLedger { .. }) => COMMIT_LEDGER(),
         None => "Trust",
     }
 }
@@ -494,34 +705,74 @@ pub fn change_count(count: usize) -> String {
 }
 
 /// The workspace Changes view's button back to the file view, and the region's name (T11 done-when 13).
-pub const CLOSE_CHANGES: &str = "Back to the file";
-pub const WORKSPACE_CHANGES: &str = "Workspace changes";
+pub fn CLOSE_CHANGES() -> &'static str {
+    "Back to the file"
+}
+pub fn WORKSPACE_CHANGES() -> &'static str {
+    "Workspace changes"
+}
 
 /// The Pull requests view (T12 B3a): the header's button, the view's name, the switch, the rows and their words.
-pub const PULLS_BUTTON: &str = "Pull requests";
+pub fn PULLS_BUTTON() -> &'static str {
+    "Pull requests"
+}
 /// The same, cut short where the header has no room (untrusted, merge in progress).
-pub const PULLS_BUTTON_SHORT: &str = "PRs";
+pub fn PULLS_BUTTON_SHORT() -> &'static str {
+    "PRs"
+}
 /// The header's button when the branch has an open pull request.
 pub fn pulls_button_branch(number: u64) -> String {
     format!("PR #{number}")
 }
-pub const PULLS_VIEW: &str = "Pull requests";
-pub const PULLS_BACK: &str = "Back to the file";
-pub const PULLS_OPEN: &str = "Open";
-pub const PULLS_CLOSED: &str = "Closed";
-pub const PULLS_OPEN_NAME: &str = "Show the open pull requests";
-pub const PULLS_CLOSED_NAME: &str = "Show the closed and merged pull requests";
-pub const PULLS_REFRESH: &str = "Refresh";
-pub const PULLS_REFRESH_NAME: &str = "Refresh the pull requests";
-pub const PULLS_SELECT: &str = "Select a pull request";
-pub const PULLS_DETAIL: &str = "Pull request detail";
-pub const PULLS_READING: &str = "Reading pull requests\u{2026}";
-pub const PULLS_NONE_OPEN: &str = "No open pull requests";
-pub const PULLS_NONE_CLOSED: &str = "No closed or merged pull requests";
+pub fn PULLS_VIEW() -> &'static str {
+    "Pull requests"
+}
+pub fn PULLS_BACK() -> &'static str {
+    "Back to the file"
+}
+pub fn PULLS_OPEN() -> &'static str {
+    "Open"
+}
+pub fn PULLS_CLOSED() -> &'static str {
+    "Closed"
+}
+pub fn PULLS_OPEN_NAME() -> &'static str {
+    "Show the open pull requests"
+}
+pub fn PULLS_CLOSED_NAME() -> &'static str {
+    "Show the closed and merged pull requests"
+}
+pub fn PULLS_REFRESH() -> &'static str {
+    "Refresh"
+}
+pub fn PULLS_REFRESH_NAME() -> &'static str {
+    "Refresh the pull requests"
+}
+pub fn PULLS_SELECT() -> &'static str {
+    "Select a pull request"
+}
+pub fn PULLS_DETAIL() -> &'static str {
+    "Pull request detail"
+}
+pub fn PULLS_READING() -> &'static str {
+    "Reading pull requests\u{2026}"
+}
+pub fn PULLS_NONE_OPEN() -> &'static str {
+    "No open pull requests"
+}
+pub fn PULLS_NONE_CLOSED() -> &'static str {
+    "No closed or merged pull requests"
+}
 /// The row of the current branch's pull request.
-pub const PULLS_CURRENT: &str = "\u{25c6} current branch";
-pub const PULLS_DRAFT: &str = "draft";
-pub const PULLS_BROWSER: &str = "Open in browser";
+pub fn PULLS_CURRENT() -> &'static str {
+    "\u{25c6} current branch"
+}
+pub fn PULLS_DRAFT() -> &'static str {
+    "draft"
+}
+pub fn PULLS_BROWSER() -> &'static str {
+    "Open in browser"
+}
 /// The list's note when the last read failed and what is listed is the one before (or nothing).
 pub fn pulls_read_failed(why: &str) -> String {
     format!("The last read failed: {why}")
@@ -569,11 +820,21 @@ pub fn pull_review(review: gvade_core::github::pulls::ReviewDecision) -> &'stati
 pub fn pull_row_name(number: u64) -> String {
     format!("Show pull request #{number}")
 }
-pub const PULLS_DETAIL_BACK: &str = "Back to the list";
-pub const PULLS_DETAIL_READING: &str = "Reading the pull request\u{2026}";
-pub const PULLS_NO_DESCRIPTION: &str = "No description";
-pub const PULLS_DESCRIPTION: &str = "Description";
-pub const PULLS_NO_CHECKS: &str = "No checks";
+pub fn PULLS_DETAIL_BACK() -> &'static str {
+    "Back to the list"
+}
+pub fn PULLS_DETAIL_READING() -> &'static str {
+    "Reading the pull request\u{2026}"
+}
+pub fn PULLS_NO_DESCRIPTION() -> &'static str {
+    "No description"
+}
+pub fn PULLS_DESCRIPTION() -> &'static str {
+    "Description"
+}
+pub fn PULLS_NO_CHECKS() -> &'static str {
+    "No checks"
+}
 pub fn pull_checks_title(count: usize) -> String {
     format!("Checks ({count})")
 }
@@ -649,9 +910,13 @@ pub fn ahead_behind_spoken(upstream: &str, ahead: usize, behind: usize) -> Strin
 }
 
 /// A workspace still being scanned.
-pub const LOADING: &str = "loading";
+pub fn LOADING() -> &'static str {
+    "loading"
+}
 /// A workspace `git` could not check.
-pub const UNVERIFIED: &str = "not verified";
+pub fn UNVERIFIED() -> &'static str {
+    "not verified"
+}
 
 /// The name of the button that closes the workspace `name`.
 pub fn close_workspace(name: &str) -> String {
@@ -659,17 +924,29 @@ pub fn close_workspace(name: &str) -> String {
 }
 
 /// The mark of a recent repository that is gone.
-pub const MISSING: &str = "missing";
+pub fn MISSING() -> &'static str {
+    "missing"
+}
 /// A recent list with nothing in it.
-pub const NO_RECENT: &str = "Nothing opened yet.";
+pub fn NO_RECENT() -> &'static str {
+    "Nothing opened yet."
+}
 /// A repos folder still being listed.
-pub const READING: &str = "Reading the folder\u{2026}";
+pub fn READING() -> &'static str {
+    "Reading the folder\u{2026}"
+}
 /// A repos folder with nothing to list.
-pub const NO_REPOS: &str = "No other repositories here.";
+pub fn NO_REPOS() -> &'static str {
+    "No other repositories here."
+}
 /// A filter that leaves a section empty.
-pub const NO_MATCH: &str = "No name matches the filter.";
+pub fn NO_MATCH() -> &'static str {
+    "No name matches the filter."
+}
 /// A repository with no commits.
-pub const NO_COMMITS: &str = "no commits";
+pub fn NO_COMMITS() -> &'static str {
+    "no commits"
+}
 
 /// The header of the section of a repos folder.
 pub fn repos_in(folder: &Path) -> String {
@@ -700,9 +977,15 @@ pub fn ago(time: RelativeTime) -> String {
 }
 
 // The tree and the file view.
-pub const FOLDER_OPEN_MARK: &str = "▾";
-pub const FOLDER_CLOSED_MARK: &str = "▸";
-pub const NO_FILES: &str = "No files";
+pub fn FOLDER_OPEN_MARK() -> &'static str {
+    "▾"
+}
+pub fn FOLDER_CLOSED_MARK() -> &'static str {
+    "▸"
+}
+pub fn NO_FILES() -> &'static str {
+    "No files"
+}
 
 /// The glyph beside a changed row's letter, so that the mark never rests on colour alone (T11 done-when 15).
 pub fn mark_glyph(mark: Mark) -> &'static str {
@@ -736,12 +1019,24 @@ pub fn tree_row_name(name: &str, mark: Option<Mark>, folder: bool) -> String {
         (Some(mark), true) => format!("{name}, holds changes ({})", mark_word(mark)),
     }
 }
-pub const NOTHING_OPEN: &str = "Choose a file in the tree to see it here.";
-pub const TRUNCATED: &str = "This file is too large: only its beginning is shown.";
-pub const LOSSY: &str = "This file is not valid UTF-8: some characters are replaced.";
-pub const FILE_TEXT: &str = "File contents";
-pub const CLOSE: &str = "Close";
-pub const REMOVE_FROM_RECENT: &str = "Remove from recent";
+pub fn NOTHING_OPEN() -> &'static str {
+    "Choose a file in the tree to see it here."
+}
+pub fn TRUNCATED() -> &'static str {
+    "This file is too large: only its beginning is shown."
+}
+pub fn LOSSY() -> &'static str {
+    "This file is not valid UTF-8: some characters are replaced."
+}
+pub fn FILE_TEXT() -> &'static str {
+    "File contents"
+}
+pub fn CLOSE() -> &'static str {
+    "Close"
+}
+pub fn REMOVE_FROM_RECENT() -> &'static str {
+    "Remove from recent"
+}
 
 /// What a binary file of `size` bytes shows.
 pub fn binary_file(size: u64) -> String {
@@ -751,23 +1046,49 @@ pub fn binary_file(size: u64) -> String {
 
 // The workflow band (T5).
 /// The workflow band, for assistive technology.
-pub const WORKFLOW_BAND: &str = "Workflow state";
+pub fn WORKFLOW_BAND() -> &'static str {
+    "Workflow state"
+}
 /// The button that opens the band to every field.
-pub const BAND_OPEN: &str = "Show details";
+pub fn BAND_OPEN() -> &'static str {
+    "Show details"
+}
 /// The button that folds the band to one line.
-pub const BAND_FOLD: &str = "Hide details";
+pub fn BAND_FOLD() -> &'static str {
+    "Hide details"
+}
 /// The band of a repository whose log has nothing to show on the line.
-pub const BAND_EMPTY: &str = "Workflow";
+pub fn BAND_EMPTY() -> &'static str {
+    "Workflow"
+}
 /// The part of the band that holds every field, with its own scroll.
-pub const BAND_DETAILS: &str = "Workflow details";
-pub const TASK: &str = "Task";
-pub const NEXT_STEP: &str = "Next step";
-pub const CHECK: &str = "Check";
-pub const LAST_STABLE_POINT: &str = "Last stable point";
-pub const BRANCHES: &str = "Branches";
-pub const OPEN_QUESTIONS: &str = "Open questions";
-pub const NOTICES: &str = "Notices";
-pub const PENDING: &str = "Pending";
+pub fn BAND_DETAILS() -> &'static str {
+    "Workflow details"
+}
+pub fn TASK() -> &'static str {
+    "Task"
+}
+pub fn NEXT_STEP() -> &'static str {
+    "Next step"
+}
+pub fn CHECK() -> &'static str {
+    "Check"
+}
+pub fn LAST_STABLE_POINT() -> &'static str {
+    "Last stable point"
+}
+pub fn BRANCHES() -> &'static str {
+    "Branches"
+}
+pub fn OPEN_QUESTIONS() -> &'static str {
+    "Open questions"
+}
+pub fn NOTICES() -> &'static str {
+    "Notices"
+}
+pub fn PENDING() -> &'static str {
+    "Pending"
+}
 
 /// "1 open question", "3 open questions".
 pub fn open_questions(count: usize) -> String {
@@ -781,25 +1102,31 @@ pub fn pending(count: usize) -> String {
 }
 
 /// The button that answers a question with `ok`.
-pub const ANSWER_OK: &str = "ok";
+pub fn ANSWER_OK() -> &'static str {
+    "ok"
+}
 /// The button that answers a question with what its field holds.
-pub const ANSWER: &str = "Answer";
+pub fn ANSWER() -> &'static str {
+    "Answer"
+}
 /// What the empty field of a question reads.
-pub const ANSWER_FIELD: &str = "Your answer";
+pub fn ANSWER_FIELD() -> &'static str {
+    "Your answer"
+}
 
 /// The name, for assistive technology, of the `ok` button of the question `id`.
 pub fn answer_ok(id: &str) -> String {
-    format!("{ANSWER_OK} {id}")
+    format!("{} {id}", ANSWER_OK())
 }
 
 /// The name, for assistive technology, of the answer field of the question `id`.
 pub fn answer_field(id: &str) -> String {
-    format!("{ANSWER_FIELD} to {id}")
+    format!("{} to {id}", ANSWER_FIELD())
 }
 
 /// The name, for assistive technology, of the `Answer` button of the question `id`.
 pub fn answer_button(id: &str) -> String {
-    format!("{ANSWER} {id}")
+    format!("{} {id}", ANSWER())
 }
 
 /// The notice of a refused answer to the question `number` of the workspace `name`.
@@ -908,18 +1235,42 @@ pub fn new_session_in(workspace: &str) -> String {
     format!("New session in {workspace}")
 }
 
-pub const CLEANUP_SIGN: &str = "Clean up sessions";
-pub const CLEANUP_DIALOG: &str = "Clean up sessions";
-pub const CLEANUP_LOADING: &str = "Reading the sessions\u{2026}";
-pub const CLEANUP_NONE: &str = "No ended sessions.";
-pub const CLEANUP_UNRECORDED: &str = "Worktrees no session recorded";
-pub const CLEANUP_CLOSE: &str = "Close";
-pub const CLEANUP_REMOVE: &str = "Remove";
-pub const CLEANUP_CHANGES: &str = "View changes";
-pub const CLEANUP_FORCE: &str = "Remove anyway";
-pub const CLEANUP_FORGET: &str = "Forget";
-pub const CLEANUP_UNLOCK: &str = "Unlock";
-pub const CLEANUP_STALE: &str = "Locks left by a gvade that is no longer running";
+pub fn CLEANUP_SIGN() -> &'static str {
+    "Clean up sessions"
+}
+pub fn CLEANUP_DIALOG() -> &'static str {
+    "Clean up sessions"
+}
+pub fn CLEANUP_LOADING() -> &'static str {
+    "Reading the sessions\u{2026}"
+}
+pub fn CLEANUP_NONE() -> &'static str {
+    "No ended sessions."
+}
+pub fn CLEANUP_UNRECORDED() -> &'static str {
+    "Worktrees no session recorded"
+}
+pub fn CLEANUP_CLOSE() -> &'static str {
+    "Close"
+}
+pub fn CLEANUP_REMOVE() -> &'static str {
+    "Remove"
+}
+pub fn CLEANUP_CHANGES() -> &'static str {
+    "View changes"
+}
+pub fn CLEANUP_FORCE() -> &'static str {
+    "Remove anyway"
+}
+pub fn CLEANUP_FORGET() -> &'static str {
+    "Forget"
+}
+pub fn CLEANUP_UNLOCK() -> &'static str {
+    "Unlock"
+}
+pub fn CLEANUP_STALE() -> &'static str {
+    "Locks left by a gvade that is no longer running"
+}
 
 /// The Forget button of one session whose worktree is gone, for assistive technology.
 pub fn cleanup_forget_named(name: &str) -> String {
@@ -1116,14 +1467,30 @@ pub fn cleanup_unrecorded(item: &gvade_core::session::cleanup::Unrecorded) -> St
     format!("[{mark}] {} ({branch}){lock}", item.name)
 }
 
-pub const NEW_SESSION_DIALOG: &str = "New session";
-pub const NEW_SESSION_SIGN: &str = "+ New session";
-pub const SESSION_NAME_FIELD: &str = "Session name";
-pub const SESSION_PROMPT_FIELD: &str = "First prompt (optional)";
-pub const CREATE_SESSION: &str = "Create";
-pub const CANCEL: &str = "Cancel";
-pub const STARTING_SESSION: &str = "Starting the session\u{2026}";
-pub const NO_AGENT: &str = "No agent is installed: none of the supported programs is on the PATH.";
+pub fn NEW_SESSION_DIALOG() -> &'static str {
+    "New session"
+}
+pub fn NEW_SESSION_SIGN() -> &'static str {
+    "+ New session"
+}
+pub fn SESSION_NAME_FIELD() -> &'static str {
+    "Session name"
+}
+pub fn SESSION_PROMPT_FIELD() -> &'static str {
+    "First prompt (optional)"
+}
+pub fn CREATE_SESSION() -> &'static str {
+    "Create"
+}
+pub fn CANCEL() -> &'static str {
+    "Cancel"
+}
+pub fn STARTING_SESSION() -> &'static str {
+    "Starting the session\u{2026}"
+}
+pub fn NO_AGENT() -> &'static str {
+    "No agent is installed: none of the supported programs is on the PATH."
+}
 
 /// The base line of the dialog.
 pub fn session_base(base: &str) -> String {
@@ -1139,7 +1506,7 @@ pub fn session_agent(name: &str) -> String {
 pub fn session_cost(cost: Option<(f64, &str)>) -> String {
     match cost {
         Some((amount, currency)) => format!("{amount:.2} {currency}"),
-        None => COST_UNKNOWN.to_owned(),
+        None => COST_UNKNOWN().to_owned(),
     }
 }
 
@@ -1148,23 +1515,43 @@ pub fn auto_approve_mode(agent: &str, mode: &str) -> String {
     format!("{agent} is in `{mode}` mode, which approves edits or commands without asking")
 }
 
-pub const SESSION_NOT_RUNNING: &str = "Not running; the transcript is not kept";
-pub const COST_UNKNOWN: &str = "unknown";
-pub const SESSION_PANE: &str = "Session";
-pub const THOUGHT: &str = "thinking";
-pub const PLAN: &str = "Plan";
+pub fn SESSION_NOT_RUNNING() -> &'static str {
+    "Not running; the transcript is not kept"
+}
+pub fn COST_UNKNOWN() -> &'static str {
+    "unknown"
+}
+pub fn SESSION_PANE() -> &'static str {
+    "Session"
+}
+pub fn THOUGHT() -> &'static str {
+    "thinking"
+}
+pub fn PLAN() -> &'static str {
+    "Plan"
+}
 /// The line that stands for the oldest entries of a long transcript, dropped to keep it bounded.
 pub fn history_trimmed(count: usize) -> String {
     format!("{count} older entries dropped")
 }
 
-pub const FOLLOW_END: &str = "Jump to the end";
+pub fn FOLLOW_END() -> &'static str {
+    "Jump to the end"
+}
 /// The pane's input box, its Send button and its Stop button.
-pub const SESSION_INPUT: &str = "Message to the agent";
-pub const SEND: &str = "Send";
-pub const STOP: &str = "Stop";
+pub fn SESSION_INPUT() -> &'static str {
+    "Message to the agent"
+}
+pub fn SEND() -> &'static str {
+    "Send"
+}
+pub fn STOP() -> &'static str {
+    "Stop"
+}
 /// The permission box: its name for assistive technology and the line saying what the agent asks.
-pub const PERMISSION_BOX: &str = "Permission request";
+pub fn PERMISSION_BOX() -> &'static str {
+    "Permission request"
+}
 
 /// What the permission box says: the request and how many wait behind it.
 pub fn permission_ask(title: &str, queued: usize) -> String {
@@ -1218,7 +1605,9 @@ pub fn guard_asks(name: &str, message: &str) -> String {
 }
 
 /// The permission box's "Always" button (T8 done-when 12).
-pub const PERMISSION_ALWAYS: &str = "Always";
+pub fn PERMISSION_ALWAYS() -> &'static str {
+    "Always"
+}
 
 /// What the "Always" button does, for screen readers: the rule it adds.
 pub fn permission_always(rule: &str) -> String {
@@ -1281,7 +1670,9 @@ pub fn permission_option(number: usize, name: &str) -> String {
         name.to_owned()
     }
 }
-pub const TURN_RUNNING: &str = "Working; Send waits for the turn to end";
+pub fn TURN_RUNNING() -> &'static str {
+    "Working; Send waits for the turn to end"
+}
 
 /// The neutral tag of a tool call's kind.
 pub const fn tool_kind(kind: gvade_core::agent::acp::ToolKind) -> &'static str {
@@ -1342,9 +1733,15 @@ pub fn close_confirm(name: &str, running: usize) -> String {
     };
     format!("Close {name}? {what}; closing ends it. Worktrees and branches stay.")
 }
-pub const CLOSE_CONFIRM_DIALOG: &str = "Close workspace?";
-pub const CLOSE_YES: &str = "Yes, close";
-pub const CLOSE_NO: &str = "No, keep it";
+pub fn CLOSE_CONFIRM_DIALOG() -> &'static str {
+    "Close workspace?"
+}
+pub fn CLOSE_YES() -> &'static str {
+    "Yes, close"
+}
+pub fn CLOSE_NO() -> &'static str {
+    "No, keep it"
+}
 
 /// The exit confirmation: the same ask as closing a workspace, over every open one.
 pub fn exit_confirm(running: usize) -> String {
@@ -1359,28 +1756,57 @@ pub fn exit_confirm(running: usize) -> String {
         gvade_core::app_name()
     )
 }
-pub const EXIT_CONFIRM_DIALOG: &str = "Exit?";
-pub const EXIT_YES: &str = "Yes, exit";
-pub const EXIT_NO: &str = "No, stay";
+pub fn EXIT_CONFIRM_DIALOG() -> &'static str {
+    "Exit?"
+}
+pub fn EXIT_YES() -> &'static str {
+    "Yes, exit"
+}
+pub fn EXIT_NO() -> &'static str {
+    "No, stay"
+}
 
 // The trust dialog (T8 done-when 10).
-pub const TRUST_DIALOG: &str = "Trust this workspace?";
-pub const TRUST_NOT_TRUSTED: &str = "The agents read these files of the workspace and may run what they name. No session starts here until you trust them.";
+pub fn TRUST_DIALOG() -> &'static str {
+    "Trust this workspace?"
+}
+pub fn TRUST_NOT_TRUSTED() -> &'static str {
+    "The agents read these files of the workspace and may run what they name. No session starts here until you trust them."
+}
 /// What the dialog says of git (Q-284): what runs with git operations and the check, and what the list cannot cover.
-pub const TRUST_GIT: &str = "Git operations and the check also run the repo's hooks and the check's commands (build scripts, tests); those commands cannot be hashed, so trusting the workspace trusts them too. No git operation other than status, branches and diffs runs here until you trust it.";
-pub const TRUST_GATE_OFF: &str = "there is no trust gate, so no git operation runs here";
-pub const TRUST_CHANGED: &str = "These files changed since you trusted this workspace. No session starts here until you trust them again.";
-pub const TRUST_NO_FILES: &str = "No agent file was found in the workspace.";
-pub const TRUST_GONE: &str = "Gone since you trusted it";
-pub const TRUST_WORKTREE: &str =
-    "In the session's worktree (checked out from HEAD, where the agent runs)";
-pub const TRUST_ACCEPT: &str = "Trust and start";
-pub const TRUST_CANCELLED: &str = "Not started: the workspace was not trusted.";
-pub const TRUST_BUSY: &str = "Not started: another trust question is open.";
-pub const TRUST_NO_CONFIG: &str =
-    "Not started: there is no config folder to keep the trusted workspaces in.";
-pub const TRUST_NO_HOME: &str =
-    "Not started: the home folder, whose agent settings the trust check reads, is unknown.";
+pub fn TRUST_GIT() -> &'static str {
+    "Git operations and the check also run the repo's hooks and the check's commands (build scripts, tests); those commands cannot be hashed, so trusting the workspace trusts them too. No git operation other than status, branches and diffs runs here until you trust it."
+}
+pub fn TRUST_GATE_OFF() -> &'static str {
+    "there is no trust gate, so no git operation runs here"
+}
+pub fn TRUST_CHANGED() -> &'static str {
+    "These files changed since you trusted this workspace. No session starts here until you trust them again."
+}
+pub fn TRUST_NO_FILES() -> &'static str {
+    "No agent file was found in the workspace."
+}
+pub fn TRUST_GONE() -> &'static str {
+    "Gone since you trusted it"
+}
+pub fn TRUST_WORKTREE() -> &'static str {
+    "In the session's worktree (checked out from HEAD, where the agent runs)"
+}
+pub fn TRUST_ACCEPT() -> &'static str {
+    "Trust and start"
+}
+pub fn TRUST_CANCELLED() -> &'static str {
+    "Not started: the workspace was not trusted."
+}
+pub fn TRUST_BUSY() -> &'static str {
+    "Not started: another trust question is open."
+}
+pub fn TRUST_NO_CONFIG() -> &'static str {
+    "Not started: there is no config folder to keep the trusted workspaces in."
+}
+pub fn TRUST_NO_HOME() -> &'static str {
+    "Not started: the home folder, whose agent settings the trust check reads, is unknown."
+}
 
 /// The workspace the trust dialog is about.
 pub fn trust_workspace(workspace: &std::path::Path) -> String {
@@ -1414,13 +1840,27 @@ pub fn trust_file_unusable(error: &gvade_core::trust::TrustError) -> String {
 }
 
 /// The session pane's tabs (T9 done-when 10): their names and how assistive technology hears the one shown.
-pub const TRANSCRIPT_TAB: &str = "Transcript";
-pub const CHANGES_TAB: &str = "Changes";
-pub const HISTORY_TAB: &str = "History";
-pub const HISTORY_BACK: &str = "Back to the history";
-pub const HISTORY_LOADING: &str = "Reading the stored sessions…";
-pub const HISTORY_EMPTY: &str = "No stored sessions yet";
-pub const HISTORY_NO_SPEND: &str = "—";
+pub fn TRANSCRIPT_TAB() -> &'static str {
+    "Transcript"
+}
+pub fn CHANGES_TAB() -> &'static str {
+    "Changes"
+}
+pub fn HISTORY_TAB() -> &'static str {
+    "History"
+}
+pub fn HISTORY_BACK() -> &'static str {
+    "Back to the history"
+}
+pub fn HISTORY_LOADING() -> &'static str {
+    "Reading the stored sessions…"
+}
+pub fn HISTORY_EMPTY() -> &'static str {
+    "No stored sessions yet"
+}
+pub fn HISTORY_NO_SPEND() -> &'static str {
+    "—"
+}
 pub fn history_tokens(n: u64) -> String {
     format!("{n} tokens")
 }
@@ -1434,7 +1874,9 @@ pub fn history_open(id: &str) -> String {
     format!("Open stored session {id}")
 }
 /// The mark before the name of the tab shown, so it is not told by colour alone.
-pub const TAB_SHOWN: &str = "▸";
+pub fn TAB_SHOWN() -> &'static str {
+    "▸"
+}
 pub fn tab_name(name: &str, shown: bool) -> String {
     if shown {
         format!("{name} tab, shown")
@@ -1444,47 +1886,106 @@ pub fn tab_name(name: &str, shown: bool) -> String {
 }
 
 /// The Changes tab: its regions, its sections and what it says while it reads or when it cannot.
-pub const CHANGED_FILES: &str = "Changed files";
-pub const DIFF: &str = "Diff";
-pub const UNCOMMITTED_CHANGES: &str = "Uncommitted changes";
-pub const SESSION_COMMITS: &str = "Session commits";
-pub const NO_UNCOMMITTED: &str = "Nothing uncommitted";
-pub const NO_SESSION_COMMITS: &str = "No commits in this session yet";
-pub const CHANGES_LOADING: &str = "Reading the changes…";
-pub const NO_FILE_SELECTED: &str = "Pick a file to see its diff";
-pub const NO_TEXT_CHANGE: &str = "No change in the content";
-pub const SHOW_ANYWAY: &str = "Show anyway";
-pub const CONFLICTED: &str = "Conflicted: resolve the conflict to see its hunks";
-pub const NO_LONGER_CHANGED: &str = "This file is no longer changed; refresh the tab";
+pub fn CHANGED_FILES() -> &'static str {
+    "Changed files"
+}
+pub fn DIFF() -> &'static str {
+    "Diff"
+}
+pub fn UNCOMMITTED_CHANGES() -> &'static str {
+    "Uncommitted changes"
+}
+pub fn SESSION_COMMITS() -> &'static str {
+    "Session commits"
+}
+pub fn NO_UNCOMMITTED() -> &'static str {
+    "Nothing uncommitted"
+}
+pub fn NO_SESSION_COMMITS() -> &'static str {
+    "No commits in this session yet"
+}
+pub fn CHANGES_LOADING() -> &'static str {
+    "Reading the changes…"
+}
+pub fn NO_FILE_SELECTED() -> &'static str {
+    "Pick a file to see its diff"
+}
+pub fn NO_TEXT_CHANGE() -> &'static str {
+    "No change in the content"
+}
+pub fn SHOW_ANYWAY() -> &'static str {
+    "Show anyway"
+}
+pub fn CONFLICTED() -> &'static str {
+    "Conflicted: resolve the conflict to see its hunks"
+}
+pub fn NO_LONGER_CHANGED() -> &'static str {
+    "This file is no longer changed; refresh the tab"
+}
 /// The glyph and the word of an accepted hunk (in the index), never told by colour alone.
-pub const HUNK_ACCEPTED: &str = "✓ accepted";
-pub const NO_NEWLINE: &str = "\\ No newline at end of file";
+pub fn HUNK_ACCEPTED() -> &'static str {
+    "✓ accepted"
+}
+pub fn NO_NEWLINE() -> &'static str {
+    "\\ No newline at end of file"
+}
 
-pub const ACCEPT: &str = "Accept";
-pub const TAKE_BACK: &str = "Take back";
-pub const REJECT: &str = "Reject";
-pub const UNDO_REJECT: &str = "Undo reject";
-pub const CHANGES_REMOVING: &str =
-    "Accept, reject, undo and commit wait: the session's worktree is being removed";
-pub const CHANGES_BLOCKED: &str = "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)";
-pub const CHANGES_BLOCKED_BY_JOB: &str =
-    "Accept, reject, undo and commit wait: a git job is running in this workspace";
+pub fn ACCEPT() -> &'static str {
+    "Accept"
+}
+pub fn TAKE_BACK() -> &'static str {
+    "Take back"
+}
+pub fn REJECT() -> &'static str {
+    "Reject"
+}
+pub fn UNDO_REJECT() -> &'static str {
+    "Undo reject"
+}
+pub fn CHANGES_REMOVING() -> &'static str {
+    "Accept, reject, undo and commit wait: the session's worktree is being removed"
+}
+pub fn CHANGES_BLOCKED() -> &'static str {
+    "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)"
+}
+pub fn CHANGES_BLOCKED_BY_JOB() -> &'static str {
+    "Accept, reject, undo and commit wait: a git job is running in this workspace"
+}
 /// Why a git job is refused while an action on the workspace's changes runs in the same checkout.
-pub const GIT_WAITS_CHANGES: &str =
-    "An accept, reject, undo or commit is running in this workspace; try again when it ends";
+pub fn GIT_WAITS_CHANGES() -> &'static str {
+    "An accept, reject, undo or commit is running in this workspace; try again when it ends"
+}
 
 /// The commit box of the Changes tab (T9 done-when 13).
-pub const COMMIT_BOX: &str = "Commit box";
-pub const COMMIT_MESSAGE: &str = "Commit message";
-pub const COMMIT: &str = "Commit";
+pub fn COMMIT_BOX() -> &'static str {
+    "Commit box"
+}
+pub fn COMMIT_MESSAGE() -> &'static str {
+    "Commit message"
+}
+pub fn COMMIT() -> &'static str {
+    "Commit"
+}
 /// The Commit button for assistive technology.
-pub const COMMIT_NAME: &str = "Commit accepted files";
-pub const COMMITTING: &str = "Committing…";
-pub const COMMIT_NOTHING: &str = "Nothing accepted: accept a file or hunk to commit it";
-pub const COMMIT_BLANK: &str = "Write a message to commit";
-pub const COMMIT_OUTPUT: &str = "Why the commit failed";
+pub fn COMMIT_NAME() -> &'static str {
+    "Commit accepted files"
+}
+pub fn COMMITTING() -> &'static str {
+    "Committing…"
+}
+pub fn COMMIT_NOTHING() -> &'static str {
+    "Nothing accepted: accept a file or hunk to commit it"
+}
+pub fn COMMIT_BLANK() -> &'static str {
+    "Write a message to commit"
+}
+pub fn COMMIT_OUTPUT() -> &'static str {
+    "Why the commit failed"
+}
 /// What stands for the start of an output too long to show whole.
-pub const OUTPUT_CUT: &str = "(the start of the output is left out)\n";
+pub fn OUTPUT_CUT() -> &'static str {
+    "(the start of the output is left out)\n"
+}
 
 pub fn accepted_files(count: usize) -> String {
     match count {
@@ -1604,32 +2105,70 @@ pub fn commits_from_merge_base(gone: bool) -> &'static str {
 }
 
 // The create form of the Pull requests view (T12 B4).
-pub const PULL_NEW: &str = "New pull request";
-pub const PULL_NEW_NAME: &str = "Open the form for a new pull request";
-pub const PULL_FORM: &str = "New pull request form";
-pub const PULL_FORM_TITLE: &str = "Title";
-pub const PULL_FORM_BODY: &str = "Description";
-pub const PULL_FORM_BASE: &str = "Base branch";
-pub const PULL_FORM_DRAFT: &str = "Draft pull request";
-pub const PULL_FORM_BACK: &str = "Back";
-pub const PULL_FORM_CREATE: &str = "Create";
-pub const PULL_FORM_CREATE_NAME: &str = "Create the pull request";
-pub const PULL_FORM_PUSH_NAME: &str = "Push the branch";
-pub const PULL_FORM_TRUST_NAME: &str = "Trust the workspace";
-pub const PULL_FORM_CREATING: &str = "Creating the pull request\u{2026}";
-pub const PULL_FORM_PREFILLING: &str = "Reading the branch\u{2026}";
-pub const PULL_FORM_CONFIRM: &str = "Confirm and create";
-pub const PULL_FORM_CANCEL_CONFIRM: &str = "Do not create";
-pub const PULL_FORM_TRUST: &str = "Trust this workspace\u{2026}";
-pub const PULL_FORM_PUSH: &str = "Push";
-pub const PULL_FORM_UNTRUSTED: &str =
-    "The workspace is not trusted: trust it before a pull request is created";
+pub fn PULL_NEW() -> &'static str {
+    "New pull request"
+}
+pub fn PULL_NEW_NAME() -> &'static str {
+    "Open the form for a new pull request"
+}
+pub fn PULL_FORM() -> &'static str {
+    "New pull request form"
+}
+pub fn PULL_FORM_TITLE() -> &'static str {
+    "Title"
+}
+pub fn PULL_FORM_BODY() -> &'static str {
+    "Description"
+}
+pub fn PULL_FORM_BASE() -> &'static str {
+    "Base branch"
+}
+pub fn PULL_FORM_DRAFT() -> &'static str {
+    "Draft pull request"
+}
+pub fn PULL_FORM_BACK() -> &'static str {
+    "Back"
+}
+pub fn PULL_FORM_CREATE() -> &'static str {
+    "Create"
+}
+pub fn PULL_FORM_CREATE_NAME() -> &'static str {
+    "Create the pull request"
+}
+pub fn PULL_FORM_PUSH_NAME() -> &'static str {
+    "Push the branch"
+}
+pub fn PULL_FORM_TRUST_NAME() -> &'static str {
+    "Trust the workspace"
+}
+pub fn PULL_FORM_CREATING() -> &'static str {
+    "Creating the pull request\u{2026}"
+}
+pub fn PULL_FORM_PREFILLING() -> &'static str {
+    "Reading the branch\u{2026}"
+}
+pub fn PULL_FORM_CONFIRM() -> &'static str {
+    "Confirm and create"
+}
+pub fn PULL_FORM_CANCEL_CONFIRM() -> &'static str {
+    "Do not create"
+}
+pub fn PULL_FORM_TRUST() -> &'static str {
+    "Trust this workspace\u{2026}"
+}
+pub fn PULL_FORM_PUSH() -> &'static str {
+    "Push"
+}
+pub fn PULL_FORM_UNTRUSTED() -> &'static str {
+    "The workspace is not trusted: trust it before a pull request is created"
+}
 
 /// The button of the draft box, ticked or not.
 pub fn pull_form_draft(on: bool) -> String {
     format!(
-        "{} {PULL_FORM_DRAFT}",
-        if on { "\u{2611}" } else { "\u{2610}" }
+        "{} {}",
+        if on { "\u{2611}" } else { "\u{2610}" },
+        PULL_FORM_DRAFT()
     )
 }
 
@@ -1642,8 +2181,9 @@ pub fn pull_form_unpushed(count: usize) -> String {
 }
 
 /// Why Create is disabled while the branch has no upstream of its own on `origin`.
-pub const PULL_FORM_NOT_PUSHED: &str =
-    "The branch is not on origin: push it before creating the pull request";
+pub fn PULL_FORM_NOT_PUSHED() -> &'static str {
+    "The branch is not on origin: push it before creating the pull request"
+}
 
 /// What a refusal or a failure of the creation says; nothing was created.
 pub fn pull_form_failed(why: &str) -> String {
@@ -1661,5 +2201,6 @@ pub fn pull_form_command(command: &str) -> String {
 }
 
 /// Said in the form when the checkout has no branch.
-pub const PULL_FORM_DETACHED: &str =
-    "No branch is checked out: switch to a branch to create a pull request";
+pub fn PULL_FORM_DETACHED() -> &'static str {
+    "No branch is checked out: switch to a branch to create a pull request"
+}

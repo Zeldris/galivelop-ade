@@ -71,9 +71,9 @@ impl Component for WorkflowBand {
         let trusted = open.git.as_ref().is_some_and(|git| git.trusted);
         let running = open.actions.running.is_some();
         let reason = if !trusted {
-            Some(strings::TRUST_FIRST.to_owned())
+            Some(strings::TRUST_FIRST().to_owned())
         } else if running {
-            Some(strings::GIT_JOB_RUNNING.to_owned())
+            Some(strings::GIT_JOB_RUNNING().to_owned())
         } else {
             None
         };
@@ -91,14 +91,14 @@ impl Component for WorkflowBand {
 
         let text = summary(card);
         let text = if text.is_empty() {
-            strings::BAND_EMPTY.to_string()
+            strings::BAND_EMPTY().to_string()
         } else {
             text
         };
         let toggle = if band_open {
-            strings::BAND_FOLD
+            strings::BAND_FOLD()
         } else {
-            strings::BAND_OPEN
+            strings::BAND_OPEN()
         };
         let line = rect()
             .width(Size::fill())
@@ -117,7 +117,7 @@ impl Component for WorkflowBand {
                     .child(text_line(text, LETRA_85, OSCURO.tinta).width(Size::fill())),
             )
             .child(
-                action(strings::RUN_CHECK, move || {
+                action(strings::RUN_CHECK(), move || {
                     model.write().run_git(GitAction::Check)
                 })
                 .disabled(blocked),
@@ -146,7 +146,7 @@ impl Component for WorkflowBand {
         let taken = OBJETIVO_TACTIL + if checked_shown { RESULT_HEIGHT } else { 0. };
         let room = (height / 2. - taken).max(0.);
         let details = band_open.then(|| {
-            rect().a11y_alt(strings::BAND_DETAILS).child(
+            rect().a11y_alt(strings::BAND_DETAILS()).child(
                 // brand: allowed, Freya's scroll with a scrollbar of our own, as tall as its content up to the room
                 ScrollView::new()
                     .scrollbar(scrollbar)
@@ -183,10 +183,10 @@ impl Component for Details {
     fn render(&self) -> impl IntoElement {
         let card = &self.card;
         let known = [
-            (strings::TASK, &card.task),
-            (strings::NEXT_STEP, &card.next_step),
-            (strings::CHECK, &card.check),
-            (strings::LAST_STABLE_POINT, &card.last_stable_point),
+            (strings::TASK(), &card.task),
+            (strings::NEXT_STEP(), &card.next_step),
+            (strings::CHECK(), &card.check),
+            (strings::LAST_STABLE_POINT(), &card.last_stable_point),
         ];
         let mut body = rect()
             .width(Size::fill())
@@ -201,7 +201,7 @@ impl Component for Details {
             body = body.child(field(row.label.clone(), row.value.clone()));
         }
         if !card.branch_rows.is_empty() {
-            body = body.child(title(strings::BRANCHES));
+            body = body.child(title(strings::BRANCHES()));
         }
         for row in &card.branch_rows {
             body = body.child(field(
@@ -210,7 +210,7 @@ impl Component for Details {
             ));
         }
         if !card.open_questions.is_empty() {
-            body = body.child(title(strings::OPEN_QUESTIONS));
+            body = body.child(title(strings::OPEN_QUESTIONS()));
         }
         if !card.open_questions.is_empty() {
             // Keyed, so that what is typed in a field stays with its question and its workspace.
@@ -239,7 +239,7 @@ impl Component for Details {
             body = body.child(questions);
         }
         if !card.notices.is_empty() {
-            body = body.child(title(strings::NOTICES));
+            body = body.child(title(strings::NOTICES()));
         }
         for notice in &card.notices {
             let text = strings::workflow_notice(notice, &strings::one_line(&notice.path));
@@ -279,18 +279,18 @@ impl Component for Answers {
         let typed = use_state(String::new);
         let number = self.number;
         let [ok_root, enter_root, button_root] = [(); 3].map(|()| self.root.clone());
-        let ok = action(strings::ANSWER_OK, move || {
+        let ok = action(strings::ANSWER_OK(), move || {
             // The answer is the button's own word.
-            model.write().answer(&ok_root, number, strings::ANSWER_OK)
+            model.write().answer(&ok_root, number, strings::ANSWER_OK())
         })
         .named(strings::answer_ok(&self.id))
         .disabled(self.busy);
-        let free = text_field(strings::ANSWER_FIELD, typed, move |text| {
+        let free = text_field(strings::ANSWER_FIELD(), typed, move |text| {
             model.write().answer(&enter_root, number, &text)
         })
         .named(strings::answer_field(&self.id))
         .disabled(self.busy);
-        let send = action(strings::ANSWER, move || {
+        let send = action(strings::ANSWER(), move || {
             let text = typed.peek().clone();
             model.write().answer(&button_root, number, &text)
         })

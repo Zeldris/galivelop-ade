@@ -232,7 +232,7 @@ fn press_enter(runner: &mut TestingRunner) {
 }
 
 fn in_workspace(runner: &TestingRunner) -> bool {
-    !named(runner, strings::FILE_VIEW).is_empty()
+    !named(runner, strings::FILE_VIEW()).is_empty()
 }
 
 fn colour(token: tokens::Rgba) -> Color {
@@ -277,8 +277,8 @@ fn the_welcome_screen_shows_at_start_with_nothing_open() {
     let place = place();
     place.recent(&place.repo("work", "project"));
     let runner = start(&place, &Dialog::default());
-    assert!(shows(&runner, strings::RECENT));
-    assert!(shows(&runner, strings::OPEN_FOLDER));
+    assert!(shows(&runner, strings::RECENT()));
+    assert!(shows(&runner, strings::OPEN_FOLDER()));
     assert!(shows(&runner, "project"));
     assert!(!in_workspace(&runner));
 }
@@ -304,9 +304,9 @@ fn closing_the_last_workspace_shows_the_welcome_screen() {
         }
     };
     let mut runner = window(probe, SIZE, 1.);
-    assert!(!shows(&runner, strings::RECENT));
+    assert!(!shows(&runner, strings::RECENT()));
     click_text(&mut runner, "close it");
-    assert!(shows(&runner, strings::RECENT));
+    assert!(shows(&runner, strings::RECENT()));
     assert!(shows(&runner, "project"));
 }
 
@@ -324,7 +324,7 @@ fn recent_comes_first_then_one_section_per_folder_without_repeating_a_repo() {
         shows(runner, "beta") && shows(runner, "gamma")
     });
     let top = |text: &str| labels(&runner, text)[0].0.top;
-    assert!(top(strings::RECENT) < top("alpha"));
+    assert!(top(strings::RECENT()) < top("alpha"));
     assert!(top("alpha") < top(&strings::repos_in(&one)));
     assert!(top(&strings::repos_in(&one)) < top("beta"));
     assert!(top("beta") < top(&strings::repos_in(&two)));
@@ -351,9 +351,9 @@ fn a_listed_repo_shows_its_branch_and_age_and_the_workflow_mark_shows_when_used(
     wait(&mut runner, "the listing", |runner| shows(runner, "plain"));
     assert!(shows(&runner, "topic"));
     assert!(shows(&runner, "3 days ago"));
-    assert_eq!(count(&runner, strings::WORKFLOW), 1);
+    assert_eq!(count(&runner, strings::WORKFLOW()), 1);
     // The mark belongs to the recent entry, above the section of the folder.
-    let mark = labels(&runner, strings::WORKFLOW)[0].0;
+    let mark = labels(&runner, strings::WORKFLOW())[0].0;
     assert!(mark.top < labels(&runner, "plain")[0].0.top);
 }
 
@@ -366,26 +366,26 @@ fn the_first_run_button_adds_a_repos_folder_and_each_section_adds_and_removes() 
     let two = place.path().join("two");
     let dialog = Dialog::default();
     let mut runner = start(&place, &dialog);
-    assert_eq!(count(&runner, strings::ADD_REPOS_FOLDER), 1);
+    assert_eq!(count(&runner, strings::ADD_REPOS_FOLDER()), 1);
 
     dialog.answer(Some(&one));
-    click_text(&mut runner, strings::ADD_REPOS_FOLDER);
+    click_text(&mut runner, strings::ADD_REPOS_FOLDER());
     wait(&mut runner, "the listing", |runner| shows(runner, "alpha"));
     assert_eq!(place.saved().repos_folders(), std::slice::from_ref(&one));
 
     // The only add button left is the one in the section header.
-    assert_eq!(count(&runner, strings::ADD_REPOS_FOLDER), 1);
-    let add = labels(&runner, strings::ADD_REPOS_FOLDER)[0].0;
-    assert!(add.top > labels(&runner, strings::RECENT)[0].0.bottom);
+    assert_eq!(count(&runner, strings::ADD_REPOS_FOLDER()), 1);
+    let add = labels(&runner, strings::ADD_REPOS_FOLDER())[0].0;
+    assert!(add.top > labels(&runner, strings::RECENT())[0].0.bottom);
     assert!(add.bottom < labels(&runner, "alpha")[0].0.top);
     dialog.answer(Some(&two));
-    click_text(&mut runner, strings::ADD_REPOS_FOLDER);
+    click_text(&mut runner, strings::ADD_REPOS_FOLDER());
     wait(&mut runner, "the second listing", |runner| {
         shows(runner, "beta")
     });
-    assert_eq!(count(&runner, strings::ADD_REPOS_FOLDER), 2);
+    assert_eq!(count(&runner, strings::ADD_REPOS_FOLDER()), 2);
 
-    click_text(&mut runner, strings::REMOVE_REPOS_FOLDER);
+    click_text(&mut runner, strings::REMOVE_REPOS_FOLDER());
     assert!(!shows(&runner, &strings::repos_in(&one)));
     assert!(!shows(&runner, "alpha"));
     assert!(shows(&runner, "beta"));
@@ -399,10 +399,10 @@ fn open_folder_opens_what_the_dialog_answers() {
     let dialog = Dialog::default();
     let mut runner = start(&place, &dialog);
     dialog.answer(None);
-    click_text(&mut runner, strings::OPEN_FOLDER);
+    click_text(&mut runner, strings::OPEN_FOLDER());
     assert!(!in_workspace(&runner));
     dialog.answer(Some(&root));
-    click_text(&mut runner, strings::OPEN_FOLDER);
+    click_text(&mut runner, strings::OPEN_FOLDER());
     wait(&mut runner, "the workspace", in_workspace);
     assert_eq!(place.saved().open_workspaces(), [root]);
 }
@@ -413,8 +413,8 @@ fn an_unanswered_dialog_leaves_the_screen_working() {
     place.recent(&place.repo("work", "alpha"));
     place.recent(&place.repo("work", "beta"));
     let mut runner = start(&place, &Dialog::default());
-    click_text(&mut runner, strings::OPEN_FOLDER);
-    type_in(&mut runner, strings::FILTER_FIELD, "alp", false);
+    click_text(&mut runner, strings::OPEN_FOLDER());
+    type_in(&mut runner, strings::FILTER_FIELD(), "alp", false);
     assert!(shows(&runner, "alpha"));
     assert!(!shows(&runner, "beta"));
 }
@@ -427,23 +427,23 @@ fn the_path_field_opens_and_its_failure_is_a_notice_that_can_be_dismissed() {
     let mut runner = start(&place, &Dialog::default());
     type_in(
         &mut runner,
-        strings::PATH_FIELD,
+        strings::PATH_FIELD(),
         &nowhere.to_string_lossy(),
         true,
     );
     let notice = strings::path_not_found(&nowhere);
     assert!(shows(&runner, &notice));
-    click_text(&mut runner, strings::DISMISS);
+    click_text(&mut runner, strings::DISMISS());
     assert!(!shows(&runner, &notice));
 
     let mut runner = start(&place, &Dialog::default());
     type_in(
         &mut runner,
-        strings::PATH_FIELD,
+        strings::PATH_FIELD(),
         &root.to_string_lossy(),
         false,
     );
-    click_text(&mut runner, strings::OPEN);
+    click_text(&mut runner, strings::OPEN());
     wait(&mut runner, "the workspace", in_workspace);
 }
 
@@ -457,13 +457,13 @@ fn a_notice_of_the_load_is_shown_and_dismissed() {
         runner
             .find(|_, element| {
                 Label::try_downcast(element)
-                    .filter(|label| label.text.starts_with(strings::STATE_SET_ASIDE))
+                    .filter(|label| label.text.starts_with(strings::STATE_SET_ASIDE()))
                     .map(|_| ())
             })
             .is_some()
     };
     assert!(set_aside(&runner));
-    click_text(&mut runner, strings::DISMISS);
+    click_text(&mut runner, strings::DISMISS());
     assert!(!set_aside(&runner));
 }
 
@@ -477,11 +477,11 @@ fn the_filter_narrows_the_lists_and_enter_opens_a_single_match() {
     let mut runner = start(&place, &Dialog::default());
     wait(&mut runner, "the listing", |runner| shows(runner, "banana"));
     // Two match: Enter opens nothing.
-    type_in(&mut runner, strings::FILTER_FIELD, "ap", true);
+    type_in(&mut runner, strings::FILTER_FIELD(), "ap", true);
     assert!(!shows(&runner, "banana"));
     assert!(shows(&runner, "apple") && shows(&runner, "apricot"));
     assert!(!in_workspace(&runner));
-    type_in(&mut runner, strings::FILTER_FIELD, "r", false);
+    type_in(&mut runner, strings::FILTER_FIELD(), "r", false);
     assert!(!shows(&runner, "apple"));
     press_enter(&mut runner);
     wait(&mut runner, "the workspace", in_workspace);
@@ -508,15 +508,15 @@ fn a_missing_recent_entry_is_dimmed_and_can_be_removed() {
     fs::remove_dir_all(&gone).expect("removed");
     let mut runner = start(&place, &Dialog::default());
     wait(&mut runner, "the mark", |runner| {
-        shows(runner, strings::MISSING)
+        shows(runner, strings::MISSING())
     });
     let dimmed = Some(Fill::Color(colour(tokens::OSCURO.texto_3)));
     assert_eq!(labels(&runner, "gone")[0].1, dimmed);
     assert_ne!(labels(&runner, "here")[0].1, dimmed);
-    assert_eq!(count(&runner, strings::REMOVE), 1);
+    assert_eq!(count(&runner, strings::REMOVE()), 1);
     click_text(&mut runner, "gone");
     assert!(!in_workspace(&runner));
-    click_text(&mut runner, strings::REMOVE);
+    click_text(&mut runner, strings::REMOVE());
     assert!(!shows(&runner, "gone"));
     assert_eq!(place.saved().recent().len(), 1);
 }
@@ -556,12 +556,12 @@ fn at_the_minimum_window_and_scale_2_nothing_is_cut_and_the_screen_scrolls() {
         );
     }
     let controls = [
-        strings::OPEN_FOLDER,
-        strings::OPEN,
-        strings::ADD_REPOS_FOLDER,
-        strings::REMOVE_REPOS_FOLDER,
-        strings::PATH_FIELD,
-        strings::FILTER_FIELD,
+        strings::OPEN_FOLDER(),
+        strings::OPEN(),
+        strings::ADD_REPOS_FOLDER(),
+        strings::REMOVE_REPOS_FOLDER(),
+        strings::PATH_FIELD(),
+        strings::FILTER_FIELD(),
         &long,
         "repo-11",
     ];
@@ -664,7 +664,7 @@ fn outline(runner: &TestingRunner, name: &str) -> (f32, Color) {
 fn the_cursor_of_a_field_stays_visible_across_time() {
     let place = place();
     let mut runner = start(&place, &Dialog::default());
-    type_in(&mut runner, strings::FILTER_FIELD, "abc", false);
+    type_in(&mut runner, strings::FILTER_FIELD(), "abc", false);
     // Long enough for a blink to start, and to go and come back.
     for step in 0..60 {
         runner.poll(Duration::from_millis(10), Duration::from_millis(50));
@@ -683,7 +683,7 @@ fn the_cursor_of_a_field_stays_visible_across_time() {
 fn a_selection_in_a_field_is_painted_from_a_token_and_typing_replaces_it() {
     let place = place();
     let mut runner = start(&place, &Dialog::default());
-    type_in(&mut runner, strings::FILTER_FIELD, "abc", false);
+    type_in(&mut runner, strings::FILTER_FIELD(), "abc", false);
     press_with_control(&mut runner, "a");
     let field = typed(&runner, "abc");
     assert_eq!(field.selected, vec![(0, 3)]);
@@ -700,7 +700,7 @@ fn a_selection_in_a_field_is_painted_from_a_token_and_typing_replaces_it() {
 fn a_field_is_a_touch_target_with_a_focus_outline_and_the_pointer_selects_in_it() {
     let place = place();
     let mut runner = start(&place, &Dialog::default());
-    let name = strings::FILTER_FIELD;
+    let name = strings::FILTER_FIELD();
     let bounds = named(&runner, name)[0];
     assert_eq!(bounds.bottom - bounds.top, tokens::OBJETIVO_TACTIL);
     let idle = (1., colour(tokens::OSCURO.borde_campo));
@@ -729,12 +729,12 @@ fn a_field_is_a_touch_target_with_a_focus_outline_and_the_pointer_selects_in_it(
 fn a_field_keeps_the_end_of_a_long_text_in_sight() {
     let place = place();
     let mut runner = start(&place, &Dialog::default());
-    type_in(&mut runner, strings::PATH_FIELD, "abc", false);
+    type_in(&mut runner, strings::PATH_FIELD(), "abc", false);
     settle(&mut runner);
     let long = "m".repeat(200);
     runner.write_text(&long);
     settle(&mut runner);
-    let shown = named(&runner, strings::PATH_FIELD)[0];
+    let shown = named(&runner, strings::PATH_FIELD())[0];
     let text = typed(&runner, &format!("abc{long}")).area;
     assert!(text.left < shown.left, "{text:?} {shown:?}");
     assert!(text.right <= shown.right + 1., "{text:?} {shown:?}");
