@@ -2935,3 +2935,31 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: Sí: git config core.hooksPath .githooks (ahora es absoluta y las otras worktrees usan los hooks de este checkout)
 - Answer: ok
 - Answered: 2026-12-20
+
+## Q-327
+- Refs: T16
+- Status: open
+- Asked: 2026-12-20
+- Question: Disco al 89 % y target/ ocupa 67 GB (P-1wrxaf): ¿libero espacio antes de compilar en release para T16?
+- Recommendation: Sí: borrar target/pre-push (25 GB, el pre-push lo rehace) y podar en target/debug/build los gvade* de días anteriores; no tocar la worktree del spike hasta cerrar T16
+
+## Q-328
+- Refs: T16
+- Status: open
+- Asked: 2026-12-20
+- Question: ¿Qué dispara una release? a) etiqueta v* empujada, b) a mano (workflow_dispatch), c) las dos
+- Recommendation: a: workflow release.yml que se dispara al empujar una etiqueta v* (p. ej. v0.1.0), reutiliza check.yml y publica un borrador de release
+
+## Q-329
+- Refs: T16
+- Status: open
+- Asked: 2026-12-20
+- Question: ¿Qué paquetes lleva la release de 0.1? a) .tar.gz Linux + .zip Windows + SHA256SUMS, b) además AppImage, c) además instalador MSI/firma
+- Recommendation: a: Linux .tar.gz (binario + LICENSE) y Windows .zip (gvade.exe), con SHA256SUMS; sin firma de código ni instalador en 0.1
+
+## Q-330
+- Refs: T16
+- Status: open
+- Asked: 2026-12-20
+- Question: ¿Dónde se comprueba el límite de 180 MB en reposo? a) medición local en la Deck con la herramienta + tamaño en CI, b) también en CI con un compositor sin pantalla
+- Recommendation: a: la RAM en reposo (límite 180 MB) se mide en la Steam Deck con tools/measure; en CI solo el tamaño del binario (límite 50 MB) falla la build
