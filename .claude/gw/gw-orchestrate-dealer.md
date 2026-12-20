@@ -41,6 +41,9 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
   question's fix or a second group into a chunk**; it becomes its own chunk (Q-244). T11 workers still ran to 88, 62,
   58 and 43 calls (~17M): split a chunk into two briefs before dealing it, each with a single done-when group, and
   inline that group in the brief so the worker does not reread the task record.
+  **A catalogue sweep (translating or rewording a long file such as `strings.rs`) goes at most ~75 functions per
+  chunk**, and the brief says "at 30 calls, commit and stop, reporting what is left": T15 chunk 1 ran 59 calls,
+  3.36M input, a third of the task's spend (T15 retro, P1).
 - **Workers wait without polling:** each brief says "run `check.sh` and `tests-for` in the foreground with a `timeout`
   of 600000 when they fit; otherwise one `Monitor` with an `until` loop; never an empty wait (`sleep 1; echo
   waiting`)". T7 workers made 89 `Monitor` calls, each paying the whole context (about 5M; T7 retro).

@@ -117,6 +117,7 @@ Several agents and sessions side by side.
 - macOS.
 - Steam Deck game mode and gamepad.
 - Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
+- T48, after `0.1` (sweep, T15 retro P3): clear the `strings.rs` minors of `docs/records/pending.md`: singular arm of `history_trimmed` / `history_lines_skipped`, `session_cost` decimals and unit, the forced-remove "detached HEAD" text, the `cleanup_stale` listing scope, hardcoded text in `model.rs` and `StartError`, and text built in views (`session_pane.rs`, `changes.rs`) instead of `strings.rs`. All seven chosen by the person (2026-12-20).
 - T47, before `1.0.0`: a version for accessibility and a clearer, more visual-friendly interface; the person found the session pane hard to follow (2026-12-19). Not started: the interface stays as it is until then.
 
 ### Moved out of `0.1` (2026-12-17)

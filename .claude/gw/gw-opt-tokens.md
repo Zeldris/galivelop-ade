@@ -66,3 +66,6 @@ the workflow once; from then on it belongs to the project.
 - 2026-12-16, T10 (7 sessions on `t10-terminal`, design to phase 1): main 503 calls, 43.4M input, average context
   82-94k, ceilings 102-117k, ~6 compactions (budget 1); subagents 28 logs, 570 calls, 28.4M. Workers 31-61 calls; three
   nested `/code-review` forks, 2.35M. Retro `docs/records/retro-2026-12-16-t10.md`.
+- 2026-12-20, T15 (`3c682abf`, whole task): main 71 calls, 5.73M input, average context 80.6k, ceiling 107k, no
+  compaction; subagents 86 calls, 4.21M (one translation worker 59 calls, 3.36M); total 9.93M. Retro
+  `docs/records/retro-2026-12-20-t15.md`.
