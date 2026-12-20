@@ -118,6 +118,7 @@ Several agents and sessions side by side.
 - Steam Deck game mode and gamepad.
 - Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
 - T48, after `0.1` (sweep, T15 retro P3): clear the `strings.rs` minors of `docs/records/pending.md`: singular arm of `history_trimmed` / `history_lines_skipped`, `session_cost` decimals and unit, the forced-remove "detached HEAD" text, the `cleanup_stale` listing scope, hardcoded text in `model.rs` and `StartError`, and text built in views (`session_pane.rs`, `changes.rs`) instead of `strings.rs`. All seven chosen by the person (2026-12-20).
+- T49, after `0.1` (sweep, T16 retro P3): clear the T16 minors of `docs/records/pending.md`: `tools/measure.py` (`ProcessLookupError` in `finally` when the binary exits early; `--runs 0` must be a usage error), `release.yml` (`-rc` tags as `--prerelease`, a re-run when the draft exists), the release runner pinned to `ubuntu-24.04` (glibc ≤ SteamOS 2.43) and `#![windows_subsystem = "windows"]` for release builds
 - T47, before `1.0.0`: a version for accessibility and a clearer, more visual-friendly interface; the person found the session pane hard to follow (2026-12-19). Not started: the interface stays as it is until then.
 
 ### Moved out of `0.1` (2026-12-17)

@@ -66,3 +66,22 @@ commands in PowerShell. Untested by hand: it is pending the Windows machine (Q-4
 The worktree where `pre-push` checks a commit other than the current clean tree builds in `target/pre-push` of the main
 checkout, apart from `target/debug`. A push of the current commit with a clean tree is checked in the main checkout
 itself: build nothing there meanwhile.
+
+`target/` grows without bound: each change gives the workspace crates a new build-script dir (153 for `gvade`, 42 GB,
+by T16) and `target/pre-push` adds its own copy. At each task close run `bash tools/prune-target.sh`: it removes
+`target/pre-push` and the `gvade`/`gvade-core` build-script dirs older than today.
+
+## Releases
+
+Push a tag `v*` (for example `git tag v0.1.0 && git push origin v0.1.0`). `.github/workflows/release.yml` runs the full
+check, builds `gvade` in release mode on `ubuntu-22.04` and `windows-latest`, fails if a binary is over 50 MB, and leaves
+a **draft** release with `gvade-<tag>-x86_64-linux.tar.gz`, `gvade-<tag>-x86_64-windows.zip` and `SHA256SUMS`.
+Publishing the draft is the person's step. Linux is built on ubuntu-22.04 (glibc 2.35) so the binary also runs on
+SteamOS; the `gvade-build` box links against a newer glibc and its binary does not.
+
+## Measuring
+
+`python3 tools/measure.py size <bin>` prints the binary size and exits 1 over 50 MB. `python3 tools/measure.py idle <bin>
+[--runs 5] [--idle 30] [--wayland-display NAME]` starts the binary with a throwaway `HOME`, reads the median PSS/RSS
+from `/proc/<pid>/smaps_rollup` and exits 1 over 180 MB (Linux only; run it on the Steam Deck, not in CI). Limits use
+decimal MB, as ADR 0006 does.

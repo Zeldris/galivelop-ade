@@ -2899,3 +2899,75 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) The button of the current branch says 'PR #n' and opens it instead of the create form; GitHub allows one open pull request per branch and base, so a second one to another base is made on the web. b) Allow a second one from the ADE when the base differs
 - Answer: a
 - Answered: 2026-12-16
+
+## Q-323
+- Refs:
+- Status: answered
+- Asked: 2026-12-20
+- Question: ¿Aplico apply.py --update de v0.11.0, que reescribe .claude/gw/scripts/ y .githooks/?
+- Recommendation: Sí: el run reemplaza 118 archivos del workflow (scripts, skills, hooks, check.yml); settings.json no se toca
+- Answer: ok
+- Answered: 2026-12-20
+
+## Q-324
+- Refs:
+- Status: answered
+- Asked: 2026-12-20
+- Question: ciOnPush: ¿true (actual) o false (lo que recomienda v0.11.0)?
+- Recommendation: Mantener true: el CI corre en cada push fuera de main; con false solo en PR y etiqueta (los PR a version/* siguen con CI) y los push usan ci-local.py --record
+- Answer: ok
+- Answered: 2026-12-20
+
+## Q-325
+- Refs:
+- Status: answered
+- Asked: 2026-12-20
+- Question: releaseCheckBranches: ¿mantener version/*?
+- Recommendation: No tocar: version/* se conserva; v/* solo si cambiáis el nombre
+- Answer: ok
+- Answered: 2026-12-20
+
+## Q-326
+- Refs:
+- Status: answered
+- Asked: 2026-12-20
+- Question: ¿Pongo core.hooksPath relativo?
+- Recommendation: Sí: git config core.hooksPath .githooks (ahora es absoluta y las otras worktrees usan los hooks de este checkout)
+- Answer: ok
+- Answered: 2026-12-20
+
+## Q-327
+- Refs: T16
+- Status: answered
+- Asked: 2026-12-20
+- Question: Disco al 89 % y target/ ocupa 67 GB (P-1wrxaf): ¿libero espacio antes de compilar en release para T16?
+- Recommendation: Sí: borrar target/pre-push (25 GB, el pre-push lo rehace) y podar en target/debug/build los gvade* de días anteriores; no tocar la worktree del spike hasta cerrar T16
+- Answer: ok
+- Answered: 2026-12-20
+
+## Q-328
+- Refs: T16
+- Status: answered
+- Asked: 2026-12-20
+- Question: ¿Qué dispara una release? a) etiqueta v* empujada, b) a mano (workflow_dispatch), c) las dos
+- Recommendation: a: workflow release.yml que se dispara al empujar una etiqueta v* (p. ej. v0.1.0), reutiliza check.yml y publica un borrador de release
+- Answer: a
+- Answered: 2026-12-20
+
+## Q-329
+- Refs: T16
+- Status: answered
+- Asked: 2026-12-20
+- Question: ¿Qué paquetes lleva la release de 0.1? a) .tar.gz Linux + .zip Windows + SHA256SUMS, b) además AppImage, c) además instalador MSI/firma
+- Recommendation: a: Linux .tar.gz (binario + LICENSE) y Windows .zip (gvade.exe), con SHA256SUMS; sin firma de código ni instalador en 0.1
+- Answer: a
+- Answered: 2026-12-20
+
+## Q-330
+- Refs: T16
+- Status: answered
+- Asked: 2026-12-20
+- Question: ¿Dónde se comprueba el límite de 180 MB en reposo? a) medición local en la Deck con la herramienta + tamaño en CI, b) también en CI con un compositor sin pantalla
+- Recommendation: a: la RAM en reposo (límite 180 MB) se mide en la Steam Deck con tools/measure; en CI solo el tamaño del binario (límite 50 MB) falla la build
+- Answer: a
+- Answered: 2026-12-20

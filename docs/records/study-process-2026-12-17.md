@@ -53,7 +53,7 @@ Process. **Accepted by the person (2026-12-17):** P1, P4. Left for later: P2, P3
 | Id | Proposal | Status |
 |---|---|---|
 | P1 | Script the recurring rules: the worker call cap (`subagent-cap.py` exists, see why it does not cut) and the dirty ledger (it must not block `merge-branch.sh` or `reviewed.sh`) | done (PR pending) |
-| P2 | Retro and sweep questions with a recommendation are accepted by default unless the person objects; ask only when the options differ in cost | for the `0.1` retro |
+| P2 | Retro and sweep questions with a recommendation are accepted by default unless the person objects; ask only when the options differ in cost | accepted in the `0.1` retro (2026-12-20), rule in `.claude/gw/retro.md` |
 | P3 | Review by risk: full for guards, hooks, security, I/O and concurrency; light for the rest | later, with T14 data |
 | P4 | One pass over the 347 pending entries: keep the defects (about 100), drop the rest; the dropped list is shown to the person first | accepted, to do |
 | P5 | Windows early: a CI job of `clippy` and tests that starts before the full battery, or portable test helpers | later |

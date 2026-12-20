@@ -49,3 +49,5 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY.md`](SECURITY.md).
 ## Licence
 
 [MIT](LICENSE). Third-party credits are in [`CREDITS.md`](CREDITS.md).
+
+The ADE makes no network calls of its own: nothing is sent home, and `git` and `gh` run only when you ask.
