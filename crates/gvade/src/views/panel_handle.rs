@@ -34,7 +34,7 @@ impl Component for PanelHandle {
             OSCURO.filete
         };
         rect()
-            .a11y_alt(strings::RESIZE_TERMINAL)
+            .a11y_alt(strings::RESIZE_TERMINAL())
             .position(Position::new_absolute().left(0.).top(0.))
             .width(Size::percent(100.))
             .height(Size::px(OBJETIVO_TACTIL))

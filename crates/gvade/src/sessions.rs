@@ -936,7 +936,7 @@ pub fn git_trust(
             .map_err(|error| refused(error.to_string()))?
             .proof(),
         TrustGate::Unavailable(reason) => Err(refused(reason.clone())),
-        TrustGate::Off => Err(refused(strings::TRUST_GATE_OFF.to_owned())),
+        TrustGate::Off => Err(refused(strings::TRUST_GATE_OFF().to_owned())),
     }
 }
 
@@ -957,10 +957,10 @@ pub fn gemini_system_settings(os: &str, env: Option<OsString>) -> PathBuf {
 /// settings; [`TrustGate::Unavailable`] when there is no state file or no home folder.
 pub fn trust_gate(state_file: Option<&StateFile>) -> TrustGate {
     let Some(folder) = state_file.and_then(|file| file.path().parent()) else {
-        return TrustGate::Unavailable(strings::TRUST_NO_CONFIG.to_owned());
+        return TrustGate::Unavailable(strings::TRUST_NO_CONFIG().to_owned());
     };
     let Some(home) = std::env::home_dir() else {
-        return TrustGate::Unavailable(strings::TRUST_NO_HOME.to_owned());
+        return TrustGate::Unavailable(strings::TRUST_NO_HOME().to_owned());
     };
     let system = gemini_system_settings(
         std::env::consts::OS,
@@ -1068,7 +1068,7 @@ pub fn repo_id(root: &Path) -> String {
 pub fn spend_line(tokens: Option<u64>) -> String {
     match tokens {
         Some(n) => crate::strings::history_tokens(n),
-        None => crate::strings::HISTORY_NO_SPEND.to_owned(),
+        None => crate::strings::HISTORY_NO_SPEND().to_owned(),
     }
 }
 

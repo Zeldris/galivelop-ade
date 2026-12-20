@@ -125,14 +125,14 @@ fn wait(runner: &mut TestingRunner, what: &str, done: impl Fn(&TestingRunner) ->
 fn walk(size: (f32, f32)) -> (Bounds, Bounds) {
     let (_dir, root, changes) = fixture();
     let mut runner = window(&root, changes, size);
-    let list = region(&runner, strings::CHANGED_FILES);
-    let diff = region(&runner, strings::DIFF);
+    let list = region(&runner, strings::CHANGED_FILES());
+    let diff = region(&runner, strings::DIFF());
 
     // The list: status letter, path and counts, and the session commit folded under the uncommitted changes.
-    assert!(shows(&runner, strings::UNCOMMITTED_CHANGES));
+    assert!(shows(&runner, strings::UNCOMMITTED_CHANGES()));
     assert!(shows(&runner, "M") && shows(&runner, "a.txt") && shows(&runner, "+1 -1"));
     assert!(shows(&runner, "?") && shows(&runner, "bin.dat") && shows(&runner, "big.txt"));
-    assert!(shows(&runner, strings::SESSION_COMMITS));
+    assert!(shows(&runner, strings::SESSION_COMMITS()));
     let commit = region(&runner, "▸ ");
     assert!(commit.top >= region(&runner, "new, untracked big.txt").bottom);
     assert!(!shows(&runner, "c.txt"), "the commit is folded");
@@ -150,7 +150,7 @@ fn walk(size: (f32, f32)) -> (Bounds, Bounds) {
 
     press(&mut runner, "new, untracked big.txt");
     assert!(!shows(&runner, "+line 0"), "only the counts until asked");
-    let button = format!("{} big.txt", strings::SHOW_ANYWAY);
+    let button = format!("{} big.txt", strings::SHOW_ANYWAY());
     assert!(bounds(&runner, &button).is_some(), "{button} is named");
     press(&mut runner, &button);
     wait(&mut runner, "the whole file", |runner| {
@@ -217,7 +217,7 @@ fn a_staged_hunk_is_marked_accepted_and_the_lines_have_their_colours() {
         "header"
     );
     assert!(
-        shows_in(&runner, strings::HUNK_ACCEPTED, OSCURO.tinta),
+        shows_in(&runner, strings::HUNK_ACCEPTED(), OSCURO.tinta),
         "accepted mark"
     );
     assert!(shows_in(&runner, "+new", OSCURO.estado.hecho), "added");
@@ -310,11 +310,11 @@ fn pane(model: Model) -> TestingRunner {
 fn the_pane_offers_the_changes_tab_and_switches_to_it_and_back() {
     let (model, _worktree, _dir) = opened_session();
     let mut runner = pane(model);
-    let changes_tab = strings::tab_name(strings::CHANGES_TAB, false);
-    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
+    let changes_tab = strings::tab_name(strings::CHANGES_TAB(), false);
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB(), true)).is_some());
     assert!(bounds(&runner, &changes_tab).is_some());
     press(&mut runner, &changes_tab);
-    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB, true)).is_some());
+    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB(), true)).is_some());
     wait(
         &mut runner,
         "the changes read off the UI thread",
@@ -322,10 +322,10 @@ fn the_pane_offers_the_changes_tab_and_switches_to_it_and_back() {
     );
     press(
         &mut runner,
-        &strings::tab_name(strings::TRANSCRIPT_TAB, false),
+        &strings::tab_name(strings::TRANSCRIPT_TAB(), false),
     );
     assert!(!shows(&runner, "only-here.txt"), "the transcript is back");
-    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB(), true)).is_some());
 }
 
 #[test]
@@ -334,28 +334,31 @@ fn without_its_worktree_the_session_has_no_changes_tab() {
     std::fs::remove_dir_all(&worktree).expect("removed");
     let runner = pane(model);
     assert!(
-        bounds(&runner, strings::SESSION_PANE).is_some(),
+        bounds(&runner, strings::SESSION_PANE()).is_some(),
         "the pane is there"
     );
-    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB, false)).is_none());
-    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_none());
+    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB(), false)).is_none());
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB(), true)).is_none());
 }
 
 #[test]
 fn leaving_the_tab_while_it_reads_does_not_crash() {
     let (model, _worktree, _dir) = opened_session();
     let mut runner = pane(model);
-    press(&mut runner, &strings::tab_name(strings::CHANGES_TAB, false));
-    assert!(shows(&runner, strings::CHANGES_LOADING), "still reading");
     press(
         &mut runner,
-        &strings::tab_name(strings::TRANSCRIPT_TAB, false),
+        &strings::tab_name(strings::CHANGES_TAB(), false),
+    );
+    assert!(shows(&runner, strings::CHANGES_LOADING()), "still reading");
+    press(
+        &mut runner,
+        &strings::tab_name(strings::TRANSCRIPT_TAB(), false),
     );
     // The read ends after the tab is gone: its result must find nothing to write, not a dropped state.
     std::thread::sleep(Duration::from_millis(1500));
     runner.poll_n(Duration::from_millis(5), 20);
     runner.sync_and_update();
-    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB(), true)).is_some());
 }
 
 fn settle(model: &mut Model) {
@@ -453,20 +456,20 @@ fn the_cleanup_view_opens_a_session_on_its_changes() {
     press(&mut runner, &strings::cleanup_changes_named("work"));
     runner.sync_and_update();
     assert!(
-        bounds(&runner, strings::CLEANUP_DIALOG).is_none(),
+        bounds(&runner, strings::CLEANUP_DIALOG()).is_none(),
         "the cleanup view closed"
     );
-    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB, true)).is_some());
+    assert!(bounds(&runner, &strings::tab_name(strings::CHANGES_TAB(), true)).is_some());
     wait(&mut runner, "the changes of the session", |runner| {
         shows(runner, "only-here.txt")
     });
     // The tabs work as before.
     press(
         &mut runner,
-        &strings::tab_name(strings::TRANSCRIPT_TAB, false),
+        &strings::tab_name(strings::TRANSCRIPT_TAB(), false),
     );
     assert!(!shows(&runner, "only-here.txt"), "the transcript is back");
-    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB, true)).is_some());
+    assert!(bounds(&runner, &strings::tab_name(strings::TRANSCRIPT_TAB(), true)).is_some());
 }
 
 #[test]
@@ -552,7 +555,7 @@ fn remove_anyway_is_off_while_the_session_is_worked_on_and_says_why() {
     ));
     end_the_job(&mut runner, false);
     assert!(!shows(&runner, &strings::cleanup_busy("work")));
-    assert!(!disabled(&runner, strings::CLEANUP_FORCE));
+    assert!(!disabled(&runner, strings::CLEANUP_FORCE()));
 }
 
 #[test]
@@ -598,14 +601,17 @@ fn the_changes_tab_waits_and_says_why_while_the_worktree_is_being_removed() {
     );
     runner.sync_and_update();
     runner.sync_and_update();
-    press(&mut runner, &strings::tab_name(strings::CHANGES_TAB, false));
+    press(
+        &mut runner,
+        &strings::tab_name(strings::CHANGES_TAB(), false),
+    );
     wait(&mut runner, "the changes of the session", |runner| {
         shows(runner, "only-here.txt")
     });
-    assert!(shows(&runner, strings::CHANGES_REMOVING));
-    assert!(bounds(&runner, strings::CHANGES_REMOVING).is_some());
-    assert!(disabled(&runner, strings::COMMIT_NAME));
+    assert!(shows(&runner, strings::CHANGES_REMOVING()));
+    assert!(bounds(&runner, strings::CHANGES_REMOVING()).is_some());
+    assert!(disabled(&runner, strings::COMMIT_NAME()));
     end_the_job(&mut runner, false);
-    assert!(!shows(&runner, strings::CHANGES_REMOVING));
-    assert!(!disabled(&runner, strings::COMMIT_NAME));
+    assert!(!shows(&runner, strings::CHANGES_REMOVING()));
+    assert!(!disabled(&runner, strings::COMMIT_NAME()));
 }

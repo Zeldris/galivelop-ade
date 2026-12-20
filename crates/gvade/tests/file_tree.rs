@@ -304,7 +304,7 @@ fn a_tree_of_thousands_of_rows_draws_only_those_in_sight() {
     let drawn = rows(&runner);
     assert!((5..40).contains(&drawn), "{drawn} rows drawn");
 
-    let at = one(&runner, strings::TREE).centre();
+    let at = one(&runner, strings::TREE()).centre();
     runner.scroll(at, (0., -1_000_000.));
     settle(&mut runner);
     assert!(!named(&runner, "f04999.txt").is_empty(), "the last row");
@@ -320,13 +320,13 @@ fn folders_open_and_close_and_a_file_replaces_the_one_shown() {
     });
     let (mut runner, _) = start(&place, WIDE, 1.);
     wait(&mut runner, "the tree", |r| !named(r, "src").is_empty());
-    assert!(shows(&runner, strings::NOTHING_OPEN));
+    assert!(shows(&runner, strings::NOTHING_OPEN()));
     assert!(named(&runner, "one.txt").is_empty(), "folders start closed");
 
     choose(&mut runner, "src");
     choose(&mut runner, "one.txt");
     assert!(reads(&runner, "first file"));
-    assert!(!shows(&runner, strings::NOTHING_OPEN));
+    assert!(!shows(&runner, strings::NOTHING_OPEN()));
 
     choose(&mut runner, "two.txt");
     assert!(reads(&runner, "second file"));
@@ -358,15 +358,15 @@ fn a_file_of_thousands_of_lines_draws_only_those_in_sight() {
     let (mut runner, _) = start(&place, WIDE, 1.);
     choose(&mut runner, "big.txt");
     assert!(reads(&runner, "line 1"));
-    label_in(&runner, strings::FILE_VIEW, "1");
+    label_in(&runner, strings::FILE_VIEW(), "1");
     let drawn = lines(&runner).len();
     assert!((10..60).contains(&drawn), "{drawn} lines drawn");
 
-    let at = one(&runner, strings::FILE_VIEW).centre();
+    let at = one(&runner, strings::FILE_VIEW()).centre();
     runner.scroll(at, (0., -10_000_000.));
     settle(&mut runner);
     assert!(reads(&runner, "line 20000"));
-    label_in(&runner, strings::FILE_VIEW, "20000");
+    label_in(&runner, strings::FILE_VIEW(), "20000");
     let drawn = lines(&runner).len();
     assert!((10..60).contains(&drawn), "{drawn} lines drawn");
 }
@@ -386,18 +386,18 @@ fn binary_truncated_and_lossy_files_say_so() {
     assert!(lines(&runner).is_empty());
 
     choose(&mut runner, "b.txt");
-    assert!(shows(&runner, strings::TRUNCATED));
-    assert!(!shows(&runner, strings::LOSSY));
+    assert!(shows(&runner, strings::TRUNCATED()));
+    assert!(!shows(&runner, strings::LOSSY()));
     assert!(reads(&runner, "0123456789abcdef"));
 
     choose(&mut runner, "c.txt");
-    assert!(shows(&runner, strings::LOSSY));
-    assert!(!shows(&runner, strings::TRUNCATED));
+    assert!(shows(&runner, strings::LOSSY()));
+    assert!(!shows(&runner, strings::TRUNCATED()));
     assert!(reads(&runner, "caf\u{fffd}"));
 
     choose(&mut runner, "d.txt");
-    assert!(!shows(&runner, strings::LOSSY));
-    assert!(!shows(&runner, strings::TRUNCATED));
+    assert!(!shows(&runner, strings::LOSSY()));
+    assert!(!shows(&runner, strings::TRUNCATED()));
 }
 
 #[test]
@@ -448,7 +448,7 @@ fn a_drag_past_the_bottom_scrolls_and_keeps_selecting() {
     let (mut runner, copied) = start(&place, WIDE, 1.);
     choose(&mut runner, "big.txt");
     let first = line(&runner, "line 1");
-    let view = one(&runner, strings::FILE_VIEW);
+    let view = one(&runner, strings::FILE_VIEW());
     runner.move_cursor(before(first));
     runner.press_cursor(before(first));
     let below = (view.centre().0, f64::from(view.bottom) + 20.);
@@ -469,7 +469,7 @@ fn a_drag_that_leaves_the_rows_selects_up_to_the_nearest_line_and_column() {
     let place = place(|root| write(root, "a.txt", "one\ntwo\nthree\n"));
     let (mut runner, copied) = start(&place, WIDE, 1.);
     choose(&mut runner, "a.txt");
-    let view = one(&runner, strings::FILE_VIEW);
+    let view = one(&runner, strings::FILE_VIEW());
     let [first, second, third] = ["one", "two", "three"].map(|text| line(&runner, text));
 
     // Into the blank space under the last line.
@@ -498,7 +498,7 @@ fn the_scrollbars_leave_the_last_line_and_the_end_of_the_longest_in_sight() {
     for scale in [1., 2.] {
         let (mut runner, _) = start(&place, WIDE, scale);
         choose(&mut runner, "a.txt");
-        let view = one(&runner, strings::FILE_VIEW);
+        let view = one(&runner, strings::FILE_VIEW());
         runner.scroll(view.centre(), (0., -1_000_000.));
         settle(&mut runner);
         runner.scroll(view.centre(), (-1_000_000., 0.));
@@ -516,7 +516,7 @@ fn a_refresh_keeps_the_place_in_an_unchanged_file_and_shows_a_changed_one() {
     let place = place(|root| write(root, "big.txt", &numbered(500)));
     let (mut runner, _) = start(&place, WIDE, 1.);
     choose(&mut runner, "big.txt");
-    let view = one(&runner, strings::FILE_VIEW);
+    let view = one(&runner, strings::FILE_VIEW());
     runner.scroll(view.centre(), (0., -2000.));
     settle(&mut runner);
     assert!(!reads(&runner, "line 1"), "scrolled");
@@ -530,7 +530,7 @@ fn a_refresh_keeps_the_place_in_an_unchanged_file_and_shows_a_changed_one() {
 
     // The new row says that the refresh has arrived.
     write(&place.root, "new.txt", "new\n");
-    let refresh = one(&runner, strings::REFRESH).centre();
+    let refresh = one(&runner, strings::REFRESH()).centre();
     click(&mut runner, refresh);
     wait(&mut runner, "the new file", |r| {
         !named(r, "new.txt, untracked").is_empty()
@@ -551,19 +551,19 @@ fn a_missing_workspace_offers_close_and_remove_from_recent_in_place_of_the_tree(
     let (mut runner, _) = start(&place, WIDE, 1.);
     let notice = strings::repository_missing(&place.root);
     wait(&mut runner, "the notice", |r| shows(r, &notice));
-    label_in(&runner, strings::TREE, &notice);
+    label_in(&runner, strings::TREE(), &notice);
     assert_eq!(place.saved().recent().len(), 1);
 
-    let at = one(&runner, strings::REMOVE_FROM_RECENT).centre();
+    let at = one(&runner, strings::REMOVE_FROM_RECENT()).centre();
     click(&mut runner, at);
     assert!(place.saved().recent().is_empty());
     assert!(shows(&runner, &notice), "it stays open");
     assert!(
-        named(&runner, strings::REMOVE_FROM_RECENT).is_empty(),
+        named(&runner, strings::REMOVE_FROM_RECENT()).is_empty(),
         "done"
     );
 
-    let at = one(&runner, strings::CLOSE).centre();
+    let at = one(&runner, strings::CLOSE()).centre();
     click(&mut runner, at);
     assert!(!shows(&runner, &notice));
 }
@@ -574,14 +574,14 @@ fn the_missing_notice_fits_the_narrowest_tree_at_every_scale() {
     fs::remove_dir_all(&place.root).expect("removes");
     for scale in [1., 2.] {
         let (mut runner, _) = start(&place, NARROW, scale);
-        wait(&mut runner, "the notice", |r| shows(r, strings::CLOSE));
-        let handle = one(&runner, strings::RESIZE_TREE).centre();
+        wait(&mut runner, "the notice", |r| shows(r, strings::CLOSE()));
+        let handle = one(&runner, strings::RESIZE_TREE()).centre();
         drag(&mut runner, handle, (0., handle.1));
-        let tree = one(&runner, strings::TREE);
+        let tree = one(&runner, strings::TREE());
         assert!((tree.width() - 200. * scale).abs() < 1., "{tree:?}");
-        let buttons = [strings::CLOSE, strings::REMOVE_FROM_RECENT].map(|name| {
+        let buttons = [strings::CLOSE(), strings::REMOVE_FROM_RECENT()].map(|name| {
             let button = one(&runner, name);
-            let text = label_in(&runner, strings::TREE, name);
+            let text = label_in(&runner, strings::TREE(), name);
             assert!(button.inside(tree), "{name} {button:?} in {tree:?}");
             assert!(button.height() >= tokens::OBJETIVO_TACTIL * scale - 0.5);
             assert!(text.inside(button), "{name}: {text:?} in {button:?}");
@@ -593,7 +593,7 @@ fn the_missing_notice_fits_the_narrowest_tree_at_every_scale() {
         });
         assert!(!buttons[0].overlaps(buttons[1]), "{buttons:?}");
         let notice = strings::repository_missing(&place.root);
-        let notice = label_in(&runner, strings::TREE, &notice);
+        let notice = label_in(&runner, strings::TREE(), &notice);
         assert!(notice.inside(tree), "{notice:?} in {tree:?}");
         assert!(!notice.overlaps(buttons[0]), "{notice:?} {buttons:?}");
     }
@@ -636,7 +636,7 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             wait(&mut runner, "the tree", |r| !named(r, "deep").is_empty());
             for folder in folders.split(' ') {
                 // The deeper folders are below the window, or partly so: from the bottom of the tree they are whole.
-                let at = one(&runner, strings::TREE).centre();
+                let at = one(&runner, strings::TREE()).centre();
                 runner.scroll(at, (0., -100_000.));
                 settle(&mut runner);
                 choose(&mut runner, folder);
@@ -644,7 +644,7 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             wait(&mut runner, "the deepest file", |r| {
                 !named(r, "leaf.txt").is_empty()
             });
-            let tree = one(&runner, strings::TREE);
+            let tree = one(&runner, strings::TREE());
             let at = tree.centre();
             runner.scroll(at, (0., -100_000.));
             settle(&mut runner);
@@ -652,12 +652,12 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             let row = one(&runner, &name);
             assert!(row.inside(tree), "{row:?} in {tree:?}");
             assert!(row.height() >= tokens::OBJETIVO_TACTIL * scale - 0.5);
-            let text = label_in(&runner, strings::TREE, &name);
+            let text = label_in(&runner, strings::TREE(), &name);
             assert!(text.inside(row), "{text:?} in {row:?}");
             let bar = tokens::ESPACIO_12 * scale;
             assert!(text.right <= tree.right - bar + 0.5, "{text:?} {tree:?}");
             let leaf = one(&runner, "leaf.txt");
-            let text = label_in(&runner, strings::TREE, "leaf.txt");
+            let text = label_in(&runner, strings::TREE(), "leaf.txt");
             assert!(text.inside(leaf), "{text:?} {leaf:?}");
             assert!(
                 text.width() > 40. * scale,
@@ -665,11 +665,11 @@ fn long_names_and_lines_stay_in_their_pane_at_every_size() {
             );
 
             choose(&mut runner, &name);
-            let view = one(&runner, strings::FILE_VIEW);
-            let notice = label_in(&runner, strings::FILE_VIEW, strings::LOSSY);
+            let view = one(&runner, strings::FILE_VIEW());
+            let notice = label_in(&runner, strings::FILE_VIEW(), strings::LOSSY());
             assert!(notice.inside(view), "{notice:?} in {view:?}");
             let shown = line(&runner, &long);
-            let number = label_in(&runner, strings::FILE_VIEW, "1");
+            let number = label_in(&runner, strings::FILE_VIEW(), "1");
             assert!(
                 shown.top >= notice.bottom - 0.5,
                 "{shown:?} under {notice:?}"

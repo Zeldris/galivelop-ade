@@ -194,7 +194,7 @@ fn pane() -> Pane {
     };
     press(
         &mut pane.runner,
-        &strings::tab_name(strings::CHANGES_TAB, false),
+        &strings::tab_name(strings::CHANGES_TAB(), false),
     );
     wait(&mut pane.runner, "the changes", |r| shows(r, "+ONE"));
     pane
@@ -309,7 +309,7 @@ fn the_buttons_of_a_hunk_accept_take_back_and_reject_it_and_undo_brings_it_back(
         disabled(runner, "Take back pending hunk @@ -1,"),
         "nothing to take back"
     );
-    assert!(!has(runner, strings::UNDO_REJECT));
+    assert!(!has(runner, strings::UNDO_REJECT()));
 
     press(runner, "Accept pending hunk @@ -1,");
     wait(runner, "accepted", |r| {
@@ -326,13 +326,13 @@ fn the_buttons_of_a_hunk_accept_take_back_and_reject_it_and_undo_brings_it_back(
 
     press(runner, "Reject pending hunk @@ -1,");
     wait(runner, "rejected", |r| {
-        has(r, strings::UNDO_REJECT) && !shows(r, "+ONE")
+        has(r, strings::UNDO_REJECT()) && !shows(r, "+ONE")
     });
     assert_eq!(read(worktree, "a.txt"), Some(lines("one", "TWENTY")));
 
-    press(runner, strings::UNDO_REJECT);
+    press(runner, strings::UNDO_REJECT());
     wait(runner, "undone", |r| {
-        shows(r, "+ONE") && !has(r, strings::UNDO_REJECT)
+        shows(r, "+ONE") && !has(r, strings::UNDO_REJECT())
     });
     assert_eq!(read(worktree, "a.txt"), Some(lines("ONE", "TWENTY")));
 }
@@ -351,7 +351,7 @@ fn the_keys_act_on_the_focused_hunk() {
     assert_eq!(staged(worktree), "");
 
     key(runner, HUNK_2, "r");
-    wait(runner, "rejected", |r| has(r, strings::UNDO_REJECT));
+    wait(runner, "rejected", |r| has(r, strings::UNDO_REJECT()));
     assert_eq!(read(worktree, "a.txt"), Some(lines("ONE", "twenty")));
 }
 
@@ -373,7 +373,7 @@ fn the_buttons_of_a_file_accept_take_back_and_reject_it() {
 
     press(runner, "Reject a.txt");
     wait(runner, "rejected", |r| {
-        has(r, strings::UNDO_REJECT) && !shows(r, "a.txt")
+        has(r, strings::UNDO_REJECT()) && !shows(r, "a.txt")
     });
     assert_eq!(read(worktree, "a.txt"), Some(lines(BASE.0, BASE.1)));
 }
@@ -397,10 +397,10 @@ fn the_keys_act_on_the_focused_file_and_an_untracked_one_is_whole() {
 
     key(runner, UNTRACKED_ROW, "r");
     wait(runner, "rejected", |r| {
-        has(r, strings::UNDO_REJECT) && !has(r, UNTRACKED_ROW)
+        has(r, strings::UNDO_REJECT()) && !has(r, UNTRACKED_ROW)
     });
     assert_eq!(read(worktree, "new.txt"), None);
-    press(runner, strings::UNDO_REJECT);
+    press(runner, strings::UNDO_REJECT());
     wait(runner, "undone", |r| has(r, UNTRACKED_ROW));
     assert_eq!(read(worktree, "new.txt").as_deref(), Some("x\n"));
 }
@@ -418,23 +418,25 @@ fn while_a_turn_runs_nothing_is_acted_on_and_its_end_reads_the_changes_again() {
     let (runner, worktree) = (&mut pane.runner, &pane.worktree);
     key(runner, UNTRACKED_ROW, "r");
     wait(runner, "rejected", |r| {
-        has(r, strings::UNDO_REJECT) && has(r, "Accept a.txt")
+        has(r, strings::UNDO_REJECT()) && has(r, "Accept a.txt")
     });
-    assert!(!shows(runner, strings::CHANGES_BLOCKED));
+    assert!(!shows(runner, strings::CHANGES_BLOCKED()));
 
     press(runner, "probe prompt");
-    wait(runner, "the reason", |r| shows(r, strings::CHANGES_BLOCKED));
+    wait(runner, "the reason", |r| {
+        shows(r, strings::CHANGES_BLOCKED())
+    });
     for name in [
         "Accept a.txt",
         "Reject a.txt",
         "Accept pending hunk @@ -1,",
         "Reject pending hunk @@ -1,",
-        strings::UNDO_REJECT,
+        strings::UNDO_REJECT(),
     ] {
         assert!(disabled(runner, name), "{name} while the turn runs");
     }
     press(runner, "Accept a.txt");
-    press(runner, strings::UNDO_REJECT);
+    press(runner, strings::UNDO_REJECT());
     key(runner, HUNK_1, "a");
     key(runner, HUNK_1, "r");
     runner.poll_n(Duration::from_millis(20), 10);
@@ -446,9 +448,9 @@ fn while_a_turn_runs_nothing_is_acted_on_and_its_end_reads_the_changes_again() {
     pane.events.send(turn_ended()).expect("sent");
     press(runner, "probe pump");
     wait(runner, "the changes of the turn", |r| {
-        has(r, "new, untracked from-the-agent.txt") && !shows(r, strings::CHANGES_BLOCKED)
+        has(r, "new, untracked from-the-agent.txt") && !shows(r, strings::CHANGES_BLOCKED())
     });
-    assert!(!disabled(runner, "Accept a.txt") && !disabled(runner, strings::UNDO_REJECT));
+    assert!(!disabled(runner, "Accept a.txt") && !disabled(runner, strings::UNDO_REJECT()));
 }
 
 #[test]
@@ -535,7 +537,7 @@ fn a_commit_after_a_trusted_file_changed_is_refused() {
         shows(r, &strings::accepted_files(1))
     });
     write_message(runner, "box");
-    press(runner, strings::COMMIT_NAME);
+    press(runner, strings::COMMIT_NAME());
     wait(runner, "the refusal", |r| {
         mentions(r, "//worktree/.claude/gw.json (new)")
     });
@@ -547,7 +549,7 @@ fn undo_is_gone_once_the_session_ends() {
     let mut pane = pane();
     let runner = &mut pane.runner;
     key(runner, UNTRACKED_ROW, "r");
-    wait(runner, "rejected", |r| has(r, strings::UNDO_REJECT));
+    wait(runner, "rejected", |r| has(r, strings::UNDO_REJECT()));
     pane.events
         .send(AgentEvent::Ended(ProcessEnd {
             status: None,
@@ -556,7 +558,7 @@ fn undo_is_gone_once_the_session_ends() {
         }))
         .expect("sent");
     press(runner, "probe pump");
-    wait(runner, "no undo", |r| !has(r, strings::UNDO_REJECT));
+    wait(runner, "no undo", |r| !has(r, strings::UNDO_REJECT()));
 }
 
 /// The whole app on a saved session, its Changes tab open, with the window of the system.
@@ -590,7 +592,10 @@ fn app() -> (TestingRunner, PlatformWindow, PathBuf, TempDir) {
         })
         .expect("the session line");
     click(&mut runner, line);
-    press(&mut runner, &strings::tab_name(strings::CHANGES_TAB, false));
+    press(
+        &mut runner,
+        &strings::tab_name(strings::CHANGES_TAB(), false),
+    );
     wait(&mut runner, "the changes", |r| shows(r, "+ONE"));
     (runner, platform, worktree, dir)
 }
@@ -624,7 +629,7 @@ fn typed(runner: &TestingRunner) -> String {
         .find(|node, element| {
             let accessibility = element.accessibility();
             let label = accessibility.builder.label()?;
-            (label == strings::COMMIT_MESSAGE).then(|| node.layout().area)
+            (label == strings::COMMIT_MESSAGE()).then(|| node.layout().area)
         })
         .expect("the commit box");
     runner
@@ -645,9 +650,9 @@ fn typed(runner: &TestingRunner) -> String {
 /// Puts the focus in the commit box, after what it holds.
 fn focus_message(runner: &mut TestingRunner) {
     wait(runner, "the commit box", |r| {
-        has(r, strings::COMMIT_MESSAGE)
+        has(r, strings::COMMIT_MESSAGE())
     });
-    let (centre, ..) = found(runner, strings::COMMIT_MESSAGE).expect("waited for");
+    let (centre, ..) = found(runner, strings::COMMIT_MESSAGE()).expect("waited for");
     click(runner, centre);
     runner.press_key(Key::Named(NamedKey::End));
     settle(runner);
@@ -717,19 +722,19 @@ fn the_commit_box_commits_the_accepted_files_and_prefills_again() {
     press(runner, "probe refresh");
     wait(runner, "the prefill", |r| typed(r) == "T9: ");
     assert!(shows(runner, &strings::accepted_files(0)));
-    assert!(shows(runner, strings::COMMIT_NOTHING));
-    assert!(disabled(runner, strings::COMMIT_NAME), "nothing accepted");
+    assert!(shows(runner, strings::COMMIT_NOTHING()));
+    assert!(disabled(runner, strings::COMMIT_NAME()), "nothing accepted");
 
     accept_a(runner);
-    assert!(!disabled(runner, strings::COMMIT_NAME));
+    assert!(!disabled(runner, strings::COMMIT_NAME()));
     write_message(runner, "box");
     assert_eq!(typed(runner), "T9: box");
-    press(runner, strings::COMMIT_NAME);
+    press(runner, strings::COMMIT_NAME());
     wait(runner, "committed and prefilled again", |r| {
         shows(r, &strings::accepted_files(0)) && typed(r) == "T9: "
     });
     assert_eq!(last_message(worktree), "T9: box");
-    assert!(disabled(runner, strings::COMMIT_NAME));
+    assert!(disabled(runner, strings::COMMIT_NAME()));
 }
 
 #[test]
@@ -771,12 +776,12 @@ fn a_refused_commit_shows_the_hook_output_and_keeps_the_message() {
     );
     let (runner, worktree) = (&mut pane.runner, &pane.worktree);
     accept_a(runner);
-    assert!(shows(runner, strings::COMMIT_BLANK));
-    assert!(disabled(runner, strings::COMMIT_NAME), "no message");
+    assert!(shows(runner, strings::COMMIT_BLANK()));
+    assert!(disabled(runner, strings::COMMIT_NAME()), "no message");
     write_message(runner, "kept");
-    press(runner, strings::COMMIT_NAME);
-    wait(runner, "the output", |r| has(r, strings::COMMIT_OUTPUT));
-    assert!(says(runner, strings::OUTPUT_CUT), "cut from the start");
+    press(runner, strings::COMMIT_NAME());
+    wait(runner, "the output", |r| has(r, strings::COMMIT_OUTPUT()));
+    assert!(says(runner, strings::OUTPUT_CUT()), "cut from the start");
     assert!(
         runner
             .find(|_, element| Label::try_downcast(element)
@@ -786,7 +791,7 @@ fn a_refused_commit_shows_the_hook_output_and_keeps_the_message() {
     assert_eq!(typed(runner), "kept");
     assert_eq!(last_message(worktree), "a");
     assert!(
-        !disabled(runner, strings::COMMIT_NAME),
+        !disabled(runner, strings::COMMIT_NAME()),
         "it can be tried again"
     );
 }
@@ -807,21 +812,21 @@ fn while_a_commit_runs_nothing_else_is_acted_on_and_it_lands_when_the_tab_is_lef
     let (runner, worktree) = (&mut pane.runner, &pane.worktree);
     accept_a(runner);
     write_message(runner, "slow");
-    press(runner, strings::COMMIT_NAME);
-    wait(runner, "running", |r| shows(r, strings::COMMITTING));
-    for name in [strings::COMMIT_NAME, "Take back a.txt", "Accept new.txt"] {
+    press(runner, strings::COMMIT_NAME());
+    wait(runner, "running", |r| shows(r, strings::COMMITTING()));
+    for name in [strings::COMMIT_NAME(), "Take back a.txt", "Accept new.txt"] {
         if has(runner, name) {
             assert!(disabled(runner, name), "{name} while the commit runs");
         }
     }
     assert!(disabled(runner, "Take back a.txt"));
-    press(runner, strings::COMMIT_NAME);
+    press(runner, strings::COMMIT_NAME());
     press(runner, "Take back a.txt");
     focus_message(runner);
     runner.press_key(Key::Named(NamedKey::Enter));
     settle(runner);
 
-    press(runner, &strings::tab_name(strings::TRANSCRIPT_TAB, false));
+    press(runner, &strings::tab_name(strings::TRANSCRIPT_TAB(), false));
     std::fs::write(&go, "").expect("let it go");
     let started = Instant::now();
     while last_message(worktree) != "slow" {
@@ -829,9 +834,9 @@ fn while_a_commit_runs_nothing_else_is_acted_on_and_it_lands_when_the_tab_is_lef
         runner.poll_n(Duration::from_millis(5), 1);
     }
     runner.poll_n(Duration::from_millis(20), 10);
-    press(runner, &strings::tab_name(strings::CHANGES_TAB, false));
+    press(runner, &strings::tab_name(strings::CHANGES_TAB(), false));
     wait(runner, "an empty box", |r| {
-        shows(r, &strings::accepted_files(0)) && typed(r) == strings::COMMIT_MESSAGE
+        shows(r, &strings::accepted_files(0)) && typed(r) == strings::COMMIT_MESSAGE()
     });
     assert_eq!(std::fs::read_to_string(&runs).expect("ran"), "x\n", "once");
 }
@@ -843,6 +848,8 @@ fn a_running_turn_disables_the_commit() {
     accept_a(runner);
     write_message(runner, "waits");
     press(runner, "probe prompt");
-    wait(runner, "the reason", |r| shows(r, strings::CHANGES_BLOCKED));
-    assert!(disabled(runner, strings::COMMIT_NAME));
+    wait(runner, "the reason", |r| {
+        shows(r, strings::CHANGES_BLOCKED())
+    });
+    assert!(disabled(runner, strings::COMMIT_NAME()));
 }

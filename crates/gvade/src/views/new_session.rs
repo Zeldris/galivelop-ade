@@ -54,7 +54,7 @@ impl Component for NewSessionDialog {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_auto_focus(true)
-            .a11y_alt(strings::NEW_SESSION_DIALOG)
+            .a11y_alt(strings::NEW_SESSION_DIALOG())
             .width(Size::px(480.))
             .padding(ESPACIO_16)
             .spacing(ESPACIO_12)
@@ -74,18 +74,20 @@ impl Component for NewSessionDialog {
                     submit();
                 }
             })
-            .child(text(strings::NEW_SESSION_DIALOG, LETRA_100, OSCURO.tinta))
+            .child(text(strings::NEW_SESSION_DIALOG(), LETRA_100, OSCURO.tinta))
             .child(choices)
             .child(text(
                 &agent.map_or_else(
-                    || strings::NO_AGENT.to_owned(),
+                    || strings::NO_AGENT().to_owned(),
                     |(_, name)| strings::session_agent(name),
                 ),
                 LETRA_90,
                 OSCURO.tinta_2,
             ))
-            .child(field(strings::SESSION_NAME_FIELD, name, move |_| on_name()))
-            .child(field(strings::SESSION_PROMPT_FIELD, prompt, move |_| {
+            .child(field(strings::SESSION_NAME_FIELD(), name, move |_| {
+                on_name()
+            }))
+            .child(field(strings::SESSION_PROMPT_FIELD(), prompt, move |_| {
                 on_prompt()
             }))
             .child(text(
@@ -97,7 +99,7 @@ impl Component for NewSessionDialog {
             card = card.child(text(notice, LETRA_90, OSCURO.tinta));
         }
         if dialog.starting() {
-            card = card.child(text(strings::STARTING_SESSION, LETRA_90, OSCURO.tinta_2));
+            card = card.child(text(strings::STARTING_SESSION(), LETRA_90, OSCURO.tinta_2));
         }
         if let Some(error) = &dialog.error {
             card = card.child(text(error, LETRA_90, OSCURO.estado.fallido));
@@ -107,10 +109,10 @@ impl Component for NewSessionDialog {
                 .horizontal()
                 .spacing(ESPACIO_8)
                 .child(
-                    action(strings::CREATE_SESSION, on_create)
+                    action(strings::CREATE_SESSION(), on_create)
                         .disabled(dialog.starting() || dialog.pending()),
                 )
-                .child(action(strings::CANCEL, move || {
+                .child(action(strings::CANCEL(), move || {
                     model.write().close_new_session()
                 })),
         );

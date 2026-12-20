@@ -472,3 +472,4 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T14 B review: `ReadOnlyView` renders every row of a stored session with no cap on the rows (a very long session builds them all).
 - T14 B review: `Recorder.tools` is never pruned after a trim, and `send_new` walks up to 2000 entries on every record.
 - T14 B review: the History tab has no MergeBox for an ended session.
+- T15 review: `history_trimmed` and `history_lines_skipped` in `strings.rs` have no singular arm: count 1 reads "1 older entries dropped" / "1 entradas anteriores descartadas" (an English defect from before T15, now in two languages).

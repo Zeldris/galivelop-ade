@@ -47,7 +47,7 @@ the basics of GitHub.
 | T12 | GitHub through the person's `gh`: login, pull requests (list, create, view) and CI status ([ADR 0008](adr/0008-github-through-gh.md), [record](tasks/T12.md)) | done (2026-12-17) |
 | T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | done 2026-12-19 |
 | T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
-| T15 | Interface in Spanish and English, following the system language | pending |
+| T15 | Interface in Spanish and English, following the system language ([record](tasks/T15.md)) | in progress |
 | T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit; the size and idle RAM measurement saved under `tools/` with a pointer in `docs/build.md`, from `docs/records/measure-draft-T16.md` (Q-138) | pending |
 | T46 | Opening or adding a folder that is not a repository but holds some adds it as a repos folder(asked by the person 2026-12-19) | in progress |
 
@@ -117,6 +117,7 @@ Several agents and sessions side by side.
 - macOS.
 - Steam Deck game mode and gamepad.
 - Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
+- T48, after `0.1` (sweep, T15 retro P3): clear the `strings.rs` minors of `docs/records/pending.md`: singular arm of `history_trimmed` / `history_lines_skipped`, `session_cost` decimals and unit, the forced-remove "detached HEAD" text, the `cleanup_stale` listing scope, hardcoded text in `model.rs` and `StartError`, and text built in views (`session_pane.rs`, `changes.rs`) instead of `strings.rs`. All seven chosen by the person (2026-12-20).
 - T47, before `1.0.0`: a version for accessibility and a clearer, more visual-friendly interface; the person found the session pane hard to follow (2026-12-19). Not started: the interface stays as it is until then.
 
 ### Moved out of `0.1` (2026-12-17)

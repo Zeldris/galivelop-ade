@@ -69,7 +69,7 @@ impl Component for SessionPane {
             return rect()
                 .expanded()
                 .content(Content::Flex)
-                .a11y_alt(strings::SESSION_PANE)
+                .a11y_alt(strings::SESSION_PANE())
                 .maybe_child(tabs)
                 .child(
                     rect()
@@ -114,7 +114,7 @@ impl Component for SessionPane {
             return rect()
                 .expanded()
                 .content(Content::Flex)
-                .a11y_alt(strings::SESSION_PANE)
+                .a11y_alt(strings::SESSION_PANE())
                 .maybe_child(tabs)
                 // Flexible, so that the merge box below it keeps its place.
                 .child(
@@ -163,8 +163,8 @@ impl Component for SessionPane {
             ))
         });
         let rows: Vec<Element> = view.transcript.entries().iter().map(entry).collect();
-        let jump =
-            (!*following.read()).then(|| action(strings::FOLLOW_END, move || following.set(true)));
+        let jump = (!*following.read())
+            .then(|| action(strings::FOLLOW_END(), move || following.set(true)));
         let log = rect()
             .width(Size::fill())
             .height(Size::flex(1.))
@@ -183,7 +183,7 @@ impl Component for SessionPane {
             .maybe_child(jump);
         rect()
             .expanded()
-            .a11y_alt(strings::SESSION_PANE)
+            .a11y_alt(strings::SESSION_PANE())
             .maybe_child(tabs)
             .maybe_child(header_note)
             .maybe_child(warning)
@@ -219,13 +219,13 @@ fn tab_bar(mut tab: State<Tab>) -> Element {
         .spacing(ESPACIO_8)
         .padding((ESPACIO_4, ESPACIO_12));
     for (which, name) in [
-        (Tab::Transcript, strings::TRANSCRIPT_TAB),
-        (Tab::Changes, strings::CHANGES_TAB),
-        (Tab::History, strings::HISTORY_TAB),
+        (Tab::Transcript, strings::TRANSCRIPT_TAB()),
+        (Tab::Changes, strings::CHANGES_TAB()),
+        (Tab::History, strings::HISTORY_TAB()),
     ] {
         let is = shown == which;
         let line = if is {
-            format!("{} {name}", strings::TAB_SHOWN)
+            format!("{} {name}", strings::TAB_SHOWN())
         } else {
             name.to_owned()
         };
@@ -275,15 +275,15 @@ impl Component for SessionInput {
         let on_interrupt = stop.clone();
         let blank = value.read().trim().is_empty();
         let mut buttons = rect().horizontal().spacing(ESPACIO_8).child(
-            action(strings::SEND, move || {
+            action(strings::SEND(), move || {
                 let text = value.peek().clone();
                 send(text);
             })
             .disabled(running || blank),
         );
         if running {
-            buttons = buttons.child(action(strings::STOP, stop)).child(
-                text(strings::TURN_RUNNING.to_owned(), LETRA_75, OSCURO.texto_3)
+            buttons = buttons.child(action(strings::STOP(), stop)).child(
+                text(strings::TURN_RUNNING().to_owned(), LETRA_75, OSCURO.texto_3)
                     .width(Size::auto()),
             );
         }
@@ -292,7 +292,7 @@ impl Component for SessionInput {
             .padding(ESPACIO_8)
             .spacing(ESPACIO_4)
             .child(
-                field(strings::SESSION_INPUT, value, on_enter)
+                field(strings::SESSION_INPUT(), value, on_enter)
                     .multiline(running, on_interrupt)
                     .disabled(self.locked),
             )
@@ -354,7 +354,7 @@ impl Component for PermissionBox {
                         text(
                             strings::permission_option(
                                 self.ask.options.len() + 1,
-                                strings::PERMISSION_ALWAYS,
+                                strings::PERMISSION_ALWAYS(),
                             ),
                             LETRA_85,
                             OSCURO.tinta,
@@ -368,7 +368,7 @@ impl Component for PermissionBox {
             .margin(ESPACIO_8)
             .padding(ESPACIO_8)
             .spacing(ESPACIO_4)
-            .a11y_alt(strings::PERMISSION_BOX)
+            .a11y_alt(strings::PERMISSION_BOX())
             .border(
                 Border::new()
                     .fill(theme::color(OSCURO.estado.esperando))
@@ -420,7 +420,7 @@ pub(super) fn entry(entry: &Entry) -> Element {
         }
         Entry::Plan(items) => {
             let mut list = rect().width(Size::fill()).child(text(
-                strings::PLAN.to_owned(),
+                strings::PLAN().to_owned(),
                 LETRA_75,
                 OSCURO.tinta_2,
             ));
@@ -486,7 +486,7 @@ impl Component for Thought {
         let shown = if *open.read() {
             self.0.clone()
         } else {
-            strings::THOUGHT.to_owned()
+            strings::THOUGHT().to_owned()
         };
         rect()
             .width(Size::fill())

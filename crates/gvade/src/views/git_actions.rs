@@ -29,7 +29,7 @@ impl Component for MergeConfirm {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_auto_focus(true)
-            .a11y_alt(strings::MERGE_DIALOG)
+            .a11y_alt(strings::MERGE_DIALOG())
             .width(Size::px(420.))
             .padding(ESPACIO_16)
             .spacing(ESPACIO_12)
@@ -41,7 +41,7 @@ impl Component for MergeConfirm {
                 }
             })
             .child(text(
-                strings::MERGE_DIALOG.to_owned(),
+                strings::MERGE_DIALOG().to_owned(),
                 LETRA_100,
                 OSCURO.tinta,
             ))
@@ -54,10 +54,10 @@ impl Component for MergeConfirm {
                 rect()
                     .horizontal()
                     .spacing(ESPACIO_8)
-                    .child(action(strings::MERGE_YES, move || {
+                    .child(action(strings::MERGE_YES(), move || {
                         model.write().confirm_merge()
                     }))
-                    .child(action(strings::CANCEL, move || {
+                    .child(action(strings::CANCEL(), move || {
                         model.write().cancel_merge()
                     })),
             );
@@ -97,7 +97,7 @@ impl Component for BranchMenu {
         let mut list = rect().width(Size::fill()).spacing(ESPACIO_8);
         match git.map(|git| &git.branches) {
             Some(Ok(branches)) => {
-                list = list.child(title(strings::BRANCHES_LOCAL));
+                list = list.child(title(strings::BRANCHES_LOCAL()));
                 for branch in &branches.local {
                     let row = rect()
                         .horizontal()
@@ -119,7 +119,7 @@ impl Component for BranchMenu {
                     list = list.child(row);
                 }
                 if !branches.remote_only.is_empty() {
-                    list = list.child(title(strings::BRANCHES_REMOTE));
+                    list = list.child(title(strings::BRANCHES_REMOTE()));
                 }
                 for branch in &branches.remote_only {
                     let full = format!("{}/{}", branch.remote, branch.name);
@@ -131,7 +131,7 @@ impl Component for BranchMenu {
                     // A session's branch on a remote is not switched to here.
                     let row = if branch.session {
                         row.child(text(
-                            strings::SESSION_BRANCH_NOTE.to_owned(),
+                            strings::SESSION_BRANCH_NOTE().to_owned(),
                             LETRA_85,
                             OSCURO.tinta_2,
                         ))
@@ -147,7 +147,7 @@ impl Component for BranchMenu {
                     list = list.child(row);
                 }
                 if !branches.sessions.is_empty() {
-                    list = list.child(title(strings::BRANCHES_SESSIONS));
+                    list = list.child(title(strings::BRANCHES_SESSIONS()));
                 }
                 for branch in &branches.sessions {
                     list = list.child(
@@ -156,7 +156,7 @@ impl Component for BranchMenu {
                             .spacing(ESPACIO_8)
                             .child(text(branch.name.clone(), LETRA_90, OSCURO.tinta))
                             .child(text(
-                                strings::SESSION_BRANCH_NOTE.to_owned(),
+                                strings::SESSION_BRANCH_NOTE().to_owned(),
                                 LETRA_85,
                                 OSCURO.tinta_2,
                             )),
@@ -179,16 +179,17 @@ impl Component for BranchMenu {
                 .spacing(ESPACIO_8)
                 .cross_align(Alignment::Center)
                 .child(
-                    field(strings::BRANCH_NAME_FIELD, name, move |_| on_enter()).disabled(blocked),
+                    field(strings::BRANCH_NAME_FIELD(), name, move |_| on_enter())
+                        .disabled(blocked),
                 )
-                .child(action(strings::CREATE_BRANCH, create).disabled(blocked))
+                .child(action(strings::CREATE_BRANCH(), create).disabled(blocked))
         };
         let a11y_id = use_a11y();
         let mut card = rect()
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_auto_focus(true)
-            .a11y_alt(strings::BRANCH_MENU_DIALOG)
+            .a11y_alt(strings::BRANCH_MENU_DIALOG())
             .width(Size::px(520.))
             .height(Size::px(480.))
             .padding(ESPACIO_16)
@@ -201,7 +202,7 @@ impl Component for BranchMenu {
                 }
             })
             .child(text(
-                strings::BRANCH_MENU_DIALOG.to_owned(),
+                strings::BRANCH_MENU_DIALOG().to_owned(),
                 LETRA_100,
                 OSCURO.tinta,
             ))
@@ -214,18 +215,18 @@ impl Component for BranchMenu {
             .child(create);
         if workflow {
             card = card.child(item(
-                strings::BRING_IN_PROTECTED.to_owned(),
+                strings::BRING_IN_PROTECTED().to_owned(),
                 GitAction::BringInProtected,
             ));
         }
         if !trusted {
             card = card.child(text(
-                strings::TRUST_FIRST.to_owned(),
+                strings::TRUST_FIRST().to_owned(),
                 LETRA_85,
                 OSCURO.tinta_2,
             ));
         }
-        card = card.child(action(strings::CANCEL, move || {
+        card = card.child(action(strings::CANCEL(), move || {
             model.write().toggle_branch_menu()
         }));
         rect()
@@ -265,7 +266,7 @@ impl Component for GitMenu {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_auto_focus(true)
-            .a11y_alt(strings::GIT_MENU_DIALOG)
+            .a11y_alt(strings::GIT_MENU_DIALOG())
             .width(Size::px(320.))
             .padding(ESPACIO_16)
             .spacing(ESPACIO_12)
@@ -277,13 +278,13 @@ impl Component for GitMenu {
                 }
             })
             .child(text(
-                strings::GIT_MENU_DIALOG.to_owned(),
+                strings::GIT_MENU_DIALOG().to_owned(),
                 LETRA_100,
                 OSCURO.tinta,
             ))
-            .child(item(strings::FETCH, GitAction::Fetch))
-            .child(item(strings::BRING_IN, GitAction::BringIn))
-            .child(item(strings::PUSH, GitAction::Push))
+            .child(item(strings::FETCH(), GitAction::Fetch))
+            .child(item(strings::BRING_IN(), GitAction::BringIn))
+            .child(item(strings::PUSH(), GitAction::Push))
             .child(action(
                 super::header::pulls_button_text(read.github()),
                 move || {
@@ -294,12 +295,12 @@ impl Component for GitMenu {
             ));
         if !trusted {
             card = card.child(text(
-                strings::TRUST_FIRST.to_owned(),
+                strings::TRUST_FIRST().to_owned(),
                 LETRA_85,
                 OSCURO.tinta_2,
             ));
         }
-        card = card.child(action(strings::CANCEL, move || {
+        card = card.child(action(strings::CANCEL(), move || {
             model.write().toggle_git_menu()
         }));
         rect()
@@ -334,7 +335,7 @@ impl Component for CiList {
                     let mut words =
                         format!("{}: {}", check.name, strings::check_state(check.state));
                     if check.ignored {
-                        words = format!("{words} ({})", strings::CI_IGNORED);
+                        words = format!("{words} ({})", strings::CI_IGNORED());
                     }
                     let mut row = rect()
                         .horizontal()
@@ -348,7 +349,7 @@ impl Component for CiList {
                     {
                         row = row
                             .child(text(url.clone(), LETRA_85, OSCURO.tinta_2))
-                            .child(action(strings::CI_OPEN_LINK, move || {
+                            .child(action(strings::CI_OPEN_LINK(), move || {
                                 Platform::get().open_url(url.clone())
                             }));
                     }
@@ -371,7 +372,7 @@ impl Component for CiList {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_auto_focus(true)
-            .a11y_alt(strings::CI_LIST)
+            .a11y_alt(strings::CI_LIST())
             .width(Size::px(520.))
             .height(Size::px(360.))
             .padding(ESPACIO_16)
@@ -383,14 +384,14 @@ impl Component for CiList {
                     model.write().toggle_ci_list();
                 }
             })
-            .child(text(strings::CI_LIST.to_owned(), LETRA_100, OSCURO.tinta))
+            .child(text(strings::CI_LIST().to_owned(), LETRA_100, OSCURO.tinta))
             .child(
                 rect()
                     .width(Size::fill())
                     .height(Size::flex(1.))
                     .child(scroll(list)),
             )
-            .child(action(strings::CANCEL, move || {
+            .child(action(strings::CANCEL(), move || {
                 model.write().toggle_ci_list()
             }));
         rect()

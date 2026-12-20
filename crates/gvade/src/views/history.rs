@@ -48,7 +48,7 @@ impl Component for HistoryTab {
             });
         });
         if let Some(shown) = &*open.read() {
-            let back = action(strings::HISTORY_BACK, move || open.set(None));
+            let back = action(strings::HISTORY_BACK(), move || open.set(None));
             return match shown {
                 Err(reason) => rect()
                     .expanded()
@@ -88,7 +88,7 @@ impl Component for HistoryTab {
         }
         let body = match &*listed.read() {
             None => line(
-                strings::HISTORY_LOADING.to_owned(),
+                strings::HISTORY_LOADING().to_owned(),
                 LETRA_85,
                 OSCURO.texto_3,
             )
@@ -99,9 +99,12 @@ impl Component for HistoryTab {
                 OSCURO.texto_3,
             )
             .into_element(),
-            Some(Ok(all)) if all.is_empty() => {
-                line(strings::HISTORY_EMPTY.to_owned(), LETRA_85, OSCURO.texto_3).into_element()
-            }
+            Some(Ok(all)) if all.is_empty() => line(
+                strings::HISTORY_EMPTY().to_owned(),
+                LETRA_85,
+                OSCURO.texto_3,
+            )
+            .into_element(),
             Some(Ok(all)) => {
                 let mut rows = rect().width(Size::fill()).spacing(ESPACIO_4);
                 for info in all.iter() {

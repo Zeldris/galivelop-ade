@@ -46,12 +46,12 @@ impl Component for MergeBox {
             move |message: String| model.write().merge_session(&id, message)
         };
         let submit = now.clone();
-        let button = action(strings::MERGE_SESSION, move || now(value.read().clone()))
+        let button = action(strings::MERGE_SESSION(), move || now(value.read().clone()))
             .named(strings::merge_now_named(&self.name))
             .disabled(blocked);
         let ledger = offer.then(|| {
             let id = self.id.clone();
-            action(strings::COMMIT_LEDGER, move || {
+            action(strings::COMMIT_LEDGER(), move || {
                 model.write().commit_ledger(&id)
             })
             .named(strings::commit_ledger_named(&self.name))
@@ -64,7 +64,7 @@ impl Component for MergeBox {
             .padding(ESPACIO_8)
             .border(Border::new().fill(theme::color(OSCURO.filete)).width(1.))
             .child(
-                field(strings::MERGE_MESSAGE, value, submit)
+                field(strings::MERGE_MESSAGE(), value, submit)
                     .multiline(blocked, || {})
                     .disabled(!trusted),
             )
@@ -76,9 +76,11 @@ impl Component for MergeBox {
                     .child(button)
                     .maybe_child(ledger)
                     .maybe_child((!trusted).then(|| {
-                        action(strings::TRUST_REPO, move || model.write().ask_git_trust())
+                        action(strings::TRUST_REPO(), move || model.write().ask_git_trust())
                     }))
-                    .maybe_child((!trusted).then(|| line(strings::TRUST_FIRST.to_owned(), false))),
+                    .maybe_child(
+                        (!trusted).then(|| line(strings::TRUST_FIRST().to_owned(), false)),
+                    ),
             )
             .maybe_child(said.map(|text| line(text, true)))
             .into_element()

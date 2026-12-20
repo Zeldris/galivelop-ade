@@ -46,7 +46,7 @@ fn row(pull: &PullRequest, current: bool, repo: Option<&Repo>, mut model: State<
         ))
         .child(words(pull.title.clone(), LETRA_100, OSCURO.tinta).width(Size::flex(1.)));
     if current {
-        top = top.child(words(strings::PULLS_CURRENT, LETRA_85, OSCURO.tinta));
+        top = top.child(words(strings::PULLS_CURRENT(), LETRA_85, OSCURO.tinta));
     }
     let mut facts = rect()
         .width(Size::fill())
@@ -64,7 +64,7 @@ fn row(pull: &PullRequest, current: bool, repo: Option<&Repo>, mut model: State<
             OSCURO.tinta_2,
         ));
     if pull.draft {
-        facts = facts.child(words(strings::PULLS_DRAFT, LETRA_85, OSCURO.tinta));
+        facts = facts.child(words(strings::PULLS_DRAFT(), LETRA_85, OSCURO.tinta));
     }
     facts = facts
         .child(words(
@@ -82,7 +82,7 @@ fn row(pull: &PullRequest, current: bool, repo: Option<&Repo>, mut model: State<
             LETRA_85,
             OSCURO.tinta,
         ));
-    let open = action(strings::PULLS_BROWSER, move || {
+    let open = action(strings::PULLS_BROWSER(), move || {
         if let Some(url) = &page {
             Platform::get().open_url(url.clone());
         }
@@ -171,7 +171,7 @@ fn detail_pane(
         .cross_align(Alignment::Center)
         .spacing(ESPACIO_8);
     if narrow {
-        top = top.child(action(strings::PULLS_DETAIL_BACK, move || {
+        top = top.child(action(strings::PULLS_DETAIL_BACK(), move || {
             model.write().select_pull(None)
         }));
     }
@@ -190,7 +190,7 @@ fn detail_pane(
             .width(Size::flex(1.)),
         )
         .child(
-            action(strings::PULLS_BROWSER, move || {
+            action(strings::PULLS_BROWSER(), move || {
                 if let Some(url) = &page {
                     Platform::get().open_url(url.clone());
                 }
@@ -219,7 +219,7 @@ fn detail_pane(
                 OSCURO.tinta_2,
             ));
         if pull.draft {
-            facts = facts.child(words(strings::PULLS_DRAFT, LETRA_85, OSCURO.tinta));
+            facts = facts.child(words(strings::PULLS_DRAFT(), LETRA_85, OSCURO.tinta));
         }
         facts = facts
             .child(words(
@@ -259,9 +259,9 @@ fn detail_pane(
                     rect()
                         .width(Size::fill())
                         .spacing(ESPACIO_4)
-                        .child(words(strings::PULLS_DESCRIPTION, LETRA_100, OSCURO.tinta))
+                        .child(words(strings::PULLS_DESCRIPTION(), LETRA_100, OSCURO.tinta))
                         .child(if data.body.trim().is_empty() {
-                            plain(strings::PULLS_NO_DESCRIPTION, LETRA_85, OSCURO.tinta_2)
+                            plain(strings::PULLS_NO_DESCRIPTION(), LETRA_85, OSCURO.tinta_2)
                         } else {
                             plain(data.body.clone(), LETRA_85, OSCURO.tinta_2)
                         }),
@@ -269,7 +269,7 @@ fn detail_pane(
                 .child(section(
                     strings::pull_checks_title(data.checks.len()),
                     data.checks.iter().map(strings::pull_check_line),
-                    strings::PULLS_NO_CHECKS,
+                    strings::PULLS_NO_CHECKS(),
                 ))
                 .child(section(
                     strings::pull_commits_title(data.commits.len()),
@@ -284,7 +284,7 @@ fn detail_pane(
         }
         None if reading => {
             body = body.child(words(
-                strings::PULLS_DETAIL_READING,
+                strings::PULLS_DETAIL_READING(),
                 LETRA_90,
                 OSCURO.tinta_2,
             ));
@@ -292,7 +292,7 @@ fn detail_pane(
         None => {}
     }
     rect()
-        .a11y_alt(strings::PULLS_DETAIL)
+        .a11y_alt(strings::PULLS_DETAIL())
         .width(if narrow { Size::fill() } else { Size::flex(9.) })
         .overflow(Overflow::Clip)
         .height(Size::fill())
@@ -346,28 +346,30 @@ impl Component for PullsView {
             .content(Content::Flex)
             .cross_align(Alignment::Center)
             .spacing(ESPACIO_8)
-            .child(words(strings::PULLS_VIEW, LETRA_100, OSCURO.tinta).width(Size::flex(1.)))
+            .child(words(strings::PULLS_VIEW(), LETRA_100, OSCURO.tinta).width(Size::flex(1.)))
             .child(switch(
-                strings::PULLS_OPEN,
-                strings::PULLS_OPEN_NAME,
+                strings::PULLS_OPEN(),
+                strings::PULLS_OPEN_NAME(),
                 PullsShown::Open,
             ))
             .child(switch(
-                strings::PULLS_CLOSED,
-                strings::PULLS_CLOSED_NAME,
+                strings::PULLS_CLOSED(),
+                strings::PULLS_CLOSED_NAME(),
                 PullsShown::Closed,
             ))
             .child(
-                action(strings::PULLS_REFRESH, move || {
+                action(strings::PULLS_REFRESH(), move || {
                     model.write().pulls_refresh()
                 })
-                .named(strings::PULLS_REFRESH_NAME.to_owned()),
+                .named(strings::PULLS_REFRESH_NAME().to_owned()),
             )
             .child(
-                action(strings::PULL_NEW, move || model.write().open_create_form())
-                    .named(strings::PULL_NEW_NAME.to_owned()),
+                action(strings::PULL_NEW(), move || {
+                    model.write().open_create_form()
+                })
+                .named(strings::PULL_NEW_NAME().to_owned()),
             )
-            .child(action(strings::PULLS_BACK, move || {
+            .child(action(strings::PULLS_BACK(), move || {
                 model.write().close_pulls_view()
             }));
         let mut rows = rect().width(Size::fill()).spacing(ESPACIO_8);
@@ -392,11 +394,11 @@ impl Component for PullsView {
         }
         if rows_of.is_empty() && error.is_none() {
             let text = match (reading, shown) {
-                (true, _) => strings::PULLS_READING,
-                (false, PullsShown::Open) => strings::PULLS_NONE_OPEN,
+                (true, _) => strings::PULLS_READING(),
+                (false, PullsShown::Open) => strings::PULLS_NONE_OPEN(),
                 // "None" only after a successful read: an unread list is not an empty one.
-                (false, PullsShown::Closed) if list.is_none() => strings::PULLS_READING,
-                (false, PullsShown::Closed) => strings::PULLS_NONE_CLOSED,
+                (false, PullsShown::Closed) if list.is_none() => strings::PULLS_READING(),
+                (false, PullsShown::Closed) => strings::PULLS_NONE_CLOSED(),
             };
             rows = rows.child(words(text, LETRA_90, OSCURO.tinta_2));
         }
@@ -437,7 +439,7 @@ impl Component for PullsView {
         let right = wide.then(|| {
             detail.unwrap_or_else(|| {
                 rect()
-                    .a11y_alt(strings::PULLS_DETAIL)
+                    .a11y_alt(strings::PULLS_DETAIL())
                     .width(Size::flex(9.))
                     .height(Size::fill())
                     .center()
@@ -446,7 +448,7 @@ impl Component for PullsView {
                             .fill(theme::color(OSCURO.filete))
                             .width(ESPACIO_1),
                     )
-                    .child(words(strings::PULLS_SELECT, LETRA_100, OSCURO.tinta_2))
+                    .child(words(strings::PULLS_SELECT(), LETRA_100, OSCURO.tinta_2))
                     .into_element()
             })
         });

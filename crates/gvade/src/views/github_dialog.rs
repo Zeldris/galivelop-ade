@@ -33,17 +33,17 @@ impl Component for GithubDialog {
         let mut body = rect().width(Size::fill()).spacing(ESPACIO_8);
         let availability = github.and_then(|github| github.availability());
         match &availability {
-            None => body = body.child(words(strings::LOGIN_WAITING, OSCURO.tinta_2)),
+            None => body = body.child(words(strings::LOGIN_WAITING(), OSCURO.tinta_2)),
             Some(Availability::GhMissing) => {
                 body = body
-                    .child(words(strings::GH_MISSING_TEXT, OSCURO.tinta))
-                    .child(action(strings::GH_INSTALL, || {
+                    .child(words(strings::GH_MISSING_TEXT(), OSCURO.tinta))
+                    .child(action(strings::GH_INSTALL(), || {
                         Platform::get().open_url(INSTALL_URL.to_owned())
                     }));
             }
             Some(Availability::NoRepo(why)) => {
                 body = body
-                    .child(words(strings::GH_NO_REPO_TEXT, OSCURO.tinta))
+                    .child(words(strings::GH_NO_REPO_TEXT(), OSCURO.tinta))
                     .child(words(why.clone(), OSCURO.tinta_2));
             }
             Some(Availability::SignedOut) | Some(Availability::Ready) => {
@@ -52,16 +52,17 @@ impl Component for GithubDialog {
                 {
                     body = body.child(words(strings::gh_signed_in(&account.login), OSCURO.tinta));
                     if account.source == TokenSource::PlainFile {
-                        body = body.child(words(strings::LOGIN_PLAIN_FILE, OSCURO.estado.fallido));
+                        body =
+                            body.child(words(strings::LOGIN_PLAIN_FILE(), OSCURO.estado.fallido));
                     }
                 } else {
-                    body = body.child(words(strings::GH_SIGNED_OUT_TEXT, OSCURO.tinta));
+                    body = body.child(words(strings::GH_SIGNED_OUT_TEXT(), OSCURO.tinta));
                 }
                 if let Some(why) = github.and_then(|g| g.pulls.error.as_ref())
                     && matches!(availability, Some(Availability::Ready))
                 {
                     body = body.child(words(
-                        format!("{} {why}", strings::GH_READ_FAILED),
+                        format!("{} {why}", strings::GH_READ_FAILED()),
                         OSCURO.tinta_2,
                     ));
                 }
@@ -69,38 +70,38 @@ impl Component for GithubDialog {
                 if let Some(login) = &dialog.login {
                     match &login.phase {
                         Phase::Waiting => {
-                            body = body.child(words(strings::LOGIN_WAITING, OSCURO.tinta_2))
+                            body = body.child(words(strings::LOGIN_WAITING(), OSCURO.tinta_2))
                         }
                         Phase::Code(code) => {
                             let copy = code.clone();
                             body = body
-                                .child(words(strings::LOGIN_CODE, OSCURO.tinta_2))
+                                .child(words(strings::LOGIN_CODE(), OSCURO.tinta_2))
                                 .child(
                                     label()
                                         .text(code.clone())
                                         .font_size(LETRA_100)
                                         .color(theme::color(OSCURO.tinta)),
                                 )
-                                .child(words(strings::LOGIN_STEPS, OSCURO.tinta_2))
+                                .child(words(strings::LOGIN_STEPS(), OSCURO.tinta_2))
                                 .child(
                                     rect()
                                         .horizontal()
                                         .spacing(ESPACIO_8)
-                                        .child(action(strings::LOGIN_COPY, move || {
+                                        .child(action(strings::LOGIN_COPY(), move || {
                                             // There is nothing to do on a system with no clipboard.
                                             drop(Clipboard::set(copy.clone()))
                                         }))
-                                        .child(action(strings::LOGIN_OPEN_BROWSER, || {
+                                        .child(action(strings::LOGIN_OPEN_BROWSER(), || {
                                             Platform::get().open_url(DEVICE_URL.to_owned())
                                         })),
                                 );
                         }
                         Phase::Signed => {
-                            body = body.child(words(strings::LOGIN_SIGNED, OSCURO.tinta))
+                            body = body.child(words(strings::LOGIN_SIGNED(), OSCURO.tinta))
                         }
                         Phase::SignedNoGit(why) => {
                             body = body.child(words(
-                                format!("{} {why}", strings::LOGIN_NO_GIT),
+                                format!("{} {why}", strings::LOGIN_NO_GIT()),
                                 OSCURO.estado.fallido,
                             ))
                         }
@@ -112,9 +113,9 @@ impl Component for GithubDialog {
                 }
                 if !running {
                     let (text, name) = if dialog.git_option {
-                        (strings::LOGIN_GIT_ON, strings::LOGIN_GIT_NAME_ON)
+                        (strings::LOGIN_GIT_ON(), strings::LOGIN_GIT_NAME_ON())
                     } else {
-                        (strings::LOGIN_GIT_OFF, strings::LOGIN_GIT_NAME_OFF)
+                        (strings::LOGIN_GIT_OFF(), strings::LOGIN_GIT_NAME_OFF())
                     };
                     let signed_in = matches!(
                         github.and_then(|g| g.auth.data.as_ref()),
@@ -126,7 +127,7 @@ impl Component for GithubDialog {
                                 action(text, move || model.write().toggle_login_git())
                                     .named(name.to_owned()),
                             )
-                            .child(action(strings::GH_SIGN_IN, move || {
+                            .child(action(strings::GH_SIGN_IN(), move || {
                                 model.write().start_login()
                             }));
                     }
@@ -143,20 +144,22 @@ impl Component for GithubDialog {
                 Some(Availability::Ready | Availability::SignedOut)
             )
         {
-            body = body.child(words(strings::GH_UNTRUSTED_NOTE, OSCURO.tinta_2));
+            body = body.child(words(strings::GH_UNTRUSTED_NOTE(), OSCURO.tinta_2));
         }
         let running = dialog.login.as_ref().is_some_and(|login| login.running());
         let a11y_id = use_a11y();
         let close = if running {
-            action(strings::CANCEL, move || model.write().cancel_login())
+            action(strings::CANCEL(), move || model.write().cancel_login())
         } else {
-            action(strings::CLOSE, move || model.write().close_github_dialog())
+            action(strings::CLOSE(), move || {
+                model.write().close_github_dialog()
+            })
         };
         let card = rect()
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_auto_focus(true)
-            .a11y_alt(strings::GITHUB_DIALOG)
+            .a11y_alt(strings::GITHUB_DIALOG())
             .width(Size::px(520.))
             .padding(ESPACIO_16)
             .spacing(ESPACIO_12)
@@ -167,7 +170,7 @@ impl Component for GithubDialog {
                     model.write().escape_github_dialog();
                 }
             })
-            .child(words(strings::GITHUB_DIALOG, OSCURO.tinta).font_size(LETRA_100))
+            .child(words(strings::GITHUB_DIALOG(), OSCURO.tinta).font_size(LETRA_100))
             .child(body)
             .child(close);
         rect()

@@ -55,7 +55,7 @@ fn start(state_file: &StateFile) -> TestingRunner {
     let (mut runner, ()) = TestingRunner::new(app, SIZE.into(), |_| {}, 1.);
     runner.sync_and_update();
     let started = Instant::now();
-    while bounds(&runner, strings::TERMINAL).is_none() {
+    while bounds(&runner, strings::TERMINAL()).is_none() {
         assert!(started.elapsed() < Duration::from_secs(10), "no button");
         runner.poll_n(Duration::from_millis(5), 1);
     }
@@ -79,12 +79,12 @@ fn bounds(runner: &TestingRunner, name: &str) -> Option<(f32, f32, f32, f32)> {
 }
 
 fn height(runner: &TestingRunner) -> f32 {
-    let panel = bounds(runner, strings::TERMINAL_PANEL).expect("panel");
+    let panel = bounds(runner, strings::TERMINAL_PANEL()).expect("panel");
     panel.3 - panel.1
 }
 
 fn press_button(runner: &mut TestingRunner) {
-    let button = bounds(runner, strings::TERMINAL).expect("button");
+    let button = bounds(runner, strings::TERMINAL()).expect("button");
     let middle = (
         f64::from((button.0 + button.2) / 2.),
         f64::from((button.1 + button.3) / 2.),
@@ -108,7 +108,7 @@ fn press_shortcut(runner: &mut TestingRunner) {
 
 /// Drags the handle by `by` pixels, down when positive.
 fn drag(runner: &mut TestingRunner, by: f32) {
-    let handle = bounds(runner, strings::RESIZE_TERMINAL).expect("handle");
+    let handle = bounds(runner, strings::RESIZE_TERMINAL()).expect("handle");
     let from = (f64::from(handle.0 + 100.), f64::from(handle.1 + 2.));
     let to = (from.0, from.1 + f64::from(by));
     runner.move_cursor(from);
@@ -122,12 +122,12 @@ fn drag(runner: &mut TestingRunner, by: f32) {
 fn closed_at_start_and_toggled_by_the_shortcut_and_the_button() {
     let (_dir, state_file) = place();
     let mut runner = start(&state_file);
-    assert_eq!(bounds(&runner, strings::TERMINAL_PANEL), None);
+    assert_eq!(bounds(&runner, strings::TERMINAL_PANEL()), None);
     for toggle in [press_shortcut, press_button] {
         toggle(&mut runner);
-        let panel = bounds(&runner, strings::TERMINAL_PANEL).expect("opens");
-        let button = bounds(&runner, strings::TERMINAL).expect("button");
-        let view = bounds(&runner, strings::FILE_VIEW).expect("view");
+        let panel = bounds(&runner, strings::TERMINAL_PANEL()).expect("opens");
+        let button = bounds(&runner, strings::TERMINAL()).expect("button");
+        let view = bounds(&runner, strings::FILE_VIEW()).expect("view");
         assert!((height(&runner) - START_HEIGHT).abs() < 0.5);
         assert!(
             view.3 <= panel.1 + 0.5,
@@ -136,7 +136,7 @@ fn closed_at_start_and_toggled_by_the_shortcut_and_the_button() {
         assert!(panel.3 <= button.1 + 0.5, "above the strip: {button:?}");
         assert!(button.3 <= SIZE.1 && button.2 > SIZE.0 - 60., "{button:?}");
         toggle(&mut runner);
-        assert_eq!(bounds(&runner, strings::TERMINAL_PANEL), None);
+        assert_eq!(bounds(&runner, strings::TERMINAL_PANEL()), None);
     }
 }
 
@@ -153,9 +153,9 @@ fn the_height_clamps_at_both_ends_and_survives_a_restart() {
     // The column is the whole window: the header is part of it.
     let most = (SIZE.1 * MAX_SHARE).round();
     assert!((height(&runner) - most).abs() < 0.5, "{}", height(&runner));
-    let view = bounds(&runner, strings::FILE_VIEW).expect("view");
+    let view = bounds(&runner, strings::FILE_VIEW()).expect("view");
     assert!(view.1 >= ESPACIO_56 - 0.5);
-    let button = bounds(&runner, strings::TERMINAL).expect("button");
+    let button = bounds(&runner, strings::TERMINAL()).expect("button");
     assert!(button.3 <= SIZE.1, "the strip stays: {button:?}");
 
     drag(&mut runner, 100.);
@@ -164,14 +164,14 @@ fn the_height_clamps_at_both_ends_and_survives_a_restart() {
 
     let mut again = start(&state_file);
     // Open or closed is not kept.
-    assert_eq!(bounds(&again, strings::TERMINAL_PANEL), None);
+    assert_eq!(bounds(&again, strings::TERMINAL_PANEL()), None);
     press_button(&mut again);
     assert!((height(&again) - kept).abs() < 0.5, "{}", height(&again));
 }
 
 /// The labels inside the panel that read `text`.
 fn titled(runner: &TestingRunner, text: &str) -> bool {
-    let panel = bounds(runner, strings::TERMINAL_PANEL).expect("panel");
+    let panel = bounds(runner, strings::TERMINAL_PANEL()).expect("panel");
     runner
         .find(|node, element| {
             let area = node.layout().area;
@@ -306,14 +306,14 @@ fn a_folder_that_is_gone_says_why_and_no_place_is_handled() {
     assert!(why.contains("does not exist"), "{why}");
     assert!(titled(
         &runner,
-        &format!("{} {why}", strings::TERMINAL_FAILED)
+        &format!("{} {why}", strings::TERMINAL_FAILED())
     ));
 
     model.write().close(&alpha);
     model.write().close(&beta);
     settle(&mut runner);
     assert!(model.peek().terminal_place().is_none());
-    assert!(titled(&runner, strings::NO_TERMINAL_PLACE));
+    assert!(titled(&runner, strings::NO_TERMINAL_PLACE()));
 }
 
 /// A program that writes `output` once and then stays.
@@ -496,8 +496,8 @@ fn with_the_focus_in_the_terminal_ctrl_w_and_escape_stay_in_it_and_the_backquote
     let (_dir, state_file) = place();
     let mut runner = start(&state_file);
     press_shortcut(&mut runner);
-    assert!(bounds(&runner, strings::TERMINAL_PANEL).is_some(), "open");
-    let panel = bounds(&runner, strings::TERMINAL_PANEL).expect("panel");
+    assert!(bounds(&runner, strings::TERMINAL_PANEL()).is_some(), "open");
+    let panel = bounds(&runner, strings::TERMINAL_PANEL()).expect("panel");
     let inside = (
         f64::from((panel.0 + panel.2) / 2.),
         f64::from(panel.3 - 20.),
@@ -514,7 +514,7 @@ fn with_the_focus_in_the_terminal_ctrl_w_and_escape_stay_in_it_and_the_backquote
         Modifiers::empty(),
     );
     assert!(
-        bounds(&runner, strings::TERMINAL_PANEL).is_some(),
+        bounds(&runner, strings::TERMINAL_PANEL()).is_some(),
         "still there"
     );
     // The backquote is the ADE's even there, by the physical key too.
@@ -524,7 +524,10 @@ fn with_the_focus_in_the_terminal_ctrl_w_and_escape_stay_in_it_and_the_backquote
         Code::Backquote,
         ctrl(),
     );
-    assert!(bounds(&runner, strings::TERMINAL_PANEL).is_none(), "closed");
+    assert!(
+        bounds(&runner, strings::TERMINAL_PANEL()).is_none(),
+        "closed"
+    );
 }
 
 #[test]
@@ -532,11 +535,11 @@ fn opening_the_panel_focuses_the_terminal_without_a_click() {
     let (_dir, state_file) = place();
     let mut runner = start(&state_file);
     press_shortcut(&mut runner);
-    assert!(bounds(&runner, strings::TERMINAL_PANEL).is_some(), "open");
+    assert!(bounds(&runner, strings::TERMINAL_PANEL()).is_some(), "open");
     // No click: Ctrl+W is the shell's only if the terminal already has the focus, else it asks to close the workspace.
     send_key(&mut runner, Key::Character("w".into()), Code::KeyW, ctrl());
     assert!(
-        bounds(&runner, strings::TERMINAL_PANEL).is_some(),
+        bounds(&runner, strings::TERMINAL_PANEL()).is_some(),
         "the window took Ctrl+W: the terminal had no focus"
     );
 }
@@ -658,10 +661,13 @@ fn a_failed_start_says_why_and_restart_tries_again_without_touching_the_other_pl
         .and_then(|started| started.as_ref().err().cloned())
         .expect("failed");
     assert!(why.contains("does not exist"), "{why}");
-    assert!(bounds(&runner, strings::RESTART).is_some(), "Restart shown");
+    assert!(
+        bounds(&runner, strings::RESTART()).is_some(),
+        "Restart shown"
+    );
     assert!(model.peek().terminal(&Place::Workspace(beta)).is_none());
     // Still gone: Restart fails again, with the same reason, and nothing restarts by itself.
-    press_named(&mut runner, strings::RESTART);
+    press_named(&mut runner, strings::RESTART());
     let again = model
         .peek()
         .terminal(&Place::Workspace(alpha.clone()))
@@ -678,21 +684,21 @@ fn a_failed_start_says_why_and_restart_tries_again_without_touching_the_other_pl
                 .terminal(&Place::Workspace(alpha.clone()))
                 .is_some_and(Result::is_err)
         );
-        press_named(&mut runner, strings::RESTART);
+        press_named(&mut runner, strings::RESTART());
         assert!(
             model
                 .peek()
                 .terminal(&Place::Workspace(alpha))
                 .is_some_and(Result::is_ok)
         );
-        assert!(bounds(&runner, strings::RESTART).is_none(), "running");
+        assert!(bounds(&runner, strings::RESTART()).is_none(), "running");
     }
 }
 
 /// Clicks into the terminal, so that it has the focus.
 #[cfg(unix)]
 fn click_into_terminal(runner: &mut TestingRunner) {
-    let panel = bounds(runner, strings::TERMINAL_PANEL).expect("panel");
+    let panel = bounds(runner, strings::TERMINAL_PANEL()).expect("panel");
     let at = (
         f64::from((panel.0 + panel.2) / 2.),
         f64::from(panel.1 + (panel.3 - panel.1) / 3.),
@@ -705,10 +711,10 @@ fn click_into_terminal(runner: &mut TestingRunner) {
 #[cfg(unix)]
 fn wait_for_the_end(runner: &mut TestingRunner) {
     let waited = Instant::now();
-    while !titled(runner, strings::SHELL_ENDED) && waited.elapsed() < Duration::from_secs(10) {
+    while !titled(runner, strings::SHELL_ENDED()) && waited.elapsed() < Duration::from_secs(10) {
         settle(runner);
     }
-    assert!(titled(runner, strings::SHELL_ENDED), "ended line");
+    assert!(titled(runner, strings::SHELL_ENDED()), "ended line");
 }
 
 #[cfg(unix)]
@@ -720,7 +726,7 @@ fn a_shell_that_ended_keeps_its_screen_and_restart_and_enter_start_a_new_one() {
     settle(&mut runner);
     let place = Place::Workspace(alpha);
     let first = shown_terminal(model).1;
-    assert!(!titled(&runner, strings::SHELL_ENDED));
+    assert!(!titled(&runner, strings::SHELL_ENDED()));
     click_into_terminal(&mut runner);
     let enter = |runner: &mut TestingRunner| {
         send_key(
@@ -735,7 +741,7 @@ fn a_shell_that_ended_keeps_its_screen_and_restart_and_enter_start_a_new_one() {
     assert!(shown_terminal(model).1 == first);
     first.write(b"exit\n").expect("written");
     wait_for_the_end(&mut runner);
-    assert!(bounds(&runner, strings::RESTART).is_some(), "Restart");
+    assert!(bounds(&runner, strings::RESTART()).is_some(), "Restart");
     assert!(
         shown_terminal(model).1 == first,
         "nothing restarted by itself"
@@ -745,14 +751,14 @@ fn a_shell_that_ended_keeps_its_screen_and_restart_and_enter_start_a_new_one() {
     let second = shown_terminal(model).1;
     assert!(second != first, "Enter restarted it");
     assert!(model.peek().terminal(&place).is_some_and(Result::is_ok));
-    assert!(!titled(&runner, strings::SHELL_ENDED));
+    assert!(!titled(&runner, strings::SHELL_ENDED()));
     // And the Restart action does the same.
     click_into_terminal(&mut runner);
     second.write(b"exit\n").expect("written");
     wait_for_the_end(&mut runner);
-    press_named(&mut runner, strings::RESTART);
+    press_named(&mut runner, strings::RESTART());
     assert!(shown_terminal(model).1 != second, "a fresh terminal");
-    assert!(!titled(&runner, strings::SHELL_ENDED));
+    assert!(!titled(&runner, strings::SHELL_ENDED()));
 }
 
 #[cfg(unix)]
@@ -770,16 +776,16 @@ fn the_ended_state_survives_closing_the_panel_and_switching_place() {
     settle(&mut runner);
     model.write().toggle_terminal();
     settle(&mut runner);
-    assert!(titled(&runner, strings::SHELL_ENDED), "after reopening");
-    assert!(bounds(&runner, strings::RESTART).is_some());
+    assert!(titled(&runner, strings::SHELL_ENDED()), "after reopening");
+    assert!(bounds(&runner, strings::RESTART()).is_some());
     // Away to the other workspace and back.
     model.write().activate_next();
     settle(&mut runner);
     model.write().activate_previous();
     settle(&mut runner);
     assert!(shown_terminal(model).1 == first);
-    assert!(titled(&runner, strings::SHELL_ENDED), "after switching");
-    assert!(bounds(&runner, strings::RESTART).is_some());
+    assert!(titled(&runner, strings::SHELL_ENDED()), "after switching");
+    assert!(bounds(&runner, strings::RESTART()).is_some());
 }
 
 #[test]
@@ -812,7 +818,7 @@ fn the_wheel_scrolls_the_scrollback() {
     while handle.term().history_size() < 100 && waited.elapsed() < Duration::from_secs(10) {
         settle(&mut runner);
     }
-    let panel = bounds(&runner, strings::TERMINAL_PANEL).expect("panel");
+    let panel = bounds(&runner, strings::TERMINAL_PANEL()).expect("panel");
     let at = (
         f64::from((panel.0 + panel.2) / 2.),
         f64::from(panel.1 + (panel.3 - panel.1) / 2.),

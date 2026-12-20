@@ -28,15 +28,15 @@ impl Component for CloseConfirm {
                     |n| n.to_string_lossy().into_owned(),
                 );
                 (
-                    strings::CLOSE_CONFIRM_DIALOG,
+                    strings::CLOSE_CONFIRM_DIALOG(),
                     strings::close_confirm(&name, running),
-                    strings::CLOSE_YES,
+                    strings::CLOSE_YES(),
                 )
             }
             (None, Some(running)) => (
-                strings::EXIT_CONFIRM_DIALOG,
+                strings::EXIT_CONFIRM_DIALOG(),
                 strings::exit_confirm(running),
-                strings::EXIT_YES,
+                strings::EXIT_YES(),
             ),
             (None, None) => return rect().into_element(),
         };
@@ -78,9 +78,9 @@ impl Component for CloseConfirm {
                     }))
                     .child(action(
                         if exiting {
-                            strings::EXIT_NO
+                            strings::EXIT_NO()
                         } else {
-                            strings::CLOSE_NO
+                            strings::CLOSE_NO()
                         },
                         no,
                     )),

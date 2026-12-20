@@ -363,7 +363,7 @@ fn the_list_shows_every_field_of_a_row() {
         "other",
         "by ana",
         "feat \u{2192} trunk",
-        strings::PULLS_DRAFT,
+        strings::PULLS_DRAFT(),
         "open",
         "\u{2713} 2 passing",
         "\u{2713} approved",
@@ -371,11 +371,11 @@ fn the_list_shows_every_field_of_a_row() {
         assert!(window.labels(text) >= 1, "no label {text:?}");
     }
     assert!(
-        window.labels(strings::PULLS_BROWSER) >= 2,
+        window.labels(strings::PULLS_BROWSER()) >= 2,
         "a button per row"
     );
     // Only one row is a draft, and its mark is a word.
-    assert_eq!(window.labels(strings::PULLS_DRAFT), 1);
+    assert_eq!(window.labels(strings::PULLS_DRAFT()), 1);
 }
 
 fn the_branchs_pull_request_is_first_and_marked() {
@@ -384,8 +384,8 @@ fn the_branchs_pull_request_is_first_and_marked() {
     window.wait("#7");
     let (mine, other) = (window.top_of("#7").unwrap(), window.top_of("#3").unwrap());
     assert!(mine < other, "#7 at {mine}, #3 at {other}");
-    assert_eq!(window.labels(strings::PULLS_CURRENT), 1);
-    let mark = window.top_of(strings::PULLS_CURRENT).unwrap();
+    assert_eq!(window.labels(strings::PULLS_CURRENT()), 1);
+    let mark = window.top_of(strings::PULLS_CURRENT()).unwrap();
     assert!((mark - mine).abs() < 4., "the mark is on the row of #7");
     // The pure order, too: the branch's one leads even when the list does not hold it.
     let model = window.model.peek();
@@ -404,28 +404,28 @@ fn the_switch_reads_the_closed_list_and_shows_its_rows() {
     window.open_view();
     window.wait("#3");
     assert_eq!(window.labels("#5"), 0);
-    window.click(&format!("{} (shown)", strings::PULLS_OPEN_NAME));
-    window.click(strings::PULLS_CLOSED_NAME);
+    window.click(&format!("{} (shown)", strings::PULLS_OPEN_NAME()));
+    window.click(strings::PULLS_CLOSED_NAME());
     window.wait("#5");
     window.wait("#6");
     assert_eq!(window.labels("#3"), 0, "the open ones are not listed");
     assert!(window.labels("merged") == 1 && window.labels("closed") == 1);
     assert!(window.labels("\u{2717} changes requested") == 1);
-    assert_eq!(window.labels(strings::PULLS_CURRENT), 0);
-    window.click(strings::PULLS_OPEN_NAME);
+    assert_eq!(window.labels(strings::PULLS_CURRENT()), 0);
+    window.click(strings::PULLS_OPEN_NAME());
     window.wait("#3");
 }
 
 fn a_failed_closed_read_keeps_the_last_list_with_its_reason() {
     let mut window = start("closed-failed", 1280., gh());
     window.open_view();
-    window.click(strings::PULLS_CLOSED_NAME);
+    window.click(strings::PULLS_CLOSED_NAME());
     window.wait("#5");
     window
         .model
         .write()
         .set_gh(gh().with_env("FAKE_EXIT", "1").with_env("FAKE_ERR", "boom"));
-    window.click(strings::PULLS_REFRESH_NAME);
+    window.click(strings::PULLS_REFRESH_NAME());
     window.until("the reason", |window| window.has_text_with("boom"));
     assert_eq!(window.labels("#5"), 1, "the last list stays");
     assert_eq!(window.labels("#6"), 1);
@@ -444,7 +444,7 @@ fn a_failed_open_read_keeps_the_last_list_with_its_reason() {
         .model
         .write()
         .set_gh(gh().with_env("FAKE_EXIT", "1").with_env("FAKE_ERR", "blip"));
-    window.click(strings::PULLS_REFRESH_NAME);
+    window.click(strings::PULLS_REFRESH_NAME());
     window.until("the reason", |window| window.has_text_with("blip"));
     assert_eq!(window.labels("#3"), 1);
     assert_eq!(window.labels("#7"), 1);
@@ -540,7 +540,7 @@ fn the_header_button_says_pr_number_with_a_branch_pull_and_pull_requests_without
     let mut with = start("button-with", 1280., gh());
     with.open_view_wait_only();
     assert_eq!(with.labels("PR #7"), 1);
-    assert_eq!(with.labels(strings::PULLS_BUTTON), 0);
+    assert_eq!(with.labels(strings::PULLS_BUTTON()), 0);
     with.click("PR #7");
     assert!(with.model.peek().pulls().unwrap().open, "it opens the view");
     with.wait("#3");
@@ -548,7 +548,7 @@ fn the_header_button_says_pr_number_with_a_branch_pull_and_pull_requests_without
     let without = gh().with_env("FAKE_HEAD", "[]");
     let mut none = start("button-without", 1280., without);
     none.open_view_wait_only();
-    assert_eq!(none.labels(strings::PULLS_BUTTON), 1);
+    assert_eq!(none.labels(strings::PULLS_BUTTON()), 1);
     assert_eq!(none.labels("PR #7"), 0);
 }
 
@@ -569,10 +569,10 @@ fn under_1200_the_button_folds_into_the_git_menu_and_the_list_shows_alone() {
     let mut narrow = start("narrow", 1000., gh());
     narrow.open_view_wait_only();
     assert_eq!(narrow.labels("PR #7"), 0, "not in the header");
-    assert_eq!(narrow.labels(strings::PUSH), 0);
+    assert_eq!(narrow.labels(strings::PUSH()), 0);
     // The CI status stays.
     assert!(narrow.has_text_with("CI"));
-    narrow.click(strings::GIT_MENU);
+    narrow.click(strings::GIT_MENU());
     assert_eq!(narrow.labels("PR #7"), 1, "in the Git menu");
     narrow.click("PR #7");
     assert!(narrow.model.peek().pulls().unwrap().open);
@@ -581,23 +581,27 @@ fn under_1200_the_button_folds_into_the_git_menu_and_the_list_shows_alone() {
         "the menu closes"
     );
     // The button opens the branch's pull request selected: the detail alone, with Back.
-    narrow.wait(strings::PULLS_DETAIL_BACK);
+    narrow.wait(strings::PULLS_DETAIL_BACK());
     assert_eq!(narrow.labels("#3"), 0, "one pane at a time");
-    narrow.click(strings::PULLS_DETAIL_BACK);
+    narrow.click(strings::PULLS_DETAIL_BACK());
     narrow.wait("#3");
-    assert_eq!(narrow.labels(strings::PULLS_SELECT), 0, "the list alone");
+    assert_eq!(narrow.labels(strings::PULLS_SELECT()), 0, "the list alone");
 
     let mut wide = start("wide", 1280., gh());
     wide.open_view();
     wide.wait("#3");
-    assert_eq!(wide.labels(strings::PULLS_SELECT), 1, "the detail's place");
+    assert_eq!(
+        wide.labels(strings::PULLS_SELECT()),
+        1,
+        "the detail's place"
+    );
 }
 
 fn selecting_a_row_shows_the_detail_fields() {
     let mut window = start("detail", 1280., gh_with_views());
     window.open_view();
     window.wait("#3");
-    assert_eq!(window.labels(strings::PULLS_SELECT), 1);
+    assert_eq!(window.labels(strings::PULLS_SELECT()), 1);
     window.click(&strings::pull_row_name(3));
     window.wait("\u{2713} no conflicts with the base");
     for text in [
@@ -611,7 +615,7 @@ fn selecting_a_row_shows_the_detail_fields() {
     ] {
         assert_eq!(window.labels(text), 1, "no label {text:?}");
     }
-    assert_eq!(window.labels(strings::PULLS_SELECT), 0);
+    assert_eq!(window.labels(strings::PULLS_SELECT()), 0);
     // Another row: its own conflict state, in words.
     window.click(&strings::pull_row_name(7));
     window.wait("\u{2717} conflicts with the base");
@@ -634,7 +638,7 @@ fn the_header_button_opens_the_branchs_pull_request_selected() {
     window.wait("\u{2717} conflicts with the base");
     assert_eq!(window.model.peek().pulls().unwrap().selected, Some(7));
     assert_eq!(
-        window.labels(strings::PULLS_DETAIL_BACK),
+        window.labels(strings::PULLS_DETAIL_BACK()),
         0,
         "wide: both panes"
     );
@@ -647,18 +651,18 @@ fn narrow_shows_the_detail_with_back_and_wide_both_panes() {
     narrow.wait("#3");
     narrow.click(&strings::pull_row_name(3));
     narrow.wait("\u{2713} no conflicts with the base");
-    assert_eq!(narrow.labels(strings::PULLS_DETAIL_BACK), 1);
+    assert_eq!(narrow.labels(strings::PULLS_DETAIL_BACK()), 1);
     assert_eq!(narrow.labels("#7"), 0, "the list is replaced");
-    narrow.click(strings::PULLS_DETAIL_BACK);
+    narrow.click(strings::PULLS_DETAIL_BACK());
     narrow.wait("#7");
-    assert_eq!(narrow.labels(strings::PULLS_DETAIL_BACK), 0);
+    assert_eq!(narrow.labels(strings::PULLS_DETAIL_BACK()), 0);
     let mut wide = start("detail-wide", 1280., gh_with_views());
     wide.open_view();
     wide.wait("#3");
     wide.click(&strings::pull_row_name(3));
     wide.wait("\u{2713} no conflicts with the base");
     assert_eq!(wide.labels("#7"), 1, "the list stays");
-    assert_eq!(wide.labels(strings::PULLS_DETAIL_BACK), 0);
+    assert_eq!(wide.labels(strings::PULLS_DETAIL_BACK()), 0);
 }
 
 fn a_failed_detail_read_keeps_the_last_detail_with_its_reason() {
@@ -671,7 +675,7 @@ fn a_failed_detail_read_keeps_the_last_detail_with_its_reason() {
         .model
         .write()
         .set_gh(gh().with_env("FAKE_EXIT", "1").with_env("FAKE_ERR", "blip"));
-    window.click(strings::PULLS_REFRESH_NAME);
+    window.click(strings::PULLS_REFRESH_NAME());
     window.until("the reason", |window| window.has_text_with("blip"));
     assert_eq!(window.labels("\u{2713} no conflicts with the base"), 1);
     assert!(window.has_text_with("Shown as read at"));
@@ -791,15 +795,15 @@ fn the_browser_opens_only_github_https_addresses() {
 
 fn the_pull_requests_button_stays_in_an_untrusted_wide_window() {
     let mut window = start_trusting("untrusted-button", 1280., gh(), false);
-    window.wait(strings::TRUST_FIRST);
-    assert_eq!(window.labels(strings::PULLS_BUTTON_SHORT), 1);
+    window.wait(strings::TRUST_FIRST());
+    assert_eq!(window.labels(strings::PULLS_BUTTON_SHORT()), 1);
     // The branch menu is still in reach: the row fits.
     assert_eq!(
-        window.labels(strings::BRANCH_MENU),
+        window.labels(strings::BRANCH_MENU()),
         0,
         "it is named, not a label"
     );
-    window.click(strings::PULLS_BUTTON_SHORT);
+    window.click(strings::PULLS_BUTTON_SHORT());
     assert!(window.model.peek().pulls().is_some_and(|pulls| pulls.open));
 }
 

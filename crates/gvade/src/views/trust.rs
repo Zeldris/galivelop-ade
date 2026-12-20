@@ -21,14 +21,14 @@ impl Component for TrustDialogView {
             return rect().into_element();
         };
         let accept = if model.read().trust_dialog_starts() {
-            strings::TRUST_ACCEPT
+            strings::TRUST_ACCEPT()
         } else {
-            strings::TRUST_ONLY
+            strings::TRUST_ONLY()
         };
         let a11y_id = use_a11y();
         let mut list = rect().spacing(ESPACIO_8);
         if dialog.agents.is_empty() && dialog.gone.is_empty() {
-            list = list.child(text(strings::TRUST_NO_FILES, LETRA_90, OSCURO.tinta_2));
+            list = list.child(text(strings::TRUST_NO_FILES(), LETRA_90, OSCURO.tinta_2));
         }
         for (agent, lines) in &dialog.agents {
             list = list.child(text(agent, LETRA_90, OSCURO.tinta));
@@ -44,7 +44,7 @@ impl Component for TrustDialogView {
             }
         }
         if !dialog.gone.is_empty() {
-            list = list.child(text(strings::TRUST_GONE, LETRA_90, OSCURO.tinta));
+            list = list.child(text(strings::TRUST_GONE(), LETRA_90, OSCURO.tinta));
             for path in &dialog.gone {
                 list = list.child(text(
                     &strings::trust_line(path, Some(gvade_core::trust::Change::Gone)),
@@ -54,7 +54,7 @@ impl Component for TrustDialogView {
             }
         }
         if !dialog.worktree.is_empty() || !dialog.worktree_gone.is_empty() {
-            list = list.child(text(strings::TRUST_WORKTREE, LETRA_100, OSCURO.tinta));
+            list = list.child(text(strings::TRUST_WORKTREE(), LETRA_100, OSCURO.tinta));
         }
         for (agent, lines) in &dialog.worktree {
             list = list.child(text(agent, LETRA_90, OSCURO.tinta));
@@ -80,7 +80,7 @@ impl Component for TrustDialogView {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_auto_focus(true)
-            .a11y_alt(strings::TRUST_DIALOG)
+            .a11y_alt(strings::TRUST_DIALOG())
             .width(Size::px(560.))
             .padding(ESPACIO_16)
             .spacing(ESPACIO_12)
@@ -91,7 +91,7 @@ impl Component for TrustDialogView {
                     model.write().cancel_trust();
                 }
             })
-            .child(text(strings::TRUST_DIALOG, LETRA_100, OSCURO.tinta))
+            .child(text(strings::TRUST_DIALOG(), LETRA_100, OSCURO.tinta))
             .child(text(
                 &strings::trust_workspace(&dialog.workspace),
                 LETRA_90,
@@ -99,14 +99,14 @@ impl Component for TrustDialogView {
             ))
             .child(text(
                 if dialog.changed {
-                    strings::TRUST_CHANGED
+                    strings::TRUST_CHANGED()
                 } else {
-                    strings::TRUST_NOT_TRUSTED
+                    strings::TRUST_NOT_TRUSTED()
                 },
                 LETRA_90,
                 OSCURO.tinta,
             ))
-            .child(text(strings::TRUST_GIT, LETRA_90, OSCURO.tinta_2));
+            .child(text(strings::TRUST_GIT(), LETRA_90, OSCURO.tinta_2));
         if let Some(warning) = &dialog.warning {
             card = card.child(text(warning, LETRA_90, OSCURO.estado.fallido));
         }
@@ -124,7 +124,7 @@ impl Component for TrustDialogView {
                     .horizontal()
                     .spacing(ESPACIO_8)
                     .child(action(accept, move || model.write().trust_workspace()))
-                    .child(action(strings::CANCEL, move || {
+                    .child(action(strings::CANCEL(), move || {
                         model.write().cancel_trust()
                     })),
             );

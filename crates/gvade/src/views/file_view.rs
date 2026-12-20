@@ -44,7 +44,7 @@ impl Component for FileView {
         };
         let Some(file) = &session.file else {
             return if matches!(session.status, Status::Ready(_)) {
-                pane.child(notice(strings::NOTHING_OPEN.into()))
+                pane.child(notice(strings::NOTHING_OPEN().into()))
             } else {
                 pane
             };
@@ -54,8 +54,8 @@ impl Component for FileView {
             Ok(Held::Binary { size }) => pane.child(notice(strings::binary_file(*size))),
             Ok(Held::Text(text)) => pane
                 .content(Content::Flex)
-                .maybe_child(text.truncated.then(|| notice(strings::TRUNCATED.into())))
-                .maybe_child(text.lossy.then(|| notice(strings::LOSSY.into())))
+                .maybe_child(text.truncated.then(|| notice(strings::TRUNCATED().into())))
+                .maybe_child(text.lossy.then(|| notice(strings::LOSSY().into())))
                 .child(
                     rect()
                         .width(Size::fill())
@@ -342,7 +342,7 @@ impl Component for FileText {
             .a11y_id(a11y_id)
             .a11y_focusable(true)
             .a11y_role(AccessibilityRole::Document)
-            .a11y_alt(strings::FILE_TEXT)
+            .a11y_alt(strings::FILE_TEXT())
             .expanded()
             .on_sized(move |event: Event<SizedEventData>| {
                 viewport.set_if_modified(event.area);

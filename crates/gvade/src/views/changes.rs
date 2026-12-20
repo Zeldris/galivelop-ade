@@ -102,7 +102,7 @@ impl Component for ChangesTab {
         let mut accepted = None;
         let body = match &*loaded.read() {
             None => text(
-                strings::CHANGES_LOADING.to_owned(),
+                strings::CHANGES_LOADING().to_owned(),
                 LETRA_85,
                 OSCURO.texto_3,
             )
@@ -138,7 +138,7 @@ impl Component for ChangesTab {
         rect()
             .expanded()
             .padding(ESPACIO_8)
-            .a11y_alt(strings::CHANGES_TAB)
+            .a11y_alt(strings::CHANGES_TAB())
             .content(Content::Flex)
             .spacing(ESPACIO_4)
             .child(
@@ -170,15 +170,15 @@ impl Component for CommitBar {
         let ready = controls.idle() && !nothing && !blank;
         // Why it waits; a running turn is said above the changes.
         let why = if draft.committing {
-            Some(strings::COMMITTING)
+            Some(strings::COMMITTING())
         } else if nothing {
-            Some(strings::COMMIT_NOTHING)
+            Some(strings::COMMIT_NOTHING())
         } else {
-            blank.then_some(strings::COMMIT_BLANK)
+            blank.then_some(strings::COMMIT_BLANK())
         };
         let now = controls.clone();
-        let button = action(strings::COMMIT, move || now.commit())
-            .named(strings::COMMIT_NAME.to_owned())
+        let button = action(strings::COMMIT(), move || now.commit())
+            .named(strings::COMMIT_NAME().to_owned())
             .disabled(!ready);
         let mut line = rect().horizontal().spacing(ESPACIO_8).child(button).child(
             text(
@@ -195,7 +195,7 @@ impl Component for CommitBar {
             rect()
                 .width(Size::fill())
                 .height(Size::px(OUTPUT_HEIGHT))
-                .a11y_alt(strings::COMMIT_OUTPUT)
+                .a11y_alt(strings::COMMIT_OUTPUT())
                 .child(scroll(rect().width(Size::fill()).child(text(
                     output,
                     LETRA_75,
@@ -205,7 +205,7 @@ impl Component for CommitBar {
         rect()
             .width(Size::fill())
             .spacing(ESPACIO_4)
-            .a11y_alt(strings::COMMIT_BOX)
+            .a11y_alt(strings::COMMIT_BOX())
             .child(
                 rect()
                     .width(Size::fill())
@@ -242,7 +242,7 @@ impl Component for CommitMessage {
             }
         });
         let controls = self.controls.clone();
-        field(strings::COMMIT_MESSAGE, value, move |typed: String| {
+        field(strings::COMMIT_MESSAGE(), value, move |typed: String| {
             let (mut model, id) = (controls.model, controls.id.clone());
             model.write().set_commit_message(&id, typed);
             controls.commit();
@@ -352,11 +352,13 @@ enum Verb {
 }
 
 /// Each action with its word and its key.
-const VERBS: [(Verb, &str, &str); 3] = [
-    (Verb::Accept, strings::ACCEPT, "a"),
-    (Verb::TakeBack, strings::TAKE_BACK, "u"),
-    (Verb::Reject, strings::REJECT, "r"),
-];
+fn verbs() -> [(Verb, &'static str, &'static str); 3] {
+    [
+        (Verb::Accept, strings::ACCEPT(), "a"),
+        (Verb::TakeBack, strings::TAKE_BACK(), "u"),
+        (Verb::Reject, strings::REJECT(), "r"),
+    ]
+}
 
 /// A file, or one of its hunks by its place in it.
 #[derive(Clone, PartialEq)]
@@ -453,7 +455,7 @@ impl Act {
 fn buttons(controls: &Controls, target: &Target, hunk: Option<&str>) -> Element {
     let path = target.file.path.to_string_lossy().into_owned();
     let mut row = rect().horizontal().spacing(ESPACIO_8);
-    for (verb, word, _) in VERBS {
+    for (verb, word, _) in verbs() {
         let name = match hunk {
             Some(hunk) => strings::hunk_action_name(word, hunk, &path),
             None => strings::file_action_name(word, &path),
@@ -502,10 +504,10 @@ impl Component for Focusable {
                 let (Some((controls, target)), Key::Character(typed)) = (&keys, &event.key) else {
                     return;
                 };
-                let found = VERBS
-                    .iter()
+                let found = verbs()
+                    .into_iter()
                     .find(|(_, _, key)| typed.eq_ignore_ascii_case(key));
-                if let Some(&(verb, ..)) = found
+                if let Some((verb, ..)) = found
                     && event.modifiers.is_empty()
                 {
                     event.stop_propagation();
@@ -550,10 +552,15 @@ impl Component for ChangesView {
         let loading = use_state(HashSet::<Pick>::new);
         let changes = &self.changes;
 
-        let mut rows = vec![section(strings::UNCOMMITTED_CHANGES)];
+        let mut rows = vec![section(strings::UNCOMMITTED_CHANGES())];
         if changes.uncommitted.is_empty() {
             rows.push(
-                text(strings::NO_UNCOMMITTED.to_owned(), LETRA_85, OSCURO.texto_3).into_element(),
+                text(
+                    strings::NO_UNCOMMITTED().to_owned(),
+                    LETRA_85,
+                    OSCURO.texto_3,
+                )
+                .into_element(),
             );
         }
         // The file shown: the one picked while it is still changed, else the first.
@@ -578,7 +585,7 @@ impl Component for ChangesView {
         }
         let of_workspace = self.controls.as_ref().is_some_and(|c| c.workspace);
         if !of_workspace {
-            rows.push(section(strings::SESSION_COMMITS));
+            rows.push(section(strings::SESSION_COMMITS()));
         }
         if let Some(fallback) = changes.commits.fallback.filter(|_| !of_workspace) {
             let gone = fallback == BaseFallback::Gone;
@@ -594,7 +601,7 @@ impl Component for ChangesView {
         if changes.commits.commits.is_empty() && !of_workspace {
             rows.push(
                 text(
-                    strings::NO_SESSION_COMMITS.to_owned(),
+                    strings::NO_SESSION_COMMITS().to_owned(),
                     LETRA_85,
                     OSCURO.texto_3,
                 )
@@ -621,7 +628,7 @@ impl Component for ChangesView {
         let lines = match found {
             None => vec![
                 text(
-                    strings::NO_FILE_SELECTED.to_owned(),
+                    strings::NO_FILE_SELECTED().to_owned(),
                     LETRA_85,
                     OSCURO.texto_3,
                 )
@@ -649,7 +656,7 @@ impl Component for ChangesView {
                         Ok(Some(read)) => file_diff(read, None, controls),
                         Ok(None) => vec![
                             text(
-                                strings::NO_LONGER_CHANGED.to_owned(),
+                                strings::NO_LONGER_CHANGED().to_owned(),
                                 LETRA_85,
                                 OSCURO.tinta,
                             )
@@ -671,13 +678,13 @@ impl Component for ChangesView {
         };
 
         let list = rect()
-            .a11y_alt(strings::CHANGED_FILES)
+            .a11y_alt(strings::CHANGED_FILES())
             .background(theme::color(OSCURO.superficie))
             .child(scroll(
                 rect().width(Size::fill()).spacing(ESPACIO_4).children(rows),
             ));
         let diff = rect()
-            .a11y_alt(strings::DIFF)
+            .a11y_alt(strings::DIFF())
             .background(theme::color(OSCURO.fondo))
             .child(scroll(
                 rect()
@@ -703,25 +710,25 @@ impl Component for ChangesView {
         let controls = self.controls.as_ref();
         let blocked = controls.filter(|c| c.status.blocked).map(|c| {
             let why = if c.workspace {
-                strings::CHANGES_BLOCKED_BY_JOB
+                strings::CHANGES_BLOCKED_BY_JOB()
             } else {
-                strings::CHANGES_BLOCKED
+                strings::CHANGES_BLOCKED()
             };
             text(why.to_owned(), LETRA_85, OSCURO.tinta_2)
         });
         let removing = controls.filter(|c| c.status.removing).map(|_| {
             rect()
                 .width(Size::fill())
-                .a11y_alt(strings::CHANGES_REMOVING)
+                .a11y_alt(strings::CHANGES_REMOVING())
                 .child(text(
-                    strings::CHANGES_REMOVING.to_owned(),
+                    strings::CHANGES_REMOVING().to_owned(),
                     LETRA_85,
                     OSCURO.tinta_2,
                 ))
         });
         let undo = controls.filter(|c| c.status.undo).map(|controls| {
             let now = controls.clone();
-            action(strings::UNDO_REJECT, move || now.run(Act::Undo)).disabled(!controls.idle())
+            action(strings::UNDO_REJECT(), move || now.run(Act::Undo)).disabled(!controls.idle())
         });
         let untrusted = controls.filter(|c| c.status.untrusted).map(|c| {
             let mut model = c.model;
@@ -731,10 +738,10 @@ impl Component for ChangesView {
                 .cross_align(Alignment::Center)
                 .spacing(ESPACIO_8)
                 .child(
-                    text(strings::TRUST_FIRST.to_owned(), LETRA_85, OSCURO.tinta_2)
+                    text(strings::TRUST_FIRST().to_owned(), LETRA_85, OSCURO.tinta_2)
                         .width(Size::auto()),
                 )
-                .child(action(strings::TRUST_REPO, move || {
+                .child(action(strings::TRUST_REPO(), move || {
                     model.write().ask_git_trust()
                 }))
         });
@@ -892,8 +899,8 @@ impl ShowAnyway {
             mut whole,
             mut loading,
         } = self;
-        let name = format!("{} {}", strings::SHOW_ANYWAY, path.to_string_lossy());
-        action(strings::SHOW_ANYWAY, move || {
+        let name = format!("{} {}", strings::SHOW_ANYWAY(), path.to_string_lossy());
+        action(strings::SHOW_ANYWAY(), move || {
             if !loading.write().insert(pick.clone()) {
                 return;
             }
@@ -970,7 +977,7 @@ fn file_diff(
         lines.push(text(line, LETRA_85, OSCURO.tinta_2).into_element());
     }
     if file.status == Status::Conflicted {
-        lines.push(text(strings::CONFLICTED.to_owned(), LETRA_85, OSCURO.tinta).into_element());
+        lines.push(text(strings::CONFLICTED().to_owned(), LETRA_85, OSCURO.tinta).into_element());
     }
     match &file.body {
         Body::Text(hunks) if hunks.is_empty() => {
@@ -978,8 +985,12 @@ fn file_diff(
                 file.mode.is_some() || file.symlink.is_some() || file.status == Status::Conflicted;
             if !said {
                 lines.push(
-                    text(strings::NO_TEXT_CHANGE.to_owned(), LETRA_85, OSCURO.texto_3)
-                        .into_element(),
+                    text(
+                        strings::NO_TEXT_CHANGE().to_owned(),
+                        LETRA_85,
+                        OSCURO.texto_3,
+                    )
+                    .into_element(),
                 );
             }
         }
@@ -1000,7 +1011,7 @@ fn file_diff(
                 if hunk.state == HunkState::Accepted {
                     header = header.child(
                         label()
-                            .text(strings::HUNK_ACCEPTED)
+                            .text(strings::HUNK_ACCEPTED())
                             .font_size(LETRA_85)
                             .color(theme::color(OSCURO.tinta)),
                     );
@@ -1026,7 +1037,7 @@ fn file_diff(
                         LineKind::Added => (format!("+{}", line.text), OSCURO.estado.hecho),
                         LineKind::Removed => (format!("-{}", line.text), OSCURO.peligro),
                         LineKind::Context => (format!(" {}", line.text), OSCURO.tinta),
-                        LineKind::NoNewline => (strings::NO_NEWLINE.to_owned(), OSCURO.texto_3),
+                        LineKind::NoNewline => (strings::NO_NEWLINE().to_owned(), OSCURO.texto_3),
                     };
                     part.push(text(shown, LETRA_85, ink).into_element());
                 }
@@ -1146,7 +1157,7 @@ impl Component for WorkspaceChanges {
         let mut accepted = None;
         let body = match &*loaded.read() {
             None => text(
-                strings::CHANGES_LOADING.to_owned(),
+                strings::CHANGES_LOADING().to_owned(),
                 LETRA_85,
                 OSCURO.texto_3,
             )
@@ -1171,13 +1182,13 @@ impl Component for WorkspaceChanges {
                 accepted,
                 concludes_merge,
             });
-        let back = action(strings::CLOSE_CHANGES, move || {
+        let back = action(strings::CLOSE_CHANGES(), move || {
             model.write().close_changes_view()
         });
         rect()
             .expanded()
             .padding(ESPACIO_8)
-            .a11y_alt(strings::WORKSPACE_CHANGES)
+            .a11y_alt(strings::WORKSPACE_CHANGES())
             .content(Content::Flex)
             .spacing(ESPACIO_4)
             .child(rect().horizontal().child(back))

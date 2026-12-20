@@ -184,7 +184,7 @@ impl Window {
     }
 
     fn in_workspace(&self) -> bool {
-        self.has(strings::FILE_VIEW)
+        self.has(strings::FILE_VIEW())
     }
 
     /// The name of the element with the focus.
@@ -296,10 +296,10 @@ fn only_one_folder_dialog_is_open_at_a_time() {
     let dialog = Dialog::default();
     let mut window = start(&place, &dialog, WIDE);
 
-    window.click(strings::OPEN_FOLDER);
-    window.click(strings::OPEN_FOLDER);
+    window.click(strings::OPEN_FOLDER());
+    window.click(strings::OPEN_FOLDER());
     window.command("o");
-    window.click(strings::ADD_REPOS_FOLDER);
+    window.click(strings::ADD_REPOS_FOLDER());
     assert_eq!(dialog.asked(), 1);
 
     dialog.answer(None);
@@ -314,13 +314,13 @@ fn the_window_shortcuts_work_while_a_field_has_the_focus() {
     let place = place();
     let dialog = Dialog::default();
     let mut window = start(&place, &dialog, WIDE);
-    window.click(strings::FILTER_FIELD);
-    assert_eq!(window.focused(), strings::FILTER_FIELD);
+    window.click(strings::FILTER_FIELD());
+    assert_eq!(window.focused(), strings::FILTER_FIELD());
 
     window.command("o");
     assert_eq!(dialog.asked(), 1);
     assert!(
-        window.shows_in_a_field(strings::FILTER_FIELD),
+        window.shows_in_a_field(strings::FILTER_FIELD()),
         "nothing was typed"
     );
 }
@@ -366,7 +366,7 @@ fn ctrl_tab_leaves_the_welcome_screen_and_does_nothing_with_nothing_open() {
     let one = place();
     one.open(&["alpha"]);
     let mut window = start(&one, &Dialog::default(), WIDE);
-    window.click(strings::OPEN_ENTRY);
+    window.click(strings::OPEN_ENTRY());
     assert!(!window.in_workspace());
     window.ctrl_tab(false);
     assert!(window.in_workspace());
@@ -393,7 +393,7 @@ fn ctrl_w_on_the_welcome_screen_closes_nothing() {
     let place = place();
     place.open(&["alpha"]);
     let mut window = start(&place, &Dialog::default(), WIDE);
-    window.click(strings::OPEN_ENTRY);
+    window.click(strings::OPEN_ENTRY());
     window.command("w");
     assert_eq!(place.saved().open_workspaces().len(), 1);
 }
@@ -404,7 +404,7 @@ fn ctrl_w_with_a_context_menu_open_closes_the_active_workspace() {
     let roots = place.open(&["alpha", "beta"]);
     let mut window = start(&place, &Dialog::default(), NARROW);
     window.right_click("alpha");
-    assert!(window.has(strings::CLOSE_WORKSPACE), "the menu");
+    assert!(window.has(strings::CLOSE_WORKSPACE()), "the menu");
     window.command("w");
     assert_eq!(place.saved().open_workspaces(), [roots[0].clone()]);
 }
@@ -455,22 +455,22 @@ fn ctrl_b_hides_and_shows_the_tree() {
     place.open(&["alpha"]);
     let mut window = start(&place, &Dialog::default(), WIDE);
     window.wait("the tree", |window| window.has("readme.txt"));
-    let narrow = window.named(strings::FILE_VIEW)[0].0.width();
+    let narrow = window.named(strings::FILE_VIEW())[0].0.width();
 
     window.command("b");
-    assert!(!window.has(strings::TREE) && !window.has("readme.txt"));
-    assert!(!window.has(strings::RESIZE_TREE));
-    assert!(window.named(strings::FILE_VIEW)[0].0.width() > narrow);
+    assert!(!window.has(strings::TREE()) && !window.has("readme.txt"));
+    assert!(!window.has(strings::RESIZE_TREE()));
+    assert!(window.named(strings::FILE_VIEW())[0].0.width() > narrow);
 
     // Hidden stays hidden through a visit to the welcome screen, where Ctrl+B does nothing.
-    window.click(strings::OPEN_ENTRY);
+    window.click(strings::OPEN_ENTRY());
     window.command("b");
     window.ctrl_tab(false);
-    assert!(window.in_workspace() && !window.has(strings::TREE));
+    assert!(window.in_workspace() && !window.has(strings::TREE()));
 
     window.command("b");
-    assert!(window.has(strings::TREE) && window.has("readme.txt"));
-    assert_eq!(window.named(strings::FILE_VIEW)[0].0.width(), narrow);
+    assert!(window.has(strings::TREE()) && window.has("readme.txt"));
+    assert_eq!(window.named(strings::FILE_VIEW())[0].0.width(), narrow);
 }
 
 #[test]
@@ -482,7 +482,7 @@ fn a_hidden_tree_still_says_that_a_workspace_is_missing() {
     let notice = strings::repository_missing(&roots[0]);
     window.wait("the notice", |window| window.shows(&notice));
     window.command("b");
-    assert!(window.shows(&notice) && window.has(strings::CLOSE));
+    assert!(window.shows(&notice) && window.has(strings::CLOSE()));
 }
 
 /// A workspace with the folder `aaa` holding `one.txt` and `two.txt`.
@@ -526,9 +526,12 @@ fn enter_opens_the_file_the_arrows_reached() {
     window.click("aaa");
     window.key(NamedKey::ArrowDown);
     window.key(NamedKey::ArrowDown);
-    assert!(window.shows(strings::NOTHING_OPEN), "moving opens nothing");
+    assert!(
+        window.shows(strings::NOTHING_OPEN()),
+        "moving opens nothing"
+    );
     window.key(NamedKey::Enter);
-    assert!(!window.shows(strings::NOTHING_OPEN));
+    assert!(!window.shows(strings::NOTHING_OPEN()));
     assert_eq!(window.focused(), "two.txt");
 }
 
@@ -557,7 +560,7 @@ fn the_tree_scrolls_to_follow_the_arrows() {
         window.key(NamedKey::ArrowDown);
     }
     assert_eq!(window.focused(), "file40.txt");
-    let tree = window.named(strings::TREE)[0].0;
+    let tree = window.named(strings::TREE())[0].0;
     let row = window.named("file40.txt")[0].0;
     assert!(row.min_y() >= tree.min_y() - 0.5 && row.max_y() <= tree.max_y() + 0.5);
     for _ in 0..30 {
@@ -598,7 +601,7 @@ fn another_workspace_does_not_take_the_scroll_of_the_tree() {
     }
     let mut window = start(&place, &Dialog::default(), NARROW);
     window.wait("the tree", |window| window.has("file10.txt"));
-    let at = window.named(strings::TREE)[0].0.center().to_f64();
+    let at = window.named(strings::TREE())[0].0.center().to_f64();
     window.runner.scroll((at.x, at.y), (0., -1_000_000.));
     window.settle();
     assert!(!window.has("file10.txt"), "scrolled to the end");
@@ -619,7 +622,7 @@ fn with_a_band(place: &Place) -> Window {
         "## Current state\n\n| Item | Value |\n|---|---|\n| **Phase / task** | T5 band |\n| **Next step** | Review it |\n",
     );
     let mut window = start(place, &Dialog::default(), WIDE);
-    window.wait("the band", |window| window.has(strings::BAND_OPEN));
+    window.wait("the band", |window| window.has(strings::BAND_OPEN()));
     window
 }
 
@@ -627,11 +630,11 @@ fn with_a_band(place: &Place) -> Window {
 fn ctrl_i_opens_and_folds_the_workflow_band() {
     let place = place();
     let mut window = with_a_band(&place);
-    assert!(!window.has(strings::BAND_FOLD));
+    assert!(!window.has(strings::BAND_FOLD()));
     window.command("i");
-    assert!(window.has(strings::BAND_FOLD) && !window.has(strings::BAND_OPEN));
+    assert!(window.has(strings::BAND_FOLD()) && !window.has(strings::BAND_OPEN()));
     window.command("i");
-    assert!(window.has(strings::BAND_OPEN) && !window.has(strings::BAND_FOLD));
+    assert!(window.has(strings::BAND_OPEN()) && !window.has(strings::BAND_FOLD()));
 }
 
 #[test]
@@ -647,7 +650,7 @@ fn ctrl_i_with_alt_or_shift_or_without_ctrl_leaves_the_band_as_it_is() {
         Key::Character("I".into()),
         Modifiers::ctrl_or_meta() | Modifiers::SHIFT,
     );
-    assert!(window.has(strings::BAND_OPEN) && !window.has(strings::BAND_FOLD));
+    assert!(window.has(strings::BAND_OPEN()) && !window.has(strings::BAND_FOLD()));
 }
 
 #[test]
@@ -657,14 +660,14 @@ fn ctrl_i_does_nothing_where_there_is_no_band() {
     let mut window = start(&place, &Dialog::default(), WIDE);
     window.wait("the tree", |window| window.has("readme.txt"));
     window.command("i");
-    assert!(!window.has(strings::BAND_FOLD) && !window.has(strings::BAND_OPEN));
+    assert!(!window.has(strings::BAND_FOLD()) && !window.has(strings::BAND_OPEN()));
     // Nor on the welcome screen, where it must not open the band of the workspace behind.
     let place = self::place();
     let mut window = with_a_band(&place);
-    window.click(strings::OPEN_ENTRY);
+    window.click(strings::OPEN_ENTRY());
     window.command("i");
     window.ctrl_tab(false);
-    assert!(window.has(strings::BAND_OPEN), "still folded");
+    assert!(window.has(strings::BAND_OPEN()), "still folded");
 }
 
 // Answering a question from the band (T37).
@@ -687,7 +690,7 @@ fn with_questions(place: &Place) -> (Window, PathBuf) {
     let root = place.open(&["alpha"]).remove(0);
     ask(&root);
     let mut window = start(place, &Dialog::default(), WIDE);
-    window.click(strings::BAND_OPEN);
+    window.click(strings::BAND_OPEN());
     (window, root)
 }
 
@@ -727,7 +730,7 @@ fn the_ok_button_answers_its_question_alone() {
     window.click(&strings::answer_ok("Q-2"));
     window.gone(&strings::answer_ok("Q-2"));
     assert!(window.has(&strings::answer_ok("Q-1")));
-    assert!(window.has(strings::BAND_FOLD), "the band stays open");
+    assert!(window.has(strings::BAND_FOLD()), "the band stays open");
     let text = questions_of(&root);
     assert!(text.contains("- Question: Why?\n- Answer: ok\n"), "{text}");
     assert!(text.contains("## Q-1\n\n- Status: open\n"), "{text}");
@@ -770,7 +773,7 @@ fn while_an_answer_is_written_its_controls_are_disabled_and_the_window_goes_on()
     window.type_text("late");
     assert!(!window.shows_in_a_field("late"), "takes no input");
     window.command("i");
-    assert!(window.has(strings::BAND_OPEN), "the window goes on");
+    assert!(window.has(strings::BAND_OPEN()), "the window goes on");
     assert_eq!(questions_of(&root), QUESTIONS);
 
     drop(lock);
@@ -826,9 +829,9 @@ fn in_an_answer_field_alt_gr_is_no_shortcut_and_ctrl_i_folds_the_band() {
         Key::Character("i".into()),
         Modifiers::CONTROL | Modifiers::ALT,
     );
-    assert!(window.has(strings::BAND_FOLD), "AltGr folds nothing");
+    assert!(window.has(strings::BAND_FOLD()), "AltGr folds nothing");
     window.command("i");
-    assert!(window.has(strings::BAND_OPEN) && !window.has(strings::BAND_FOLD));
+    assert!(window.has(strings::BAND_OPEN()) && !window.has(strings::BAND_FOLD()));
 }
 
 #[test]
@@ -837,15 +840,15 @@ fn what_is_typed_stays_with_its_question_and_its_workspace() {
     let roots = place.open(&["alpha", "beta"]);
     roots.iter().for_each(|root| ask(root));
     let mut window = start(&place, &Dialog::default(), WIDE);
-    window.click(strings::BAND_OPEN);
+    window.click(strings::BAND_OPEN());
     window.click(&strings::answer_field("Q-2"));
     window.type_text("kept");
     window.click(&strings::answer_ok("Q-1"));
     window.gone(&strings::answer_ok("Q-1"));
     assert!(window.shows_in_a_field("kept"));
     window.ctrl_tab(false);
-    window.wait("alpha's band", |window| window.has(strings::BAND_OPEN));
-    window.click(strings::BAND_OPEN);
+    window.wait("alpha's band", |window| window.has(strings::BAND_OPEN()));
+    window.click(strings::BAND_OPEN());
     window.wait("alpha's question", |window| {
         window.has(&strings::answer_field("Q-2"))
     });

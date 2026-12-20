@@ -95,7 +95,7 @@ impl Component for Sidebar {
                 .height(Size::px(ESPACIO_56))
                 .padding((0., ESPACIO_12))
                 .main_align(Alignment::Center)
-                .child(line(strings::SIDEBAR, LETRA_85, OSCURO.tinta_2))
+                .child(line(strings::SIDEBAR(), LETRA_85, OSCURO.tinta_2))
         });
 
         rect()
@@ -133,14 +133,14 @@ impl Component for OpenEntry {
                 .a11y_id(a11y_id)
                 .a11y_focusable(true)
                 .a11y_role(AccessibilityRole::Button)
-                .a11y_alt(strings::OPEN_ENTRY)
+                .a11y_alt(strings::OPEN_ENTRY())
                 .width(Size::fill())
                 .height(Size::px(ESPACIO_56))
                 .center()
                 .on_press(move |_| on_press.call(())),
             focus() == Focus::Keyboard,
         )
-        .child(line(strings::OPEN, size, OSCURO.tinta))
+        .child(line(strings::OPEN(), size, OSCURO.tinta))
     }
 }
 
@@ -176,7 +176,7 @@ impl Component for NewSessionEntry {
                 .on_press(move |_| model.write().open_new_session(&root)),
             focus() == Focus::Keyboard,
         )
-        .child(line(strings::NEW_SESSION_SIGN, LETRA_85, OSCURO.tinta_2))
+        .child(line(strings::NEW_SESSION_SIGN(), LETRA_85, OSCURO.tinta_2))
     }
 }
 
@@ -212,7 +212,7 @@ impl Component for CleanupEntry {
                 .on_press(move |_| model.write().open_cleanup(&root)),
             focus() == Focus::Keyboard,
         )
-        .child(line(strings::CLEANUP_SIGN, LETRA_85, OSCURO.tinta_2))
+        .child(line(strings::CLEANUP_SIGN(), LETRA_85, OSCURO.tinta_2))
     }
 }
 
@@ -299,7 +299,7 @@ impl Component for Entry {
         let mut bar = rect().width(Size::px(ESPACIO_4)).height(Size::fill());
         if self.active {
             bar = bar
-                .a11y_alt(strings::ACTIVE_WORKSPACE)
+                .a11y_alt(strings::ACTIVE_WORKSPACE())
                 .background(theme::color(ACENTO_VIVO));
         }
 
@@ -382,7 +382,7 @@ impl Component for Entry {
                         .on_press(move |_| {
                             model.write().request_close(&root);
                         })
-                        .child(line(strings::CLOSE_SIGN, LETRA_90, OSCURO.tinta)),
+                        .child(line(strings::CLOSE_SIGN(), LETRA_90, OSCURO.tinta)),
                 )
         });
 
@@ -475,7 +475,7 @@ impl Component for MenuItem {
                 .a11y_focusable(true)
                 .a11y_auto_focus(true)
                 .a11y_role(AccessibilityRole::Button)
-                .a11y_alt(strings::CLOSE_WORKSPACE)
+                .a11y_alt(strings::CLOSE_WORKSPACE())
                 .width(Size::fill())
                 .height(Size::px(OBJETIVO_TACTIL))
                 .padding((0., ESPACIO_12))
@@ -496,7 +496,7 @@ impl Component for MenuItem {
                 }),
             focus() == Focus::Keyboard,
         )
-        .child(line(strings::CLOSE_WORKSPACE, LETRA_90, OSCURO.tinta))
+        .child(line(strings::CLOSE_WORKSPACE(), LETRA_90, OSCURO.tinta))
     }
 }
 

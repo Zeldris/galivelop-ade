@@ -33,8 +33,8 @@ fn head_or_status(status: &crate::model::Status) -> String {
     use crate::model::Status;
     match status {
         Status::Ready(workspace) => crate::strings::head(&workspace.head),
-        Status::Loading => crate::strings::LOADING.into(),
-        Status::Missing => crate::strings::MISSING.into(),
-        Status::Unverified(_) => crate::strings::UNVERIFIED.into(),
+        Status::Loading => crate::strings::LOADING().into(),
+        Status::Missing => crate::strings::MISSING().into(),
+        Status::Unverified(_) => crate::strings::UNVERIFIED().into(),
     }
 }
