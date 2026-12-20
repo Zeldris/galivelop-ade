@@ -1,9 +1,9 @@
-<!-- galivelop-workflow v0.10.2 -->
+<!-- galivelop-workflow v0.11.0 -->
 # galivelop-ade — instructions for agents
 
 This project is worked on in hand-offs: a session can end at any moment (tokens, container, account switch) and the
 next one has to carry on **without losing anything and without asking where things were**. Everything in this file
-exists for that. The workflow is Galivelop-workflow v0.10.2; its scripts live in `.claude/gw/scripts/`, its
+exists for that. The workflow is Galivelop-workflow v0.11.0; its scripts live in `.claude/gw/scripts/`, its
 skills in `.claude/skills/` and its settings in `.claude/gw.json` (read only by `.claude/gw/scripts/config.py`).
 
 ## At the start of every session

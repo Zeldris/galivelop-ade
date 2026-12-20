@@ -2902,28 +2902,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-323
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-20
 - Question: ¿Aplico apply.py --update de v0.11.0, que reescribe .claude/gw/scripts/ y .githooks/?
 - Recommendation: Sí: el run reemplaza 118 archivos del workflow (scripts, skills, hooks, check.yml); settings.json no se toca
+- Answer: ok
+- Answered: 2026-12-20
 
 ## Q-324
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-20
 - Question: ciOnPush: ¿true (actual) o false (lo que recomienda v0.11.0)?
 - Recommendation: Mantener true: el CI corre en cada push fuera de main; con false solo en PR y etiqueta (los PR a version/* siguen con CI) y los push usan ci-local.py --record
+- Answer: ok
+- Answered: 2026-12-20
 
 ## Q-325
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-20
 - Question: releaseCheckBranches: ¿mantener version/*?
 - Recommendation: No tocar: version/* se conserva; v/* solo si cambiáis el nombre
+- Answer: ok
+- Answered: 2026-12-20
 
 ## Q-326
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-20
 - Question: ¿Pongo core.hooksPath relativo?
 - Recommendation: Sí: git config core.hooksPath .githooks (ahora es absoluta y las otras worktrees usan los hooks de este checkout)
+- Answer: ok
+- Answered: 2026-12-20
