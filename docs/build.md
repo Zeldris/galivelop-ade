@@ -67,6 +67,10 @@ The worktree where `pre-push` checks a commit other than the current clean tree 
 checkout, apart from `target/debug`. A push of the current commit with a clean tree is checked in the main checkout
 itself: build nothing there meanwhile.
 
+`target/` grows without bound: each change gives the workspace crates a new build-script dir (153 for `gvade`, 42 GB,
+by T16) and `target/pre-push` adds its own copy. At each task close run `bash tools/prune-target.sh`: it removes
+`target/pre-push` and the `gvade`/`gvade-core` build-script dirs older than today.
+
 ## Releases
 
 Push a tag `v*` (for example `git tag v0.1.0 && git push origin v0.1.0`). `.github/workflows/release.yml` runs the full
