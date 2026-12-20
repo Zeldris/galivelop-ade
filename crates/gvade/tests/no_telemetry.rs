@@ -40,14 +40,19 @@ fn the_lock_has_no_http_client_or_telemetry_crate() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock");
     let lock = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let names = package_names(&lock);
-    assert!(names.len() > 50, "the lock parse found {} packages", names.len());
+    assert!(
+        names.len() > 50,
+        "the lock parse found {} packages",
+        names.len()
+    );
     check(&names, DENIED_EXACT, DENIED_PREFIX);
 }
 
 #[test]
 #[should_panic(expected = "denied HTTP client or telemetry crate: reqwest")]
 fn a_denied_crate_fails_naming_it() {
-    let lock = "[[package]]\nname = \"serde\"\n\n[[package]]\nname = \"reqwest\"\nversion = \"1\"\n";
+    let lock =
+        "[[package]]\nname = \"serde\"\n\n[[package]]\nname = \"reqwest\"\nversion = \"1\"\n";
     check(&package_names(lock), DENIED_EXACT, DENIED_PREFIX);
 }
 
