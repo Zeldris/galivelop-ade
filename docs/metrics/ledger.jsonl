@@ -2738,3 +2738,10 @@
 {"agent":"main","branch":"claude/t16","cacheRead":153558,"cacheWrite":647,"date":"2026-12-20","input":6,"model":"claude-opus-5-5","output":187,"recorded":"2026-12-20T16:20:49Z","refs":[],"session":"39ffd957"}
 {"agent":"gw-worker","branch":"claude/t16","cacheRead":231255,"cacheWrite":7316,"date":"2026-12-20","input":12,"model":"claude-sonnet-5-5","output":2237,"recorded":"2026-12-20T16:31:51Z","refs":[],"session":"39ffd957"}
 {"agent":"main","branch":"claude/t16","cacheRead":237530,"cacheWrite":5415,"date":"2026-12-20","input":8,"model":"claude-opus-5-5","output":1842,"recorded":"2026-12-20T16:31:51Z","refs":[],"session":"39ffd957"}
+{"agent":"main","branch":"claude/t16","cacheRead":251392,"cacheWrite":3246,"date":"2026-12-20","input":8,"model":"claude-opus-5-5","output":1013,"recorded":"2026-12-20T16:42:57Z","refs":[],"session":"39ffd957"}
+{"agent":"main","branch":"claude/t16","cacheRead":85851,"cacheWrite":637,"date":"2026-12-20","input":2,"model":"claude-opus-5-5","output":49,"recorded":"2026-12-20T16:43:01Z","refs":[],"session":"39ffd957"}
+{"agent":"main","branch":"claude/t16","cacheRead":173400,"cacheWrite":731,"date":"2026-12-20","input":6,"model":"claude-opus-5-5","output":410,"recorded":"2026-12-20T16:59:53Z","refs":[],"session":"39ffd957"}
+{"agent":"main","branch":"claude/t16","cacheRead":87219,"cacheWrite":363,"date":"2026-12-20","input":2,"model":"claude-opus-5-5","output":289,"recorded":"2026-12-20T16:59:58Z","refs":[],"session":"39ffd957"}
+{"agent":"main","branch":"claude/t16","cacheRead":87582,"cacheWrite":937,"date":"2026-12-20","input":2,"model":"claude-opus-5-5","output":126,"recorded":"2026-12-20T17:00:10Z","refs":[],"session":"39ffd957"}
+{"agent":"main","branch":"claude/t16","cacheRead":355568,"cacheWrite":1299,"date":"2026-12-20","input":12,"model":"claude-opus-5-5","output":661,"recorded":"2026-12-20T17:06:50Z","refs":[],"session":"39ffd957"}
+{"agent":"main","branch":"claude/t16","cacheRead":270750,"cacheWrite":1216,"date":"2026-12-20","input":8,"model":"claude-opus-5-5","output":526,"recorded":"2026-12-20T17:07:00Z","refs":[],"session":"39ffd957"}
