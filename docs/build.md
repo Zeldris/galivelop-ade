@@ -19,6 +19,11 @@ bash tools/cargo.sh test --workspace --locked
 A `test` run gets its own `TMPDIR` under `~/.cache` (`gvade-test.*`), removed on exit, because `/tmp` may have a
 per-user quota; a killed run can leave one behind, safe to delete.
 
+## Interface language
+
+The interface follows the system language: `LC_ALL`, then `LC_MESSAGES`, then `LANG` (the system locale on Windows).
+A value that starts with `es` gives Spanish; anything else gives English. To try it: `LC_ALL=es_ES.UTF-8 bash tools/cargo.sh run -p gvade`.
+
 ## Steam Deck (SteamOS)
 
 SteamOS is read-only and has no Rust, so the build runs in a distrobox box named `gvade-build`:

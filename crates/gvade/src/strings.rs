@@ -2348,143 +2348,222 @@ pub fn session_facts(agent: &str, branch: &str, base: &str, cost: &str) -> Strin
     if cost.is_empty() {
         facts
     } else {
-        format!("{facts} \u{b7} cost {cost}")
+        match lang::current() {
+            Lang::En => format!("{facts} \u{b7} cost {cost}"),
+            Lang::Es => format!("{facts} \u{b7} coste {cost}"),
+        }
     }
 }
 
 /// The close confirmation: what is running and the two answers (T7 done-when 8 and 17).
 pub fn close_confirm(name: &str, running: usize) -> String {
-    let what = if running == 1 {
-        "a session has a turn running or waits for an answer".to_owned()
-    } else {
-        format!("{running} sessions have a turn running or wait for an answer")
-    };
-    format!("Close {name}? {what}; closing ends it. Worktrees and branches stay.")
+    match (lang::current(), running) {
+        (Lang::En, 1) => format!(
+            "Close {name}? a session has a turn running or waits for an answer; closing ends it. Worktrees and branches stay."
+        ),
+        (Lang::En, _) => format!(
+            "Close {name}? {running} sessions have a turn running or wait for an answer; closing ends it. Worktrees and branches stay."
+        ),
+        (Lang::Es, 1) => format!(
+            "¿Cerrar {name}? Una sesión tiene un turno en curso o espera una respuesta; al cerrar termina. Los worktrees y las ramas se conservan."
+        ),
+        (Lang::Es, _) => format!(
+            "¿Cerrar {name}? {running} sesiones tienen un turno en curso o esperan una respuesta; al cerrar terminan. Los worktrees y las ramas se conservan."
+        ),
+    }
 }
 pub fn CLOSE_CONFIRM_DIALOG() -> &'static str {
-    "Close workspace?"
+    tr("Close workspace?", "¿Cerrar el espacio de trabajo?")
 }
 pub fn CLOSE_YES() -> &'static str {
-    "Yes, close"
+    tr("Yes, close", "Sí, cerrar")
 }
 pub fn CLOSE_NO() -> &'static str {
-    "No, keep it"
+    tr("No, keep it", "No, mantenerlo")
 }
 
 /// The exit confirmation: the same ask as closing a workspace, over every open one.
 pub fn exit_confirm(running: usize) -> String {
-    let what = if running == 1 {
-        "a session has a turn running or waits for an answer".to_owned()
-    } else {
-        format!("{running} sessions have a turn running or wait for an answer")
-    };
-    let it = if running == 1 { "it" } else { "them" };
-    format!(
-        "Exit {}? {what}; exiting ends {it}. Worktrees and branches stay.",
-        gvade_core::app_name()
-    )
+    let app = gvade_core::app_name();
+    match (lang::current(), running) {
+        (Lang::En, 1) => format!(
+            "Exit {app}? a session has a turn running or waits for an answer; exiting ends it. Worktrees and branches stay."
+        ),
+        (Lang::En, _) => format!(
+            "Exit {app}? {running} sessions have a turn running or wait for an answer; exiting ends them. Worktrees and branches stay."
+        ),
+        (Lang::Es, 1) => format!(
+            "¿Salir de {app}? Una sesión tiene un turno en curso o espera una respuesta; al salir termina. Los worktrees y las ramas se conservan."
+        ),
+        (Lang::Es, _) => format!(
+            "¿Salir de {app}? {running} sesiones tienen un turno en curso o esperan una respuesta; al salir terminan. Los worktrees y las ramas se conservan."
+        ),
+    }
 }
 pub fn EXIT_CONFIRM_DIALOG() -> &'static str {
-    "Exit?"
+    tr("Exit?", "¿Salir?")
 }
 pub fn EXIT_YES() -> &'static str {
-    "Yes, exit"
+    tr("Yes, exit", "Sí, salir")
 }
 pub fn EXIT_NO() -> &'static str {
-    "No, stay"
+    tr("No, stay", "No, quedarme")
 }
 
 // The trust dialog (T8 done-when 10).
 pub fn TRUST_DIALOG() -> &'static str {
-    "Trust this workspace?"
+    tr(
+        "Trust this workspace?",
+        "¿Confiar en este espacio de trabajo?",
+    )
 }
 pub fn TRUST_NOT_TRUSTED() -> &'static str {
-    "The agents read these files of the workspace and may run what they name. No session starts here until you trust them."
+    tr(
+        "The agents read these files of the workspace and may run what they name. No session starts here until you trust them.",
+        "Los agentes leen estos archivos del espacio de trabajo y pueden ejecutar lo que nombran. No se inicia ninguna sesión aquí hasta que confíes en ellos.",
+    )
 }
 /// What the dialog says of git (Q-284): what runs with git operations and the check, and what the list cannot cover.
 pub fn TRUST_GIT() -> &'static str {
-    "Git operations and the check also run the repo's hooks and the check's commands (build scripts, tests); those commands cannot be hashed, so trusting the workspace trusts them too. No git operation other than status, branches and diffs runs here until you trust it."
+    tr(
+        "Git operations and the check also run the repo's hooks and the check's commands (build scripts, tests); those commands cannot be hashed, so trusting the workspace trusts them too. No git operation other than status, branches and diffs runs here until you trust it.",
+        "Las operaciones de git y la comprobación también ejecutan los hooks del repo y los comandos de la comprobación (scripts de compilación, tests); esos comandos no se pueden calcular con un hash, así que confiar en el espacio de trabajo es confiar también en ellos. Aquí no se ejecuta ninguna operación de git distinta de status, ramas y diffs hasta que confíes en él.",
+    )
 }
 pub fn TRUST_GATE_OFF() -> &'static str {
-    "there is no trust gate, so no git operation runs here"
+    tr(
+        "there is no trust gate, so no git operation runs here",
+        "no hay control de confianza, así que aquí no se ejecuta ninguna operación de git",
+    )
 }
 pub fn TRUST_CHANGED() -> &'static str {
-    "These files changed since you trusted this workspace. No session starts here until you trust them again."
+    tr(
+        "These files changed since you trusted this workspace. No session starts here until you trust them again.",
+        "Estos archivos han cambiado desde que confiaste en este espacio de trabajo. No se inicia ninguna sesión aquí hasta que vuelvas a confiar en ellos.",
+    )
 }
 pub fn TRUST_NO_FILES() -> &'static str {
-    "No agent file was found in the workspace."
+    tr(
+        "No agent file was found in the workspace.",
+        "No se encontró ningún archivo de agente en el espacio de trabajo.",
+    )
 }
 pub fn TRUST_GONE() -> &'static str {
-    "Gone since you trusted it"
+    tr(
+        "Gone since you trusted it",
+        "Ya no existe desde que confiaste en él",
+    )
 }
 pub fn TRUST_WORKTREE() -> &'static str {
-    "In the session's worktree (checked out from HEAD, where the agent runs)"
+    tr(
+        "In the session's worktree (checked out from HEAD, where the agent runs)",
+        "En el worktree de la sesión (extraído de HEAD, donde se ejecuta el agente)",
+    )
 }
 pub fn TRUST_ACCEPT() -> &'static str {
-    "Trust and start"
+    tr("Trust and start", "Confiar e iniciar")
 }
 pub fn TRUST_CANCELLED() -> &'static str {
-    "Not started: the workspace was not trusted."
+    tr(
+        "Not started: the workspace was not trusted.",
+        "No iniciada: no se confió en el espacio de trabajo.",
+    )
 }
 pub fn TRUST_BUSY() -> &'static str {
-    "Not started: another trust question is open."
+    tr(
+        "Not started: another trust question is open.",
+        "No iniciada: hay otra pregunta de confianza abierta.",
+    )
 }
 pub fn TRUST_NO_CONFIG() -> &'static str {
-    "Not started: there is no config folder to keep the trusted workspaces in."
+    tr(
+        "Not started: there is no config folder to keep the trusted workspaces in.",
+        "No iniciada: no hay carpeta de configuración donde guardar los espacios de trabajo de confianza.",
+    )
 }
 pub fn TRUST_NO_HOME() -> &'static str {
-    "Not started: the home folder, whose agent settings the trust check reads, is unknown."
+    tr(
+        "Not started: the home folder, whose agent settings the trust check reads, is unknown.",
+        "No iniciada: se desconoce la carpeta personal, cuyos ajustes de agente lee la comprobación de confianza.",
+    )
 }
 
 /// The workspace the trust dialog is about.
 pub fn trust_workspace(workspace: &std::path::Path) -> String {
-    format!("Workspace: {}", workspace.display())
+    let workspace = workspace.display();
+    match lang::current() {
+        Lang::En => format!("Workspace: {workspace}"),
+        Lang::Es => format!("Espacio de trabajo: {workspace}"),
+    }
 }
 
 /// A file of the trust dialog, with its mark when it differs from the trusted list.
 pub fn trust_line(path: &str, change: Option<gvade_core::trust::Change>) -> String {
     use gvade_core::trust::Change;
     match change {
-        Some(Change::New) => format!("{path} (new)"),
-        Some(Change::Changed) => format!("{path} (changed)"),
-        Some(Change::Gone) => format!("{path} (gone)"),
+        Some(Change::New) => match lang::current() {
+            Lang::En => format!("{path} (new)"),
+            Lang::Es => format!("{path} (nuevo)"),
+        },
+        Some(Change::Changed) => match lang::current() {
+            Lang::En => format!("{path} (changed)"),
+            Lang::Es => format!("{path} (cambiado)"),
+        },
+        Some(Change::Gone) => match lang::current() {
+            Lang::En => format!("{path} (gone)"),
+            Lang::Es => format!("{path} (desaparecido)"),
+        },
         None => path.to_owned(),
     }
 }
 
 /// A trust check or record that failed: no session starts.
 pub fn trust_error(error: &gvade_core::trust::TrustError) -> String {
-    format!("Not started: the trust check failed: {error}")
+    match lang::current() {
+        Lang::En => format!("Not started: the trust check failed: {error}"),
+        Lang::Es => format!("No iniciada: falló la comprobación de confianza: {error}"),
+    }
 }
 
 /// A start the gate refused whose worktree git would not take back.
 pub fn trust_worktree_kept(reason: &str, kept: &str) -> String {
-    format!("{reason} Its worktree was not removed: {kept}")
+    match lang::current() {
+        Lang::En => format!("{reason} Its worktree was not removed: {kept}"),
+        Lang::Es => format!("{reason} Su worktree no se quitó: {kept}"),
+    }
 }
 
 /// The trust file could not be used, so it counted as empty: everything is asked again.
 pub fn trust_file_unusable(error: &gvade_core::trust::TrustError) -> String {
-    format!("The list of trusted workspaces counted as empty: {error}")
+    match lang::current() {
+        Lang::En => format!("The list of trusted workspaces counted as empty: {error}"),
+        Lang::Es => {
+            format!("La lista de espacios de trabajo de confianza se contó como vacía: {error}")
+        }
+    }
 }
 
 /// The session pane's tabs (T9 done-when 10): their names and how assistive technology hears the one shown.
 pub fn TRANSCRIPT_TAB() -> &'static str {
-    "Transcript"
+    tr("Transcript", "Transcripción")
 }
 pub fn CHANGES_TAB() -> &'static str {
-    "Changes"
+    tr("Changes", "Cambios")
 }
 pub fn HISTORY_TAB() -> &'static str {
-    "History"
+    tr("History", "Historial")
 }
 pub fn HISTORY_BACK() -> &'static str {
-    "Back to the history"
+    tr("Back to the history", "Volver al historial")
 }
 pub fn HISTORY_LOADING() -> &'static str {
-    "Reading the stored sessions…"
+    tr(
+        "Reading the stored sessions…",
+        "Leyendo las sesiones guardadas…",
+    )
 }
 pub fn HISTORY_EMPTY() -> &'static str {
-    "No stored sessions yet"
+    tr("No stored sessions yet", "Aún no hay sesiones guardadas")
 }
 pub fn HISTORY_NO_SPEND() -> &'static str {
     "—"
@@ -2493,139 +2572,194 @@ pub fn history_tokens(n: u64) -> String {
     format!("{n} tokens")
 }
 pub fn history_lines_skipped(count: usize) -> String {
-    format!("{count} lines could not be read")
+    match lang::current() {
+        Lang::En => format!("{count} lines could not be read"),
+        Lang::Es => format!("No se pudieron leer {count} líneas"),
+    }
 }
 pub fn history_unreadable(reason: &str) -> String {
-    format!("The stored sessions could not be read: {reason}")
+    match lang::current() {
+        Lang::En => format!("The stored sessions could not be read: {reason}"),
+        Lang::Es => format!("No se pudieron leer las sesiones guardadas: {reason}"),
+    }
 }
 pub fn history_open(id: &str) -> String {
-    format!("Open stored session {id}")
+    match lang::current() {
+        Lang::En => format!("Open stored session {id}"),
+        Lang::Es => format!("Abrir la sesión guardada {id}"),
+    }
 }
 /// The mark before the name of the tab shown, so it is not told by colour alone.
 pub fn TAB_SHOWN() -> &'static str {
     "▸"
 }
 pub fn tab_name(name: &str, shown: bool) -> String {
-    if shown {
-        format!("{name} tab, shown")
-    } else {
-        format!("{name} tab")
+    match (lang::current(), shown) {
+        (Lang::En, true) => format!("{name} tab, shown"),
+        (Lang::En, false) => format!("{name} tab"),
+        (Lang::Es, true) => format!("Pestaña {name}, mostrada"),
+        (Lang::Es, false) => format!("Pestaña {name}"),
     }
 }
 
 /// The Changes tab: its regions, its sections and what it says while it reads or when it cannot.
 pub fn CHANGED_FILES() -> &'static str {
-    "Changed files"
+    tr("Changed files", "Archivos cambiados")
 }
 pub fn DIFF() -> &'static str {
-    "Diff"
+    tr("Diff", "Diff")
 }
 pub fn UNCOMMITTED_CHANGES() -> &'static str {
-    "Uncommitted changes"
+    tr("Uncommitted changes", "Cambios sin commit")
 }
 pub fn SESSION_COMMITS() -> &'static str {
-    "Session commits"
+    tr("Session commits", "Commits de la sesión")
 }
 pub fn NO_UNCOMMITTED() -> &'static str {
-    "Nothing uncommitted"
+    tr("Nothing uncommitted", "Nada sin commit")
 }
 pub fn NO_SESSION_COMMITS() -> &'static str {
-    "No commits in this session yet"
+    tr(
+        "No commits in this session yet",
+        "Aún no hay commits en esta sesión",
+    )
 }
 pub fn CHANGES_LOADING() -> &'static str {
-    "Reading the changes…"
+    tr("Reading the changes…", "Leyendo los cambios…")
 }
 pub fn NO_FILE_SELECTED() -> &'static str {
-    "Pick a file to see its diff"
+    tr(
+        "Pick a file to see its diff",
+        "Elige un archivo para ver su diff",
+    )
 }
 pub fn NO_TEXT_CHANGE() -> &'static str {
-    "No change in the content"
+    tr("No change in the content", "Sin cambios en el contenido")
 }
 pub fn SHOW_ANYWAY() -> &'static str {
-    "Show anyway"
+    tr("Show anyway", "Mostrar de todos modos")
 }
 pub fn CONFLICTED() -> &'static str {
-    "Conflicted: resolve the conflict to see its hunks"
+    tr(
+        "Conflicted: resolve the conflict to see its hunks",
+        "En conflicto: resuelve el conflicto para ver sus hunks",
+    )
 }
 pub fn NO_LONGER_CHANGED() -> &'static str {
-    "This file is no longer changed; refresh the tab"
+    tr(
+        "This file is no longer changed; refresh the tab",
+        "Este archivo ya no tiene cambios; actualiza la pestaña",
+    )
 }
 /// The glyph and the word of an accepted hunk (in the index), never told by colour alone.
 pub fn HUNK_ACCEPTED() -> &'static str {
-    "✓ accepted"
+    tr("✓ accepted", "✓ aceptado")
 }
 pub fn NO_NEWLINE() -> &'static str {
-    "\\ No newline at end of file"
+    tr(
+        "\\ No newline at end of file",
+        "\\ No newline at end of file",
+    )
 }
 
 pub fn ACCEPT() -> &'static str {
-    "Accept"
+    tr("Accept", "Aceptar")
 }
 pub fn TAKE_BACK() -> &'static str {
-    "Take back"
+    tr("Take back", "Retirar")
 }
 pub fn REJECT() -> &'static str {
-    "Reject"
+    tr("Reject", "Rechazar")
 }
 pub fn UNDO_REJECT() -> &'static str {
-    "Undo reject"
+    tr("Undo reject", "Deshacer rechazo")
 }
 pub fn CHANGES_REMOVING() -> &'static str {
-    "Accept, reject, undo and commit wait: the session's worktree is being removed"
+    tr(
+        "Accept, reject, undo and commit wait: the session's worktree is being removed",
+        "Aceptar, rechazar, deshacer y hacer commit esperan: se está quitando el worktree de la sesión",
+    )
 }
 pub fn CHANGES_BLOCKED() -> &'static str {
-    "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)"
+    tr(
+        "Accept, reject, undo and commit wait: a turn is running (the agent works or needs your answer)",
+        "Aceptar, rechazar, deshacer y hacer commit esperan: hay un turno en curso (el agente trabaja o necesita tu respuesta)",
+    )
 }
 pub fn CHANGES_BLOCKED_BY_JOB() -> &'static str {
-    "Accept, reject, undo and commit wait: a git job is running in this workspace"
+    tr(
+        "Accept, reject, undo and commit wait: a git job is running in this workspace",
+        "Aceptar, rechazar, deshacer y hacer commit esperan: hay una tarea de git en curso en este espacio de trabajo",
+    )
 }
 /// Why a git job is refused while an action on the workspace's changes runs in the same checkout.
 pub fn GIT_WAITS_CHANGES() -> &'static str {
-    "An accept, reject, undo or commit is running in this workspace; try again when it ends"
+    tr(
+        "An accept, reject, undo or commit is running in this workspace; try again when it ends",
+        "Hay un aceptar, rechazar, deshacer o commit en curso en este espacio de trabajo; inténtalo de nuevo cuando termine",
+    )
 }
 
 /// The commit box of the Changes tab (T9 done-when 13).
 pub fn COMMIT_BOX() -> &'static str {
-    "Commit box"
+    tr("Commit box", "Caja de commit")
 }
 pub fn COMMIT_MESSAGE() -> &'static str {
-    "Commit message"
+    tr("Commit message", "Mensaje de commit")
 }
 pub fn COMMIT() -> &'static str {
-    "Commit"
+    tr("Commit", "Commit")
 }
 /// The Commit button for assistive technology.
 pub fn COMMIT_NAME() -> &'static str {
-    "Commit accepted files"
+    tr(
+        "Commit accepted files",
+        "Hacer commit de los archivos aceptados",
+    )
 }
 pub fn COMMITTING() -> &'static str {
-    "Committing…"
+    tr("Committing…", "Haciendo commit…")
 }
 pub fn COMMIT_NOTHING() -> &'static str {
-    "Nothing accepted: accept a file or hunk to commit it"
+    tr(
+        "Nothing accepted: accept a file or hunk to commit it",
+        "Nada aceptado: acepta un archivo o hunk para hacer commit",
+    )
 }
 pub fn COMMIT_BLANK() -> &'static str {
-    "Write a message to commit"
+    tr(
+        "Write a message to commit",
+        "Escribe un mensaje para hacer commit",
+    )
 }
 pub fn COMMIT_OUTPUT() -> &'static str {
-    "Why the commit failed"
+    tr("Why the commit failed", "Por qué falló el commit")
 }
 /// What stands for the start of an output too long to show whole.
 pub fn OUTPUT_CUT() -> &'static str {
-    "(the start of the output is left out)\n"
+    tr(
+        "(the start of the output is left out)\n",
+        "(se omite el principio de la salida)\n",
+    )
 }
 
 pub fn accepted_files(count: usize) -> String {
-    match count {
-        1 => "1 file accepted".to_owned(),
-        count => format!("{count} files accepted"),
+    match (lang::current(), count) {
+        (Lang::En, 1) => "1 file accepted".to_owned(),
+        (Lang::En, count) => format!("{count} files accepted"),
+        (Lang::Es, 1) => "1 archivo aceptado".to_owned(),
+        (Lang::Es, count) => format!("{count} archivos aceptados"),
     }
 }
 
 /// The name of a hunk for assistive technology.
 pub fn hunk_name(accepted: bool, header: &str) -> String {
-    let state = if accepted { "accepted" } else { "pending" };
-    format!("{state} hunk {header}")
+    match (lang::current(), accepted) {
+        (Lang::En, true) => format!("accepted hunk {header}"),
+        (Lang::En, false) => format!("pending hunk {header}"),
+        (Lang::Es, true) => format!("hunk aceptado {header}"),
+        (Lang::Es, false) => format!("hunk pendiente {header}"),
+    }
 }
 
 /// The name of a button of the file `path`.
@@ -2635,17 +2769,26 @@ pub fn file_action_name(verb: &str, path: &str) -> String {
 
 /// The name of a button of the hunk named `hunk` in `path`.
 pub fn hunk_action_name(verb: &str, hunk: &str, path: &str) -> String {
-    format!("{verb} {hunk} of {path}")
+    match lang::current() {
+        Lang::En => format!("{verb} {hunk} of {path}"),
+        Lang::Es => format!("{verb} {hunk} de {path}"),
+    }
 }
 
 /// Why an action on the changes did nothing.
 pub fn change_failed(error: &str) -> String {
-    format!("Not done: {error}")
+    match lang::current() {
+        Lang::En => format!("Not done: {error}"),
+        Lang::Es => format!("No se hizo: {error}"),
+    }
 }
 
 /// Why the changes could not be read.
 pub fn changes_failed(error: &str) -> String {
-    format!("Could not read the changes: {error}")
+    match lang::current() {
+        Lang::En => format!("Could not read the changes: {error}"),
+        Lang::Es => format!("No se pudieron leer los cambios: {error}"),
+    }
 }
 
 /// The letter of a file's status in the list.
@@ -2667,14 +2810,14 @@ pub fn change_letter(status: gvade_core::changes::Status) -> &'static str {
 pub fn change_word(status: gvade_core::changes::Status) -> &'static str {
     use gvade_core::changes::Status;
     match status {
-        Status::Added => "added",
-        Status::Modified => "modified",
-        Status::Deleted => "deleted",
-        Status::Renamed => "renamed",
-        Status::Copied => "copied",
-        Status::TypeChanged => "type changed",
-        Status::Untracked => "new, untracked",
-        Status::Conflicted => "conflicted",
+        Status::Added => tr("added", "añadido"),
+        Status::Modified => tr("modified", "modificado"),
+        Status::Deleted => tr("deleted", "borrado"),
+        Status::Renamed => tr("renamed", "renombrado"),
+        Status::Copied => tr("copied", "copiado"),
+        Status::TypeChanged => tr("type changed", "tipo cambiado"),
+        Status::Untracked => tr("new, untracked", "nuevo, sin seguimiento"),
+        Status::Conflicted => tr("conflicted", "en conflicto"),
     }
 }
 
@@ -2685,15 +2828,23 @@ pub fn change_counts(added: u64, removed: u64) -> String {
 
 /// A binary file's one line.
 pub fn binary_change(kib: u64) -> String {
-    format!("binary file, {kib} KiB")
+    match lang::current() {
+        Lang::En => format!("binary file, {kib} KiB"),
+        Lang::Es => format!("archivo binario, {kib} KiB"),
+    }
 }
 
 /// A file past the limits: its counts only, until "Show anyway".
 pub fn too_large(added: u64, removed: u64, lines: u64, bytes: u64) -> String {
-    format!(
-        "Too large to show ({lines} lines, {} KiB): +{added} -{removed}",
-        bytes.div_ceil(1024)
-    )
+    let kib = bytes.div_ceil(1024);
+    match lang::current() {
+        Lang::En => format!("Too large to show ({lines} lines, {kib} KiB): +{added} -{removed}"),
+        Lang::Es => {
+            format!(
+                "Demasiado grande para mostrarlo ({lines} líneas, {kib} KiB): +{added} -{removed}"
+            )
+        }
+    }
 }
 
 /// A mode change, as one line.
@@ -2704,16 +2855,28 @@ pub fn mode_change(old: u32, new: u32) -> String {
 /// A symlink change, as one line.
 pub fn symlink_change(old: Option<&str>, new: Option<&str>) -> String {
     match (old, new) {
-        (None, Some(new)) => format!("symlink to {new}"),
-        (Some(old), None) => format!("symlink to {old} removed"),
-        (Some(old), Some(new)) => format!("symlink {old} → {new}"),
-        (None, None) => "symlink changed".to_owned(),
+        (None, Some(new)) => match lang::current() {
+            Lang::En => format!("symlink to {new}"),
+            Lang::Es => format!("enlace simbólico a {new}"),
+        },
+        (Some(old), None) => match lang::current() {
+            Lang::En => format!("symlink to {old} removed"),
+            Lang::Es => format!("enlace simbólico a {old} quitado"),
+        },
+        (Some(old), Some(new)) => match lang::current() {
+            Lang::En => format!("symlink {old} → {new}"),
+            Lang::Es => format!("enlace simbólico {old} → {new}"),
+        },
+        (None, None) => tr("symlink changed", "enlace simbólico cambiado").to_owned(),
     }
 }
 
 /// The old path of a renamed or copied file.
 pub fn renamed_from(path: &str) -> String {
-    format!("from {path}")
+    match lang::current() {
+        Lang::En => format!("from {path}"),
+        Lang::Es => format!("desde {path}"),
+    }
 }
 
 /// A session commit's row: the mark of whether it is unfolded, short sha and subject.
@@ -2726,69 +2889,87 @@ pub fn commit_row(sha: &str, subject: &str, open: bool) -> String {
 /// Said above the commits when they are listed from a merge base, not the session base.
 pub fn commits_from_merge_base(gone: bool) -> &'static str {
     if gone {
-        "The session base is gone: commits listed from the merge base with its branch"
+        tr(
+            "The session base is gone: commits listed from the merge base with its branch",
+            "La base de la sesión ya no existe: commits listados desde la base de fusión con su rama",
+        )
     } else {
-        "The session base is not an ancestor of HEAD: commits listed from the merge base"
+        tr(
+            "The session base is not an ancestor of HEAD: commits listed from the merge base",
+            "La base de la sesión no es ancestro de HEAD: commits listados desde la base de fusión",
+        )
     }
 }
 
 // The create form of the Pull requests view (T12 B4).
 pub fn PULL_NEW() -> &'static str {
-    "New pull request"
+    tr("New pull request", "Nueva pull request")
 }
 pub fn PULL_NEW_NAME() -> &'static str {
-    "Open the form for a new pull request"
+    tr(
+        "Open the form for a new pull request",
+        "Abrir el formulario de una nueva pull request",
+    )
 }
 pub fn PULL_FORM() -> &'static str {
-    "New pull request form"
+    tr("New pull request form", "Formulario de nueva pull request")
 }
 pub fn PULL_FORM_TITLE() -> &'static str {
-    "Title"
+    tr("Title", "Título")
 }
 pub fn PULL_FORM_BODY() -> &'static str {
-    "Description"
+    tr("Description", "Descripción")
 }
 pub fn PULL_FORM_BASE() -> &'static str {
-    "Base branch"
+    tr("Base branch", "Rama base")
 }
 pub fn PULL_FORM_DRAFT() -> &'static str {
-    "Draft pull request"
+    tr("Draft pull request", "Pull request en borrador")
 }
 pub fn PULL_FORM_BACK() -> &'static str {
-    "Back"
+    tr("Back", "Volver")
 }
 pub fn PULL_FORM_CREATE() -> &'static str {
-    "Create"
+    tr("Create", "Crear")
 }
 pub fn PULL_FORM_CREATE_NAME() -> &'static str {
-    "Create the pull request"
+    tr("Create the pull request", "Crear la pull request")
 }
 pub fn PULL_FORM_PUSH_NAME() -> &'static str {
-    "Push the branch"
+    tr("Push the branch", "Subir la rama")
 }
 pub fn PULL_FORM_TRUST_NAME() -> &'static str {
-    "Trust the workspace"
+    tr("Trust the workspace", "Confiar en el espacio de trabajo")
 }
 pub fn PULL_FORM_CREATING() -> &'static str {
-    "Creating the pull request\u{2026}"
+    tr(
+        "Creating the pull request\u{2026}",
+        "Creando la pull request\u{2026}",
+    )
 }
 pub fn PULL_FORM_PREFILLING() -> &'static str {
-    "Reading the branch\u{2026}"
+    tr("Reading the branch\u{2026}", "Leyendo la rama\u{2026}")
 }
 pub fn PULL_FORM_CONFIRM() -> &'static str {
-    "Confirm and create"
+    tr("Confirm and create", "Confirmar y crear")
 }
 pub fn PULL_FORM_CANCEL_CONFIRM() -> &'static str {
-    "Do not create"
+    tr("Do not create", "No crear")
 }
 pub fn PULL_FORM_TRUST() -> &'static str {
-    "Trust this workspace\u{2026}"
+    tr(
+        "Trust this workspace\u{2026}",
+        "Confiar en este espacio de trabajo\u{2026}",
+    )
 }
 pub fn PULL_FORM_PUSH() -> &'static str {
-    "Push"
+    tr("Push", "Subir")
 }
 pub fn PULL_FORM_UNTRUSTED() -> &'static str {
-    "The workspace is not trusted: trust it before a pull request is created"
+    tr(
+        "The workspace is not trusted: trust it before a pull request is created",
+        "No se confía en el espacio de trabajo: confía en él antes de crear una pull request",
+    )
 }
 
 /// The button of the draft box, ticked or not.
@@ -2802,33 +2983,54 @@ pub fn pull_form_draft(on: bool) -> String {
 
 /// Why Create is disabled while commits are not on `origin`.
 pub fn pull_form_unpushed(count: usize) -> String {
-    match count {
-        1 => "1 commit is not pushed: push it before creating the pull request".to_owned(),
-        n => format!("{n} commits are not pushed: push them before creating the pull request"),
+    match (lang::current(), count) {
+        (Lang::En, 1) => {
+            "1 commit is not pushed: push it before creating the pull request".to_owned()
+        }
+        (Lang::En, n) => {
+            format!("{n} commits are not pushed: push them before creating the pull request")
+        }
+        (Lang::Es, 1) => "1 commit sin subir: súbelo antes de crear la pull request".to_owned(),
+        (Lang::Es, n) => format!("{n} commits sin subir: súbelos antes de crear la pull request"),
     }
 }
 
 /// Why Create is disabled while the branch has no upstream of its own on `origin`.
 pub fn PULL_FORM_NOT_PUSHED() -> &'static str {
-    "The branch is not on origin: push it before creating the pull request"
+    tr(
+        "The branch is not on origin: push it before creating the pull request",
+        "La rama no está en origin: súbela antes de crear la pull request",
+    )
 }
 
 /// What a refusal or a failure of the creation says; nothing was created.
 pub fn pull_form_failed(why: &str) -> String {
-    format!("No pull request was created: {why}")
+    match lang::current() {
+        Lang::En => format!("No pull request was created: {why}"),
+        Lang::Es => format!("No se creó ninguna pull request: {why}"),
+    }
 }
 
 /// What a guard that asks wants the person to confirm.
 pub fn pull_form_guard_ask(guard: &str, message: &str) -> String {
-    format!("The guard `{guard}` asks before this runs: {message}")
+    match lang::current() {
+        Lang::En => format!("The guard `{guard}` asks before this runs: {message}"),
+        Lang::Es => format!("El guard `{guard}` pregunta antes de ejecutar esto: {message}"),
+    }
 }
 
 /// The command the guards saw, shown before it is confirmed.
 pub fn pull_form_command(command: &str) -> String {
-    format!("Command: {command}")
+    match lang::current() {
+        Lang::En => format!("Command: {command}"),
+        Lang::Es => format!("Comando: {command}"),
+    }
 }
 
 /// Said in the form when the checkout has no branch.
 pub fn PULL_FORM_DETACHED() -> &'static str {
-    "No branch is checked out: switch to a branch to create a pull request"
+    tr(
+        "No branch is checked out: switch to a branch to create a pull request",
+        "No hay ninguna rama activa: cambia a una rama para crear una pull request",
+    )
 }
