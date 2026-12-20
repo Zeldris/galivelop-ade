@@ -3666,7 +3666,7 @@ impl Model {
         dialog.suggested = suggested;
         dialog.base = match (&seen.branch, &seen.hash) {
             (Some(branch), Some(hash)) => format!("{branch} ({hash})"),
-            (None, Some(hash)) => format!("detached ({hash})"),
+            (None, Some(hash)) => strings::detached(hash),
             (Some(branch), None) => branch.clone(),
             (None, None) => String::new(),
         };
@@ -4116,9 +4116,7 @@ impl Model {
                 {
                     match live.prompt(&text, &mut self.state, SystemTime::now()) {
                         Ok(()) => live.note_user(&text),
-                        Err(error) => self
-                            .notices
-                            .push(format!("The first prompt was not sent: {error:?}")),
+                        Err(error) => self.notices.push(strings::first_prompt_not_sent(&error)),
                     }
                 }
                 self.starts.insert(ticket, StartState::Started(id));
@@ -4188,7 +4186,7 @@ impl Model {
         if !delivered && held.version() != before {
             // The request left the queue but the agent had stopped waiting for it.
             self.notices
-                .push("The answer was not delivered: the agent no longer waits for it".to_owned());
+                .push(strings::answer_not_delivered().to_owned());
         }
         delivered
     }
@@ -4210,7 +4208,7 @@ impl Model {
         }
         if !answer.delivered {
             self.notices
-                .push("The answer was not delivered: the agent no longer waits for it".to_owned());
+                .push(strings::answer_not_delivered().to_owned());
         }
         answer.delivered
     }
@@ -4398,8 +4396,7 @@ impl Model {
                 Sent::Sent
             }
             Err(error) => {
-                self.notices
-                    .push(format!("The prompt was not sent: {error:?}"));
+                self.notices.push(strings::prompt_not_sent(&error));
                 Sent::Failed
             }
         };
@@ -4419,8 +4416,7 @@ impl Model {
         }
         let result = live.cancel(&mut self.state, now);
         if let Err(error) = result {
-            self.notices
-                .push(format!("The turn was not cancelled: {error:?}"));
+            self.notices.push(strings::turn_not_cancelled(&error));
             return false;
         }
         // The agent is told `cancelled` for what it asked: no dead request stays in the box.

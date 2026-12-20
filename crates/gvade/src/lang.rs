@@ -23,16 +23,33 @@ pub fn current() -> Lang {
     }
 }
 
-/// The language a locale value such as `es_ES.UTF-8` names; anything else is English.
+/// The language a locale value such as `es_ES.UTF-8` names: its code, up to the first `_ - . @`, is `es`; anything else is English.
 pub fn parse(locale: &str) -> Lang {
-    if locale.trim().to_ascii_lowercase().starts_with("es") {
+    let code = locale
+        .trim()
+        .split(['_', '-', '.', '@'])
+        .next()
+        .unwrap_or_default();
+    if code.eq_ignore_ascii_case("es") {
         Lang::Es
     } else {
         Lang::En
     }
 }
 
-/// The language of the system: the first non-empty of `LC_ALL`, `LC_MESSAGES`, `LANG` (the system locale on Windows).
+/// The language of the first non-empty of `LC_ALL`, `LC_MESSAGES`, `LANG`, read through `get`.
+pub fn detect_from(get: &dyn Fn(&str) -> Option<String>) -> Lang {
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Some(value) = get(key)
+            && !value.trim().is_empty()
+        {
+            return parse(&value);
+        }
+    }
+    Lang::En
+}
+
+/// The language of the system: the environment (the system locale on Windows).
 pub fn detect() -> Lang {
     #[cfg(windows)]
     {
@@ -40,14 +57,7 @@ pub fn detect() -> Lang {
     }
     #[cfg(not(windows))]
     {
-        for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-            if let Ok(value) = std::env::var(key)
-                && !value.trim().is_empty()
-            {
-                return parse(&value);
-            }
-        }
-        Lang::En
+        detect_from(&|key| std::env::var(key).ok())
     }
 }
 
@@ -62,5 +72,38 @@ mod tests {
         assert_eq!(parse("en_US"), Lang::En);
         assert_eq!(parse("C"), Lang::En);
         assert_eq!(parse(""), Lang::En);
+    }
+
+    #[test]
+    fn parses_the_language_code_only() {
+        assert_eq!(parse("est_EE"), Lang::En);
+        assert_eq!(parse("ES-es"), Lang::Es);
+        assert_eq!(parse("es@euro"), Lang::Es);
+    }
+
+    fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |key| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| (*v).to_owned())
+        }
+    }
+
+    #[test]
+    fn detects_by_the_first_non_empty_variable() {
+        assert_eq!(
+            detect_from(&env(&[("LC_ALL", "es_ES"), ("LANG", "en_US")])),
+            Lang::Es
+        );
+        assert_eq!(
+            detect_from(&env(&[("LC_ALL", ""), ("LANG", "es_ES")])),
+            Lang::Es
+        );
+        assert_eq!(
+            detect_from(&env(&[("LC_ALL", "C"), ("LANG", "es_ES")])),
+            Lang::En
+        );
+        assert_eq!(detect_from(&env(&[])), Lang::En);
     }
 }

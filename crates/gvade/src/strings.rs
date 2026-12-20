@@ -3034,3 +3034,39 @@ pub fn PULL_FORM_DETACHED() -> &'static str {
         "No hay ninguna rama activa: cambia a una rama para crear una pull request",
     )
 }
+
+/// The base of a detached head: the short hash.
+pub fn detached(hash: impl std::fmt::Display) -> String {
+    match lang::current() {
+        Lang::En => format!("detached ({hash})"),
+        Lang::Es => format!("separada ({hash})"),
+    }
+}
+
+pub fn first_prompt_not_sent(error: &dyn std::fmt::Debug) -> String {
+    match lang::current() {
+        Lang::En => format!("The first prompt was not sent: {error:?}"),
+        Lang::Es => format!("No se envió el primer prompt: {error:?}"),
+    }
+}
+
+pub fn prompt_not_sent(error: &dyn std::fmt::Debug) -> String {
+    match lang::current() {
+        Lang::En => format!("The prompt was not sent: {error:?}"),
+        Lang::Es => format!("No se envió el prompt: {error:?}"),
+    }
+}
+
+pub fn turn_not_cancelled(error: &dyn std::fmt::Debug) -> String {
+    match lang::current() {
+        Lang::En => format!("The turn was not cancelled: {error:?}"),
+        Lang::Es => format!("No se canceló el turno: {error:?}"),
+    }
+}
+
+pub fn answer_not_delivered() -> &'static str {
+    tr(
+        "The answer was not delivered: the agent no longer waits for it",
+        "No se entregó la respuesta: el agente ya no la espera",
+    )
+}
