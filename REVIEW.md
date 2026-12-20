@@ -75,6 +75,9 @@ once it exists.
 - A test that sets process-global state (the interface language) holds its lock for the whole comparison, baselines
   included; a translation test asserts the text differs from the English one, not only that it is non-empty (T15
   retro, block review). (judgement)
+- A test of a Linux-only tool (it reaches `/proc`, `os.killpg`, signals) carries
+  `@unittest.skipUnless(sys.platform.startswith("linux"), …)`: CI runs the Python tool tests on Windows too (retro of
+  the `0.1.0` close). (judgement)
 
 ## Brought from another repo: adapt to this repo's contracts
 
