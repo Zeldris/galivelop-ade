@@ -23,6 +23,7 @@ Referenced:        50000 kB
 
 
 class Measure(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "idle measuring is Linux-only (/proc, os.killpg)")
     def test_binary_that_exits_early_reports_its_exit_not_a_lookup_error(self):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(SystemExit) as ctx:
