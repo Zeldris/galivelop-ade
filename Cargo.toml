@@ -1,13 +1,19 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
+license = "MIT"
 
 [profile.release]
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# freya-terminal with a palette setter, see vendor/freya-terminal/PATCH.md.
+[patch.crates-io]
+freya-terminal = { path = "vendor/freya-terminal" }

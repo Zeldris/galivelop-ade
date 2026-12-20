@@ -1,16 +1,17 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.11.0 -->
 # galivelop-ade — instructions for agents
 
 This project is worked on in hand-offs: a session can end at any moment (tokens, container, account switch) and the
 next one has to carry on **without losing anything and without asking where things were**. Everything in this file
-exists for that. The workflow is Galivelop-workflow v0.10.1; its scripts live in `.claude/gw/scripts/`, its
+exists for that. The workflow is Galivelop-workflow v0.11.0; its scripts live in `.claude/gw/scripts/`, its
 skills in `.claude/skills/` and its settings in `.claude/gw.json` (read only by `.claude/gw/scripts/config.py`).
 
 ## At the start of every session
 
-1. Read the log, `docs/handoff.md`: branch, task in progress, what is pending and the next step.
-2. `git fetch origin <branch>`; `python3 .claude/gw/scripts/recover.py --state` says under "Remote" whether you are up to date
-   with `origin/<branch>`, and the last commit must match what the log says.
+1. `git fetch origin <branch>`, then `python3 .claude/gw/scripts/recover.py --state`: it prints the log's current state (branch,
+   task in progress, next step) and the pending count. Do not read `docs/handoff.md` whole; open a section of it by name.
+2. Under "Remote" that output says whether you are up to date with `origin/<branch>`, and the last commit must match what
+   the log says.
 3. Check the state is green before touching anything: `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`.
 4. Carry on with the log's **next step**, unless the person asks for something else.
 5. At the start of every task, bring in the protected branch with `python3 .claude/gw/scripts/merge-main.py` (fetch, commit of
@@ -51,7 +52,7 @@ Each session may run in a throwaway container: **what is not pushed does not exi
 ## Checking
 
 - **The project's check:** `python3 .claude/gw/scripts/agent-map.py`, `python3 .claude/gw/scripts/ci-local.py --validate`, `python3 .claude/gw/scripts/generated-check.py`, `python3 .claude/gw/scripts/tests-after-main.py`, `python3 .claude/gw/scripts/handoff.py preflight`, `bash tools/cargo.sh fmt --all --check`, `bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings`, `bash tools/cargo.sh test --workspace --locked`. `.githooks/pre-push` runs it on the commit pushed to `main` or that changes
-  the environment; to another branch, only the related tests (`branchCheck`). CI (`.github/workflows/check.yml`) runs it in full
+  the environment; to another branch, `full` (`branchCheck`: `related` = only the related tests, `full` = the full check). CI (`.github/workflows/check.yml`) runs it in full
   on every pull request and, unless `ciOnPush` is false, on every push outside `main`.
 - **Before pushing to `main`, run it with `bash .claude/gw/scripts/check.sh`**: it runs the check and, when it
   passes, records it; `pre-push` does not repeat it on the same tree (`GW_CHECK_CACHE=0` turns that off).
@@ -100,6 +101,10 @@ Each session may run in a throwaway container: **what is not pushed does not exi
 - A subagent's branch comes back with `bash .claude/gw/scripts/merge-branch.sh <branch> $'<message>\n\nNext: <next step>'` (the
   message ends with the trailer the `commit-msg` requires), which runs the check and the related tests, and cleans up its
   worktree.
+  With the token ledger modified (it almost always is), use `bash tools/merge-agent.sh <branch> $'<message>\n\nNext: <next step>'`
+  instead: same arguments, it puts the local ledger lines aside so `git merge` does not refuse, and puts them back.
+- Worker call cap: `tools/worker-call-cap.py` (a `PreToolUse` hook) warns a subagent at 30 calls and denies all but `git`
+  save commands from 60; `GVADE_WORKER_CAP` changes it.
 
 ## Before going to `main`: three phases
 
@@ -149,4 +154,5 @@ plans, decides and reviews. This line is the authorisation the agent's own instr
 - Branch flow: work branch → pull request → `version/<x.y.z>` → pull request → `main` (`pushToProtected: "pr"`).
   A work branch never goes straight to `main`; the version branch is cut from `main` for each roadmap version.
 - Long docs (`docs/research/*.md`, `docs/marca.md`): read the section the task needs (`grep -n '^#'`, then `sed -n`) or
-  through an `Explore` subagent; brand values come from `design/tokens.json`.
+  through an `Explore` subagent; brand values come from `design/tokens.json`. Task records, the log and the pending file
+  are read the same way, by section, and not again until they change.

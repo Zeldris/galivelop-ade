@@ -23,7 +23,10 @@ Work for version `0.1` (the shell) lives on the `version/0.1.0` branch and is no
 - Agent sessions: one worktree and branch each, created and cleaned by the app (T7).
 - Approvals and guard parity: rules from `.claude/settings.json`, the workflow's guards run for every agent
   action, and a trust gate for repositories (T8).
-- Diff view of a session's changes with accept, reject, undo and commit, in progress (T9).
+- Diff view of a session's changes with accept, reject, undo and commit (T9).
+- Git basics: status, branches, commit, push and merge through the workflow's scripts (T11).
+- Terminal pane: one shell per place (the open session's worktree, else the workspace root), with the GVTerm palette;
+  it is ended when its session or the app closes and before its worktree is removed (T10).
 
 ## 0.0.0 - 2026-12-04 (untagged)
 

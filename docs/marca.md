@@ -92,8 +92,9 @@ terminal size can be changed by the person. Ligatures off by default.
   tooltips and the terminal have square corners.
 - **Shadow:** the Portal's single shadow (`--sombra`) covers every floating layer: menus, the command palette and
   dialogs. Nothing else has depth.
-- **Minimum window:** 1280x800 (the Steam Deck screen), keyboard, mouse and touch; touch targets 44 px where the
-  pointer is coarse.
+- **Window:** each view is designed at 1280x800 (the Steam Deck screen) and works down to a 960x600 window (1366x768
+  laptops, a window snapped to half of a 1920 screen) and up to 4K, in logical pixels with the system scale (Q-100);
+  keyboard, mouse and touch; touch targets 44 px where the pointer is coarse.
 
 ## Voice
 

@@ -7,12 +7,10 @@
 !.env.template
 .claude/settings.local.json
 *.gw-tmp
+__pycache__/
+.claude/worktrees/
+# rust
+target/
 # galivelop-workflow:gitignore end
 # galivelop-workflow: private, never committed
 .claude/gw.local.json
-
-# Python bytecode of the workflow scripts
-__pycache__/
-
-# Cargo build output
-/target/

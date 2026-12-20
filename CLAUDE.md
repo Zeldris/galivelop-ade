@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.11.0 -->
 @AGENTS.md
 
 ## Claude Code only

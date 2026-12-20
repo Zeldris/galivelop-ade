@@ -1,0 +1,103 @@
+# Release: a pushed tag `v*` runs the full check (check.yml), builds `gvade` for Linux and Windows and leaves a DRAFT
+# GitHub release with both packages and SHA256SUMS (T16). Publishing the draft is the person's step.
+# Linux is built on ubuntu-22.04 (glibc 2.35) so the binary also starts on SteamOS. Sizes use decimal MB (1 MB =
+# 1,000,000 bytes), as the 50 MB limit of Q-57 does.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux
+          - os: windows-latest
+            target: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: System packages (Linux)
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev
+      # Installs the toolchain pinned in rust-toolchain.toml; before the cache so it keys on the pinned rustc.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p gvade
+      - name: Binary size limit (50 MB, Q-57)
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bin=target/release/gvade
+          [ "$TARGET" = windows ] && bin=target/release/gvade.exe
+          size=$(stat -c %s "$bin")
+          echo "$bin is $size bytes"
+          if [ "$size" -gt 50000000 ]; then
+            echo "::error::$bin is $size bytes, over the 50 MB (50,000,000 bytes) limit of Q-57"
+            exit 1
+          fi
+      - name: Package
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir dist "gvade-$TAG"
+          cp LICENSE README.md "gvade-$TAG/"
+          if [ "$TARGET" = linux ]; then
+            cp target/release/gvade "gvade-$TAG/"
+            tar -czf "dist/gvade-$TAG-x86_64-linux.tar.gz" "gvade-$TAG"
+          else
+            cp target/release/gvade.exe "gvade-$TAG/"
+            7z a "dist/gvade-$TAG-x86_64-windows.zip" "gvade-$TAG"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          pattern: package-*
+          merge-multiple: true
+      - name: Draft release
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum gvade-* > SHA256SUMS
+          cat SHA256SUMS
+          flags=
+          case "$TAG" in *-rc*) flags=--prerelease ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-run: the draft already exists, only refresh its assets.
+            gh release upload "$TAG" --clobber gvade-* SHA256SUMS
+          else
+            gh release create "$TAG" --draft $flags --title "$TAG" --generate-notes gvade-* SHA256SUMS
+          fi

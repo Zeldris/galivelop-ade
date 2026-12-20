@@ -1,6 +1,6 @@
 {
   "$schema": "gw/schema/gw.schema.json",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "schemaVersion": 2,
   "languages": {
     "code": "en",
@@ -271,8 +271,7 @@
   "checkOutputGrace": 5,
   "worktreeLinks": [
     "node_modules",
-    ".venv",
-    "target"
+    ".venv"
   ],
   "worktreeDir": "",
   "reviewMark": "docs/records/reviewed.txt",
@@ -524,8 +523,9 @@
     ".pdf",
     ".ipynb"
   ],
-  "wholeReadPaths": [],
-  "readPointers": {},
+  "gvsd": {
+    "enabled": true
+  },
   "wholeReadDenyPaths": {},
   "otherRepoReadWarn": true,
   "wholeReadRepeatOnly": true,
@@ -629,7 +629,8 @@
   "privateCheck": {
     "emails": true,
     "allowEmails": [
-      "alvarogarciagrana@gmail.com"
+      "alvarogarciagrana@gmail.com",
+      "mespinsanz@gmail.com"
     ],
     "maxHits": 10,
     "localEnv": "GW_LOCAL_JSON",
@@ -649,7 +650,8 @@
       }
     ],
     "allowPatterns": [
-      "^/(?:home|Users)/(?:user|username|you|your-?name|me|x|name|example|runner|Shared|\\.\\.\\.)$"
+      "^/(?:home|Users)/(?:user|username|you|your-?name|me|x|name|example|runner|Shared|\\.\\.\\.)$",
+      "^/(?:home|Users)/alice$"
     ],
     "keyFormats": [],
     "secretNames": [],

@@ -3,6 +3,93 @@ name = "gvade-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]
+agent-client-protocol-schema = { version = "=1.22.0", default-features = false, features = [
+    # The ACP `Usage` type of a finished turn; the crate is pinned, so the unstable flag cannot move under us.
+    "unstable_end_turn_token_usage",
+] }
+dirs = "6"
+jiff = "0.2"
+# The system keyring (T13). The zbus Secret Service backend is pure Rust: no libdbus C linkage.
+keyring = { version = "=3.6.3", default-features = false, features = [
+    "async-secret-service",
+    "async-io",
+    "crypto-rust",
+    "windows-native",
+    "apple-native",
+] }
+# Claude's hook matchers are regular expressions (`Edit|Write`, `mcp__.*`).
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["unbounded_depth"] }
+sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+# `kill` of a timed-out hook's process group.
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# The job object that holds a Git job's process tree, and the resume of its suspended start.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[test]]
+name = "agent_transport"
+# The test binary re-runs itself as a fake child, so its stdout cannot carry the libtest banner.
+harness = false
+
+[[test]]
+name = "agent_client"
+# The test binary re-runs itself as a fake ACP agent.
+harness = false
+
+[[test]]
+name = "agent_claude"
+# The test binary re-runs itself as a fake `claude`.
+harness = false
+
+[[test]]
+name = "agent_contract"
+# The test binary re-runs itself as a fake `claude` and a fake ACP agent.
+harness = false
+
+[[test]]
+name = "github_run"
+# The test binary re-runs itself as a fake `gh`.
+harness = false
+
+[[test]]
+name = "github_login"
+# The test binary re-runs itself as a fake `gh`.
+harness = false
+
+[[test]]
+name = "github_ci"
+# The test binary re-runs itself as a fake `gh` and a fake `ci-status.py`.
+harness = false
+
+[[test]]
+name = "github_pulls"
+# The test binary re-runs itself as a fake `gh`.
+harness = false
+
+[[test]]
+name = "github_create"
+# The test binary re-runs itself as a fake `gh`.
+harness = false
+
+[[test]]
+name = "session_cleanup_pulls"
+# The test binary re-runs itself as a fake `gh`.
+harness = false

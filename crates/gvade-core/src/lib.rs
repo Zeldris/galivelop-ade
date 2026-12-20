@@ -1,11 +1,74 @@
 //! Domain core of Galivelop ADE. It has no UI dependency and is tested without a display.
 
+/// Driving an agent session through one model, ACP v1 (ADR 0001).
+pub mod agent;
+
+/// The approval rules of a workspace, in Claude Code's syntax, and how an agent's request is read against them.
+pub mod approval;
+
+/// What an agent session changed in its worktree: uncommitted hunks and session commits (T9).
+pub mod changes;
+
+/// Committing what is accepted in a session's worktree, with its prefilled message (T9).
+pub mod commit;
+
+/// Reading a file of a workspace for the read-only view.
+pub mod content;
+
 /// WCAG contrast ratios between brand colours.
 pub mod contrast;
+
+/// Git through the `git` binary.
+pub mod git;
+
+/// GitHub through the person's `gh`, never through an HTTP client of our own (ADR 0008, T12).
+pub mod github;
+
+/// Answering a question of a repo's workflow questions file.
+pub mod questions;
+
+/// Finding the bash and python the workflow's scripts run under.
+pub mod interpreters;
+
+/// Running one Git job per workspace as a child process whose group can be cancelled.
+pub mod job;
+
+/// API keys in the system keyring, or a warned `0600` file where there is none (T13).
+pub mod secrets;
+
+/// Listing the repositories of a repos folder.
+pub mod repos;
+
+/// Creating an agent session: its name, branch, worktree and preparation.
+pub mod session;
+
+/// The app state file: recent list, repos folders and open workspaces.
+pub mod state;
 
 /// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
 #[rustfmt::skip]
 pub mod tokens;
+
+/// The shell of the terminal panel and the command that starts it in a place (T10).
+pub mod terminal;
+
+/// How long ago a commit was, as a unit and a count.
+pub mod time;
+
+/// The file tree of a workspace and its keyboard moves.
+pub mod tree;
+
+/// The trust gate: the repo files each agent loads, their hashes, and what the person trusted.
+pub mod trust;
+
+/// The sections of the welcome screen and its filter.
+pub mod welcome;
+
+/// The workflow card: the task, next step, questions and pending count read from a repo's workflow files.
+pub mod workflow;
+
+/// Opening a working tree as a workspace.
+pub mod workspace;
 
 /// The product name shown in the window title and the headline.
 pub fn app_name() -> &'static str {

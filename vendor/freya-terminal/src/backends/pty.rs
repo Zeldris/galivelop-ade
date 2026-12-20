@@ -1,0 +1,115 @@
+use std::io::{
+    Read,
+    Write,
+};
+
+use portable_pty::{
+    ChildKiller,
+    CommandBuilder,
+    MasterPty,
+    PtySize,
+    native_pty_system,
+};
+
+use crate::{
+    backends::{
+        TerminalBackend,
+        TerminalOutput,
+    },
+    handle::TerminalError,
+};
+
+/// Runs a command in a pseudo-terminal. Nothing is spawned until the backend is handed to
+/// [`TerminalHandle::new`](crate::handle::TerminalHandle::new).
+pub struct PtyBackend {
+    command: CommandBuilder,
+    master: Option<Box<dyn MasterPty + Send>>,
+    writer: Option<Box<dyn Write + Send>>,
+    pid: Option<u32>,
+    killer: Option<Box<dyn ChildKiller + Send + Sync>>,
+}
+
+impl PtyBackend {
+    pub fn new(command: CommandBuilder) -> Self {
+        Self {
+            command,
+            master: None,
+            writer: None,
+            pid: None,
+            killer: None,
+        }
+    }
+}
+
+impl TerminalBackend for PtyBackend {
+    fn start(&mut self, output: TerminalOutput) -> Result<(), TerminalError> {
+        let pair = native_pty_system()
+            .openpty(PtySize::default())
+            .map_err(|e| TerminalError::StartError(e.to_string()))?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|e| TerminalError::StartError(e.to_string()))?;
+        let mut child = pair
+            .slave
+            .spawn_command(self.command.clone())
+            .map_err(|e| TerminalError::StartError(e.to_string()))?;
+        let mut reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| TerminalError::StartError(e.to_string()))?;
+        self.pid = child.process_id();
+        self.killer = Some(child.clone_killer());
+        self.writer = Some(writer);
+        self.master = Some(pair.master);
+
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 128 * 1024];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => {
+                        if output.write(&buffer[..read]).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+            let _ = child.wait();
+        });
+
+        Ok(())
+    }
+
+    fn write(&mut self, data: &[u8]) -> Result<(), TerminalError> {
+        let writer = self.writer.as_mut().ok_or(TerminalError::Closed)?;
+        writer.write_all(data)?;
+        writer.flush()?;
+        Ok(())
+    }
+
+    fn process_id(&self) -> Option<u32> {
+        self.pid
+    }
+
+    fn resize(&mut self, rows: u16, cols: u16) {
+        if let Some(master) = &self.master {
+            let _ = master.resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            });
+        }
+    }
+}
+
+/// Dropping the backend hangs the shell up (SIGHUP on unix, `TerminateProcess` on Windows): the reader thread keeps a
+/// copy of the master, so closing ours does not hang the terminal up by itself.
+impl Drop for PtyBackend {
+    fn drop(&mut self) {
+        if let Some(killer) = &mut self.killer {
+            let _ = killer.kill();
+        }
+    }
+}

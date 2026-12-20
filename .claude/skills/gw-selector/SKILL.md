@@ -4,13 +4,16 @@ description: Pick the skill and models for the task that is starting. Use at the
 license: MIT
 compatibility: Claude Code or any Agent Skills agent; reads keys of .claude/gw.json through config.py when present
 metadata:
-  version: "0.10.1"
+  version: "0.11.0"
   source: "Galivelop workshop; generalised from the Tarkor, installer and portal selectors"
 ---
 
 # Selector
 
 If `.claude/gw/gw-selector.md` exists in the project, read it first: it holds what is specific to the project.
+
+The `PreToolUse:Agent` hook also tells you to read the project's `.claude/gw/<skill>.md` notes (`gw-selector.md`,
+`gw-orchestrate-dealer.md`) before an Agent call: read them in this first step, before launching any subagent.
 
 Classify the task with the table, then act on its row. Reply in the project's docs language (`languages.docs.primary` in `.claude/gw.json`).
 
@@ -30,7 +33,7 @@ workflow's own repo the scripts are in `scripts/`.
 | Mechanical: docs, log, renames, adapting tests to a new signature, converting files | none | medium or light | low | light | spec only if code |
 | Bring something from another repo (a workflow, skills, documents) | `gw-orchestrate-dealer` | large, to decide what to adapt | medium | light `Explore` that reads the other repo and returns a summary with paths; the main session never reads the files whole | none |
 | Apply or update the workflow (`gw-init`, `gw-update`, `gw-doctor`) | `gw-orchestrate-dealer` | large, to decide | medium | light, to read the workflow's guide and scripts and return the decisions with paths | none |
-| Review before the protected branch (phase 1) | after `/clear` or in a clean subagent, never in the session that wrote the code: `/code-review` of what `python3 .claude/gw/scripts/review-scope.py --workflow <workflow repo>` lists (the diff without `vendored` files, the unchanged workflow copies), then `pr` for the description. A trivial diff (`review-scope.py --trivial` exits 0: no code per `is-code.sh`, or `reviewTrivialLines` changed lines or fewer) is reviewed in the session, without a subagent | large | high | none; its fixes go to `sonnet`, except where the dealer rule puts `opus` | none |
+| Review before the protected branch (phase 1) | after `/clear` or in a clean subagent, never in the session that wrote the code: `/code-review` of what `python3 .claude/gw/scripts/review-scope.py --workflow <workflow repo>` lists (the diff without `vendored` files, the unchanged workflow copies), then `pr` for the description. A trivial diff (`review-scope.py --trivial` exits 0: no code per `is-code.sh`, or `reviewTrivialLines` changed lines or fewer) is reviewed in the session, without a subagent | large; medium (Sonnet) when the diff is trivial | high; medium when the diff is trivial (`medium medium`) | none; its fixes go to `sonnet`, except where the dealer rule puts `opus` | none |
 | Closing a block or phase | `/code-review` of the diff since the last block review (on a long branch: since the last commit with a `Findings:` trailer, `Findings: 0` if none; the commit-msg hook warns when it passes `changeSize.block` lines), then `retro` (Claude runs it, the user confirms its proposals); now and then `improve-codebase-architecture` | large | medium | none | none |
 | Social posts about the project (what to post, a post, an announcement or an image about something that just happened) | `gw-media-content` to propose, `gw-media-content-now` to produce one piece | medium | medium | none | none |
 | Token spend or cost of a period (how much, which model, agent or task cost the most, against another period) | `gw-metrics` (the script makes the figures) | medium | low | none | none |
@@ -107,6 +110,25 @@ do the case without it and say so.
   and name the source (see `grilling`).
 - Decisions reached in a design session go to the project's plan or log (`log` in the config); glossary terms to
   `GLOSSARY.md`; decisions hard to reverse to `docs/adr/`.
+
+## Before the protected branch
+
+In this order; each step ends on what it checks:
+1. `python3 .claude/gw/scripts/merge-main.py` ends with the merge done and the ledger committed.
+2. Phase 1: `/code-review` of the diff since the last `Findings:` commit (`review-scope.py --trivial` exits 0: review it in the session).
+3. Phase 2: `python3 <gw-opt-tokens>/scripts/measure.py --since <merge-base with origin/main>`, then `/retro`; the retro is written with its `**Status:**` pending until the user decides.
+4. Workflow repo only: the harvest record of the version exists and `docs/records/` holds the retro.
+5. Close the version (next section; workflow repo only), then the check green on the merge, then `bash .claude/gw/scripts/reviewed.sh`.
+
+## Closing a version
+
+Workflow repo only.
+
+In this order, committing before the last step (`version.py --release` reads `HEAD`, not the tree):
+1. `python3 scripts/version.py X.Y.Z`, then `python3 scripts/apply.py .` and the CHANGELOG entry.
+2. The status line of each `releaseDocs` file names the version; `roadmap.py list X.Y.Z --status pendiente` is empty
+   (`roadmap.py done <id>` for the finished rows).
+3. Commit, then `python3 scripts/version.py --release` must end in `all markers at X.Y.Z`.
 
 ## Project rows: `selector.cases`
 

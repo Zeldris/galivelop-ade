@@ -1,4 +1,4 @@
-<!-- galivelop-workflow v0.10.1 -->
+<!-- galivelop-workflow v0.11.0 -->
 # Review guide
 
 What the reviewer (`/code-review`, or any agent reviewing a diff) checks in every diff of galivelop-ade, besides the
@@ -72,6 +72,12 @@ once it exists.
   is missing, the test fails or is visibly marked pending, never silently switched off. (judgement)
 - A check that scans source text (a lint, the brand scan) lists in its task record the samples it must flag and those
   it must pass, and its test runs every one; each new scanner rule brings its samples. (judgement)
+- A test that sets process-global state (the interface language) holds its lock for the whole comparison, baselines
+  included; a translation test asserts the text differs from the English one, not only that it is non-empty (T15
+  retro, block review). (judgement)
+- A test of a Linux-only tool (it reaches `/proc`, `os.killpg`, signals) carries
+  `@unittest.skipUnless(sys.platform.startswith("linux"), …)`: CI runs the Python tool tests on Windows too (retro of
+  the `0.1.0` close). (judgement)
 
 ## Brought from another repo: adapt to this repo's contracts
 
@@ -112,3 +118,13 @@ once it exists.
 ## Project rules
 
 <!-- The project fills this in: what is never published, domain rules, accessibility, performance, security. -->
+
+- A test reads only what it creates: a path in a recording is moved into the test's folder, never read on the host.
+  (judgement)
+- No blocking I/O under `model.write()` on the UI thread (the agent's stdin, git, the disk): it goes in a job, and a
+  finding of it is serious, not minor (T7 retro, Q-205). (judgement)
+- An action that runs in a job: check what happens if its tab is left, or its session or worktree is removed, before
+  the job ends (T9 retro, Q-260). (judgement)
+- A background answer is judged against the state of its own root (workspace, branch, pull request), not against the
+  active one; an answer dropped because its root is not active is read again on return, and "none" or "empty" shows
+  only after a read that succeeded (T12 retro, block B review findings 1, 2, 4). (judgement)
