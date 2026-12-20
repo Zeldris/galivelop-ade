@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `claude/t49-sweep`, from `version/0.1.0`, goes back by PR into `version/0.1.0` |
+| **Branch** | `claude/v010-close`, from `version/0.1.0` (after PR #20), goes back by PR into `version/0.1.0`; then `version/0.1.0` → `main` by PR |
 | **Phase / task** | `0.1` (shell). T4-T15 and T37 done (T15 merged 2026-12-20, PR #18). Process study done ([record](records/study-process-2026-12-17.md)); `0.1` now closes after **T13-T16**: T32, T33, T34, T35 and T42 moved out (roadmap, 2026-12-17). The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
-| **Last stable point** | `version/0.1.0` at `3852547` (PR #19, T16 releases and the `0.1` retro, merged 2026-12-20 on the person's "fusiona con ci en verde"), CI green on `678fb55`. `main` at `34a8c6d`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
+| **Last stable point** | `version/0.1.0` at `04ce762` (PR #20, sweep T49, merged 2026-12-20 on the person's "si"), CI green on `5bdc4af` (Linux and Windows). `main` at `34a8c6d`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T49 done on `claude/t49-sweep` (T16 minors: measure.py, release.yml, windows_subsystem). Next: block review of the T49 diff, PR into `version/0.1.0`, then the three phases for `version/0.1.0` → `main` (decided 2026-12-20; then sweep T48). The person still owes a look at the Spanish interface (T15). Node 24 actions (T16 pending), T47 not started. Waiting: P-tj55jk. |
+| **Next step** | Close of `version/0.1.0` → `main`: phase 1 done (diff since `f83aeaa`: one test line, no findings); phase 2 done (gw-opt-tokens + [retro](records/retro-2026-12-20-v010-close.md), approved by the person 2026-12-20, P1-P2 applied, P3-P4 to the workflow). Next: `reviewed.sh`, PR `claude/v010-close` → `version/0.1.0`, CI green, then PR `version/0.1.0` → `main` with the person's confirmation; then sweep T48. The person still owes a look at the Spanish interface (T15). Node 24 actions (T16 pending), T47 not started. Waiting: P-tj55jk. |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
