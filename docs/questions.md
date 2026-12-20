@@ -2899,3 +2899,31 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a) The button of the current branch says 'PR #n' and opens it instead of the create form; GitHub allows one open pull request per branch and base, so a second one to another base is made on the web. b) Allow a second one from the ADE when the base differs
 - Answer: a
 - Answered: 2026-12-16
+
+## Q-323
+- Refs:
+- Status: open
+- Asked: 2026-12-20
+- Question: ¿Aplico apply.py --update de v0.11.0, que reescribe .claude/gw/scripts/ y .githooks/?
+- Recommendation: Sí: el run reemplaza 118 archivos del workflow (scripts, skills, hooks, check.yml); settings.json no se toca
+
+## Q-324
+- Refs:
+- Status: open
+- Asked: 2026-12-20
+- Question: ciOnPush: ¿true (actual) o false (lo que recomienda v0.11.0)?
+- Recommendation: Mantener true: el CI corre en cada push fuera de main; con false solo en PR y etiqueta (los PR a version/* siguen con CI) y los push usan ci-local.py --record
+
+## Q-325
+- Refs:
+- Status: open
+- Asked: 2026-12-20
+- Question: releaseCheckBranches: ¿mantener version/*?
+- Recommendation: No tocar: version/* se conserva; v/* solo si cambiáis el nombre
+
+## Q-326
+- Refs:
+- Status: open
+- Asked: 2026-12-20
+- Question: ¿Pongo core.hooksPath relativo?
+- Recommendation: Sí: git config core.hooksPath .githooks (ahora es absoluta y las otras worktrees usan los hooks de este checkout)

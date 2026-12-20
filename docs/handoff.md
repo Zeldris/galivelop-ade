@@ -8,11 +8,11 @@
 
 | Field | Value |
 |---|---|
-| **Branch** | `claude/t16`, from `version/0.1.0` at `66e5667`. Goes back by PR into `version/0.1.0` |
+| **Branch** | `claude/gw-0.11.0` (workflow update v0.10.2 -> v0.11.0), from `claude/t16` at `c13768d`; merges back into `claude/t16`. `claude/t16`, from `version/0.1.0` at `66e5667`, goes back by PR into `version/0.1.0` |
 | **Phase / task** | `0.1` (shell). T4-T15 and T37 done (T15 merged 2026-12-20, PR #18). Process study done ([record](records/study-process-2026-12-17.md)); `0.1` now closes after **T13-T16**: T32, T33, T34, T35 and T42 moved out (roadmap, 2026-12-17). The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `version/0.1.0` at `66e5667` (PR #18, T15 interface in Spanish and English, merged 2026-12-20), CI green. `main` at `34a8c6d`. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T15 merged (PR #18, 2026-12-20); the person still owes a look at the Spanish interface (T15 "Pending outside the tests"). Next: T16, the last task of `0.1`. Sweep T48 (strings.rs minors) after `0.1`. T47 (accessibility, before `1.0.0`) not started. P2 goes to the `0.1` retro. Waiting: P-tj55jk. |
+| **Next step** | Workflow update to v0.11.0 (person said yes, 2026-12-20): dry run done (1 create, 118 update, gw.json version merge, settings.json untouched; scratch worktree of the tag in the scratchpad, recreate with `git -C ../Galivelop-workflow worktree add --detach <dir> v0.11.0`). Waiting for Q-323..Q-326 (apply, ciOnPush, releaseCheckBranches, core.hooksPath); then `apply.py <repo> --update`, bump the markers by hand in AGENTS.md/CLAUDE.md (keep the project sections), REVIEW.md, GLOSSARY.md, this log and `.claude/gw/gw-opt-*.md`, doctor + `apply.py --check`, commit, then T16. T15 merged (PR #18, 2026-12-20); the person still owes a look at the Spanish interface (T15 "Pending outside the tests"). Next: T16, the last task of `0.1`. Sweep T48 (strings.rs minors) after `0.1`. T47 (accessibility, before `1.0.0`) not started. P2 goes to the `0.1` retro. Waiting: P-tj55jk. |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
