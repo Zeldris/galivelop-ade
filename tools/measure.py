@@ -69,7 +69,10 @@ def run_once(binary, idle, display, root):
                 samples.append(parse_smaps_rollup(Path(f"/proc/{proc.pid}/smaps_rollup").read_text()))
                 time.sleep(1)
         finally:
-            os.killpg(proc.pid, signal.SIGKILL)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:  # already exited: keep the real message, not this one
+                pass
             proc.wait()
     return median(s["Pss"] for s in samples), median(s["Rss"] for s in samples)
 
@@ -96,6 +99,13 @@ def cmd_idle(args):
         sys.exit(error)
 
 
+def positive_int(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -104,7 +114,7 @@ def main(argv=None):
     size.set_defaults(func=cmd_size)
     idle = sub.add_parser("idle", help="idle PSS/RSS against 180 MB (Linux)")
     idle.add_argument("bin")
-    idle.add_argument("--runs", type=int, default=5)
+    idle.add_argument("--runs", type=positive_int, default=5)
     idle.add_argument("--idle", type=int, default=30, help="seconds to idle before sampling")
     idle.add_argument("--wayland-display", default=os.environ.get("WAYLAND_DISPLAY"))
     idle.set_defaults(func=cmd_idle)

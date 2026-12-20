@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Pure parts of `measure.py`: smaps_rollup parsing, median, limits and the size command."""
 
+import contextlib
 import importlib.util
+import io
 import sys
 import tempfile
 import unittest
@@ -21,6 +23,19 @@ Referenced:        50000 kB
 
 
 class Measure(unittest.TestCase):
+    def test_binary_that_exits_early_reports_its_exit_not_a_lookup_error(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(SystemExit) as ctx:
+                measure.run_once("true", 0.5, "wayland-0", root)
+        self.assertIn("exited with 0", str(ctx.exception.code))
+
+    def test_runs_zero_is_a_usage_error(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            measure.main(["idle", "x", "--runs", "0"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("must be at least 1", err.getvalue())
+
     def test_parses_kb_lines_and_skips_the_header(self):
         vals = measure.parse_smaps_rollup(ROLLUP)
         self.assertEqual(vals["Rss"], 52000)

@@ -1,6 +1,6 @@
 # Release: a pushed tag `v*` runs the full check (check.yml), builds `gvade` for Linux and Windows and leaves a DRAFT
 # GitHub release with both packages and SHA256SUMS (T16). Publishing the draft is the person's step.
-# Linux is built on ubuntu-22.04 (glibc 2.35) so the binary also starts on SteamOS. Sizes use decimal MB (1 MB =
+# Linux is built on ubuntu-24.04 (glibc 2.39, at or below SteamOS's 2.43, ADR 0006) so the binary also starts on SteamOS. Sizes use decimal MB (1 MB =
 # 1,000,000 bytes), as the 50 MB limit of Q-57 does.
 name: Release
 
@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
+          - os: ubuntu-24.04
             target: linux
           - os: windows-latest
             target: windows
@@ -75,7 +75,7 @@ jobs:
 
   release:
     needs: build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -93,4 +93,11 @@ jobs:
           cd dist
           sha256sum gvade-* > SHA256SUMS
           cat SHA256SUMS
-          gh release create "$TAG" --draft --title "$TAG" --generate-notes gvade-* SHA256SUMS
+          flags=
+          case "$TAG" in *-rc*) flags=--prerelease ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-run: the draft already exists, only refresh its assets.
+            gh release upload "$TAG" --clobber gvade-* SHA256SUMS
+          else
+            gh release create "$TAG" --draft $flags --title "$TAG" --generate-notes gvade-* SHA256SUMS
+          fi
