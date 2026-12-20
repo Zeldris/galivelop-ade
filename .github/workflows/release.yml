@@ -93,4 +93,11 @@ jobs:
           cd dist
           sha256sum gvade-* > SHA256SUMS
           cat SHA256SUMS
-          gh release create "$TAG" --draft --title "$TAG" --generate-notes gvade-* SHA256SUMS
+          flags=
+          case "$TAG" in *-rc*) flags=--prerelease ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-run: the draft already exists, only refresh its assets.
+            gh release upload "$TAG" --clobber gvade-* SHA256SUMS
+          else
+            gh release create "$TAG" --draft $flags --title "$TAG" --generate-notes gvade-* SHA256SUMS
+          fi
