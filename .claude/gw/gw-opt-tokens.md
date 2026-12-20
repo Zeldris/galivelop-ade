@@ -28,7 +28,10 @@ the workflow once; from then on it belongs to the project.
 - Fixed startup 18-33k tokens per call; unused MCP connectors are disconnected by the person in the client (Q-72).
 
 - T11: `model.rs` read 10 times and `docs/tasks/T11.md` 9 times in the main session (~350k dragged): briefs inline
-  their done-when group and the record is read by section (`grep -n '^#'`, then `sed -n`).
+  their done-when group and the record is read by section (`grep -n '^#'`, then `sed -n`). T16 repeated it with
+  `docs/build.md` (3 reads) and `docs/tasks/T15.md` (2), ~80k dragged: the brief carries the facts the worker needs.
+- T16: `cat` of `.claude/gw/gw-orchestrate-dealer.md` and `gw-selector.md` in the main session, ~65k dragged; the
+  skills load what is needed, do not open their notes by hand.
 
 ## Settings in force
 
@@ -69,3 +72,6 @@ the workflow once; from then on it belongs to the project.
 - 2026-12-20, T15 (`3c682abf`, whole task): main 71 calls, 5.73M input, average context 80.6k, ceiling 107k, no
   compaction; subagents 86 calls, 4.21M (one translation worker 59 calls, 3.36M); total 9.93M. Retro
   `docs/records/retro-2026-12-20-t15.md`.
+- 2026-12-20, T16 (closing stretch of `39ffd957`, from 15:47 UTC): main 75 calls, 6.24M input, average context 83k,
+  ceiling 111k, no compaction; fixed startup 24.5k per call (29 %); subagents 20 calls, 0.62M (one sonnet worker 16
+  calls, one opus reviewer 4). In line with T15.
