@@ -473,3 +473,7 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T14 B review: `Recorder.tools` is never pruned after a trim, and `send_new` walks up to 2000 entries on every record.
 - T14 B review: the History tab has no MergeBox for an ended session.
 - T15 review: `history_trimmed` and `history_lines_skipped` in `strings.rs` have no singular arm: count 1 reads "1 older entries dropped" / "1 entradas anteriores descartadas" (an English defect from before T15, now in two languages).
+- T16 review: `tools/measure.py:72`: when the binary exits before sampling, `os.killpg` in `finally` raises `ProcessLookupError` and the exit message with the log shows only as a traceback's context; catch `ProcessLookupError` and test `run_once` with `true`.
+- T16 review: `tools/measure.py idle --runs 0` raises `StatisticsError` instead of a usage error; require `runs >= 1` in argparse.
+- T16 review: `release.yml` does not mark `-rc` tags `--prerelease`, and a re-run for a tag whose draft exists fails at `gh release create`.
+- T16 review: the no-telemetry deny list misses `curl-sys`, `hyper-util`/`hyper-rustls` without `hyper`, `surf`, `minreq`, `awc`; `segment*` also matches unrelated crates.
