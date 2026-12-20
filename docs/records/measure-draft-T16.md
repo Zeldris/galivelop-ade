@@ -1,3 +1,5 @@
+> `tools/measure.py` replaces these scripts (T16); this file is kept only as the record of how T37 was measured.
+
 # Draft for T16: binary size and idle RAM measurement
 
 Scripts as run for T37 done-when 6 (2026-12-05, results in `docs/tasks/T37.md`), copied from a session

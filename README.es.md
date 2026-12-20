@@ -16,3 +16,5 @@ Para qué sirve, la pila y cómo compilarlo, mira el [README en inglés](README.
 ## Licencia
 
 [MIT](LICENSE).
+
+El ADE no hace llamadas de red por su cuenta: no envía nada, y `git` y `gh` se ejecutan solo cuando tú lo pides.
