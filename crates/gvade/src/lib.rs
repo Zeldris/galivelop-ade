@@ -289,6 +289,10 @@ fn app_in(
                         .is_some_and(|open| open.actions.diverged.is_some()))
                 .then_some(views::git_actions::MergeConfirm),
             )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace && model.read().providers().is_some())
+                    .then_some(views::providers_dialog::ProvidersDialog),
+            )
             // Over the new-session dialog: the start it holds back waits for the person's trust.
             .maybe_child(
                 model

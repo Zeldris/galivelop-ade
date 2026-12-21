@@ -10,6 +10,7 @@ use std::path::Path;
 use gvade_core::content::ReadError;
 use gvade_core::git::status::Mark;
 use gvade_core::git::{GitError, Head};
+use gvade_core::providers::Unreadable;
 use gvade_core::questions::AnswerError;
 use gvade_core::repos::{BrokenRepo, ReposError};
 use gvade_core::state::{SetAside, StateError};
@@ -3154,4 +3155,100 @@ pub fn file_row_spoken(word: &str, path: &str, counts: &str, chosen: bool) -> St
 /// The "Show anyway" button of one file, for assistive technology.
 pub fn show_anyway_of(path: &str) -> String {
     format!("{} {path}", SHOW_ANYWAY())
+}
+
+/// The header's button of the local providers view.
+pub fn PROVIDERS_BUTTON() -> &'static str {
+    tr("Models", "Modelos")
+}
+pub fn PROVIDERS_TITLE() -> &'static str {
+    tr("Local providers", "Proveedores locales")
+}
+pub fn PROVIDERS_REFRESH() -> &'static str {
+    tr("Check again", "Comprobar de nuevo")
+}
+pub fn PROVIDER_CHECKING() -> &'static str {
+    tr("Checking...", "Comprobando...")
+}
+pub fn PROVIDER_NOT_RUNNING() -> &'static str {
+    tr("Not running", "Apagado")
+}
+pub fn PROVIDER_LOADING() -> &'static str {
+    tr("Loading its model", "Cargando su modelo")
+}
+pub fn PROVIDER_RUNNING() -> &'static str {
+    tr("Running", "En marcha")
+}
+pub fn PROVIDER_NO_MODEL() -> &'static str {
+    tr("No model is loaded.", "No hay ningún modelo cargado.")
+}
+pub fn MODEL_UNNAMED() -> &'static str {
+    tr("Unnamed model", "Modelo sin nombre")
+}
+pub fn CONTEXT_UNKNOWN() -> &'static str {
+    tr(
+        "Context: the server did not report it",
+        "Contexto: el servidor no lo ha indicado",
+    )
+}
+pub fn NOT_REPORTED() -> &'static str {
+    tr("not reported", "sin dato")
+}
+pub fn provider_running(version: Option<&str>) -> String {
+    match version {
+        Some(version) => format!(
+            "{} ({} {version})",
+            PROVIDER_RUNNING(),
+            tr("version", "versión")
+        ),
+        None => PROVIDER_RUNNING().to_owned(),
+    }
+}
+pub fn model_context(tokens: u64) -> String {
+    match lang::current() {
+        Lang::En => format!("Context: {tokens} tokens"),
+        Lang::Es => format!("Contexto: {tokens} tokens"),
+    }
+}
+pub fn context_short(needed: u64) -> String {
+    match lang::current() {
+        Lang::En => format!("Warning: below the {needed} tokens a session needs."),
+        Lang::Es => format!("Aviso: por debajo de los {needed} tokens que necesita una sesión."),
+    }
+}
+/// Memory and GPU memory, in GiB.
+pub fn model_memory(memory: Option<u64>, gpu_memory: Option<u64>) -> String {
+    let size = |bytes: Option<u64>| {
+        bytes.map_or_else(
+            || NOT_REPORTED().to_owned(),
+            |bytes| format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64),
+        )
+    };
+    let (memory, gpu) = (size(memory), size(gpu_memory));
+    match lang::current() {
+        Lang::En => format!("Memory: {memory} · GPU memory: {gpu}"),
+        Lang::Es => format!("Memoria: {memory} · Memoria de GPU: {gpu}"),
+    }
+}
+/// Why a provider could not be read.
+pub fn provider_unreadable(reason: Unreadable) -> String {
+    let why = match reason {
+        Unreadable::NotLoopback => tr(
+            "the address is not on this machine",
+            "la dirección no es de este equipo",
+        )
+        .to_owned(),
+        Unreadable::TimedOut => {
+            tr("it took too long to answer", "tardó demasiado en responder").to_owned()
+        }
+        Unreadable::Status(status) => format!("HTTP {status}"),
+        Unreadable::Malformed => tr("unexpected response", "respuesta inesperada").to_owned(),
+        Unreadable::TooLarge => tr(
+            "the response is too large",
+            "la respuesta es demasiado grande",
+        )
+        .to_owned(),
+        Unreadable::Io(kind) => kind.to_string(),
+    };
+    format!("{}: {why}", tr("Could not be read", "No se pudo leer"))
 }

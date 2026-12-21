@@ -128,3 +128,5 @@ once it exists.
 - A background answer is judged against the state of its own root (workspace, branch, pull request), not against the
   active one; an answer dropped because its root is not active is read again on return, and "none" or "empty" shows
   only after a read that succeeded (T12 retro, block B review findings 1, 2, 4). (judgement)
+- A new dialog is covered by the modal guard in `crates/gvade/src/views/keyboard.rs`: its own Escape is the only key
+  that acts while it is open (T20 retro). (judgement)

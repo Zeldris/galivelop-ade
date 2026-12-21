@@ -468,3 +468,12 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T16 review: the no-telemetry deny list misses `curl-sys`, `hyper-util`/`hyper-rustls` without `hyper`, `surf`, `minreq`, `awc`; `segment*` also matches unrelated crates.
 - T48 review, minor (`crates/gvade/src/strings.rs`, `agent_not_started`, `first_prompt_not_sent`, `prompt_not_sent`, `turn_not_cancelled`): core's `AgentError` sentence is English inside the Spanish one. Fix: map the variants in `strings.rs`, keeping core's text only for `Protocol` and `Rejected`.
 - `tests/session_merge.rs` is flaky under load (2026-12-21, load average 54: 2-3 of 13 time out at the 60 s `Window::wait` for "Merge done"/"Merge failed"). Raise the wait or serialise the script tests.
+
+## T20 (minor, from the review, 2026-12-21)
+
+- T20: `providers.rs` states outside behaviour with no date or source (llama-server answering 503 while loading; Windows taking about 2 s to refuse a loopback connect).
+- T20: no smoke test against a real server. The person checks the view against a real Ollama and a real `llama-server`; neither is installed on this machine. Unverified there: `/api/ps` and `/props` shapes, `llama-server` with `--api-key` (would show HTTP 401) and in router mode.
+- T20: `Unreadable::Io` shows std's English text in the Spanish interface (`strings.rs`).
+- T20: GiB figures use a decimal point in Spanish (`strings.rs`).
+- T20: the keyboard modal guard (`views/keyboard.rs`) does not count the providers dialog: Esc also closes the session pane, other shortcuts act behind it, and it stacks with the GitHub dialog.
+- T20: the providers dialog does not scroll; many loaded models run off the screen.
