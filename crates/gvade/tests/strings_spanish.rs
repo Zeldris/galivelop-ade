@@ -48,6 +48,8 @@ const SAME_TEXT: &[&str] = &[
     "answer_ok",
     "answer_button",
     "pull_form_draft",
+    "gpu_holder",
+    "gpu_wait",
 ];
 
 /// The `pub` functions of strings.rs, each with its body, up to the next top-level item.

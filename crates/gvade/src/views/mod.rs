@@ -8,6 +8,7 @@ pub mod dialog;
 pub mod file_view;
 pub mod git_actions;
 pub mod github_dialog;
+pub mod gpu_dialog;
 pub mod header;
 pub mod history;
 pub mod job_strip;

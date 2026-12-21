@@ -293,6 +293,10 @@ fn app_in(
                 (model.read().screen() == Screen::Workspace && model.read().providers().is_some())
                     .then_some(views::providers_dialog::ProvidersDialog),
             )
+            .maybe_child(
+                (model.read().screen() == Screen::Workspace && model.read().gpu().is_some())
+                    .then_some(views::gpu_dialog::GpuDialog),
+            )
             // Over the new-session dialog: the start it holds back waits for the person's trust.
             .maybe_child(
                 model

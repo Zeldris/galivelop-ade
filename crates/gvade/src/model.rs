@@ -30,6 +30,7 @@ use gvade_core::git::session_merge::{
 use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
 use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::github::Cancel;
+use gvade_core::gpu::{GpuState, Grun};
 use gvade_core::providers::{
     ProviderState, llama_server_address, ollama_address, probe_llama_server, probe_ollama,
 };
@@ -499,6 +500,13 @@ pub struct Providers {
     pub llama_server: Option<ProviderState>,
 }
 
+/// What the GPU view shows (T18): `None` while the probe runs.
+pub struct GpuView {
+    /// The refresh whose answer counts.
+    ticket: u64,
+    pub state: Option<GpuState>,
+}
+
 /// Slow work to run off the UI thread.
 #[must_use]
 pub struct Job {
@@ -526,6 +534,11 @@ enum Work {
     Probe {
         provider: Provider,
         address: SocketAddr,
+        ticket: u64,
+    },
+    /// Asks `grun` who holds the GPU.
+    Gpu {
+        grun: Grun,
         ticket: u64,
     },
     /// Looks again at one workspace: whether it is there, its head, its tree and its open file.
@@ -711,6 +724,10 @@ pub struct Cleanup {
 pub struct Outcome(Answer);
 
 enum Answer {
+    Gpu {
+        ticket: u64,
+        state: GpuState,
+    },
     Probed {
         provider: Provider,
         ticket: u64,
@@ -868,6 +885,10 @@ impl Job {
     pub fn run(self) -> Outcome {
         let git: &dyn Git = &*self.git;
         Outcome(match self.work {
+            Work::Gpu { grun, ticket } => Answer::Gpu {
+                ticket,
+                state: grun.probe(),
+            },
             Work::Probe {
                 provider,
                 address,
@@ -1492,6 +1513,10 @@ pub struct Model {
     github_dialog: Option<Dialog>,
     /// The local providers view, when open (T20).
     providers: Option<Providers>,
+    /// The GPU view, when open (T18).
+    gpu: Option<GpuView>,
+    /// How `grun` is run.
+    grun: Grun,
     /// Where Ollama and `llama-server` are asked.
     provider_addresses: (SocketAddr, SocketAddr),
     login_tickets: u64,
@@ -1716,6 +1741,8 @@ impl Model {
             create: CreateModel::default(),
             github_dialog: None,
             providers: None,
+            gpu: None,
+            grun: Grun::default(),
             provider_addresses: (ollama_address(), llama_server_address()),
             login_tickets: 0,
             exit_discard: None,
@@ -1839,6 +1866,11 @@ impl Model {
     /// Takes in the answer of a job.
     pub fn apply(&mut self, outcome: Outcome) {
         match outcome.0 {
+            Answer::Gpu { ticket, state } => {
+                if let Some(view) = self.gpu.as_mut().filter(|view| view.ticket == ticket) {
+                    view.state = Some(state);
+                }
+            }
             Answer::Probed {
                 provider,
                 ticket,
@@ -2627,6 +2659,45 @@ impl Model {
 
     pub fn close_providers(&mut self) {
         self.providers = None;
+    }
+
+    /// The GPU view, when open.
+    pub fn gpu(&self) -> Option<&GpuView> {
+        self.gpu.as_ref()
+    }
+
+    /// Runs another program than the `grun` on `PATH`.
+    pub fn set_gpu_program(&mut self, program: impl Into<PathBuf>) {
+        self.grun = Grun::new(program);
+    }
+
+    /// Opens the GPU view and asks `grun`.
+    pub fn open_gpu(&mut self) {
+        if self.gpu.is_none() {
+            self.refresh_gpu_as_new();
+        }
+    }
+
+    /// Asks `grun` again; an answer still on its way no longer counts.
+    pub fn refresh_gpu(&mut self) {
+        if self.gpu.is_some() {
+            self.refresh_gpu_as_new();
+        }
+    }
+
+    fn refresh_gpu_as_new(&mut self) {
+        self.tickets += 1;
+        let ticket = self.tickets;
+        self.gpu = Some(GpuView {
+            ticket,
+            state: None,
+        });
+        let grun = self.grun.clone();
+        self.queue(Work::Gpu { grun, ticket });
+    }
+
+    pub fn close_gpu(&mut self) {
+        self.gpu = None;
     }
 
     /// The GitHub dialog, when open.

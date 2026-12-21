@@ -96,6 +96,12 @@ impl Component for Header {
                 LETRA_85,
                 OSCURO.tinta_2,
             ));
+        let gpu = rect()
+            .a11y_focusable(true)
+            .a11y_role(AccessibilityRole::Button)
+            .a11y_alt(strings::GPU_TITLE())
+            .on_press(move |_| model.write().open_gpu())
+            .child(line("GPU".to_string(), LETRA_85, OSCURO.tinta_2));
         let reading = github.is_some_and(|github| github.reading());
         let first = rect()
             .width(Size::fill())
@@ -107,7 +113,8 @@ impl Component for Header {
             .maybe_child(mark)
             .maybe_child(ci)
             .maybe_child(chip)
-            .child(providers);
+            .child(providers)
+            .child(gpu);
         let words = rect()
             .width(Size::flex(1.))
             .overflow(Overflow::Clip)

@@ -10,6 +10,7 @@ use std::path::Path;
 use gvade_core::content::ReadError;
 use gvade_core::git::status::Mark;
 use gvade_core::git::{GitError, Head};
+use gvade_core::gpu::{Holder, Unreadable as GpuUnreadable, Wait, Warning};
 use gvade_core::providers::Unreadable;
 use gvade_core::questions::AnswerError;
 use gvade_core::repos::{BrokenRepo, ReposError};
@@ -3155,6 +3156,195 @@ pub fn file_row_spoken(word: &str, path: &str, counts: &str, chosen: bool) -> St
 /// The "Show anyway" button of one file, for assistive technology.
 pub fn show_anyway_of(path: &str) -> String {
     format!("{} {path}", SHOW_ANYWAY())
+}
+
+/// The GPU view (T18) and its header button.
+pub fn GPU_TITLE() -> &'static str {
+    tr("GPU and resources", "GPU y recursos")
+}
+pub fn GPU_CHECKING() -> &'static str {
+    tr("Checking...", "Comprobando...")
+}
+pub fn GPU_FREE() -> &'static str {
+    tr("The GPU is free.", "La GPU está libre.")
+}
+pub fn GPU_HELD() -> &'static str {
+    tr("The GPU is in use.", "La GPU está en uso.")
+}
+pub fn GPU_UNKNOWN() -> &'static str {
+    tr(
+        "GPU state unknown: do not assume it is free.",
+        "Estado de la GPU desconocido: no des por hecho que está libre.",
+    )
+}
+pub fn GPU_NOT_INSTALLED() -> &'static str {
+    tr("grun is not installed.", "grun no está instalado.")
+}
+pub fn GPU_UNSUPPORTED() -> &'static str {
+    tr(
+        "grun does not work on this system.",
+        "grun no funciona en este sistema.",
+    )
+}
+pub fn GPU_WAITING() -> &'static str {
+    tr("Waiting for the GPU", "Esperan la GPU")
+}
+pub fn GPU_APPS() -> &'static str {
+    tr("Registered apps", "Aplicaciones registradas")
+}
+pub fn GPU_OLLAMA_MODELS() -> &'static str {
+    tr("Models loaded in Ollama", "Modelos cargados en Ollama")
+}
+pub fn GPU_WARNINGS() -> &'static str {
+    tr("Warnings", "Avisos")
+}
+pub fn GPU_SLOT_FREE() -> &'static str {
+    tr("free", "libre")
+}
+pub fn GPU_SLOT_UNKNOWN() -> &'static str {
+    tr("unknown", "desconocido")
+}
+pub fn GPU_UNKNOWN_APP() -> &'static str {
+    tr("unknown", "desconocida")
+}
+/// "app · pid 7 · entry x · since y", with only what the record says after the app.
+fn who(app: Option<&str>, pid: Option<u64>, entry: Option<&str>, since: Option<&str>) -> String {
+    let mut parts = vec![app.unwrap_or_else(|| GPU_UNKNOWN_APP()).to_owned()];
+    parts.extend(pid.map(|pid| format!("pid {pid}")));
+    parts.extend(entry.map(|entry| format!("{} {entry}", tr("entry", "entrada"))));
+    parts.extend(since.map(|since| format!("{} {since}", tr("since", "desde"))));
+    parts.join(" · ")
+}
+pub fn gpu_holder(holder: &Holder) -> String {
+    who(
+        holder.app.as_deref(),
+        holder.pid,
+        holder.entry.as_deref(),
+        holder.since.as_deref(),
+    )
+}
+pub fn gpu_held_warning(holder: &Holder) -> String {
+    let holder = gpu_holder(holder);
+    match lang::current() {
+        Lang::En => format!("Warning: do not start heavy work. Held by {holder}"),
+        Lang::Es => format!("Aviso: no empieces trabajo pesado. La tiene {holder}"),
+    }
+}
+pub fn gpu_wait(wait: &Wait) -> String {
+    let line = who(
+        wait.app.as_deref(),
+        wait.pid,
+        wait.entry.as_deref(),
+        wait.since.as_deref(),
+    );
+    match &wait.resource {
+        Some(resource) => format!("{line} · {resource}"),
+        None => line,
+    }
+}
+pub fn gpu_waiting(wait: &Wait) -> String {
+    format!("{}: {}", tr("Waiting", "En espera"), gpu_wait(wait))
+}
+pub fn gpu_resource(name: &str, capacity: Option<u64>) -> String {
+    let name = if name == "cpu" { "CPU" } else { name };
+    match capacity {
+        Some(capacity) => format!("{name} ({} {capacity})", tr("capacity", "capacidad")),
+        None => name.to_owned(),
+    }
+}
+pub fn gpu_slot(slot: Option<u64>, state: &str) -> String {
+    let number = slot.map_or_else(String::new, |slot| format!(" {slot}"));
+    format!("{}{number}: {state}", tr("Slot", "Hueco"))
+}
+pub fn gpu_app(app: Option<&str>, roles: &[String], port: Option<u64>) -> String {
+    let mut parts = vec![app.unwrap_or_else(|| GPU_UNKNOWN_APP()).to_owned()];
+    if !roles.is_empty() {
+        parts.push(roles.join(", "));
+    }
+    parts.extend(port.map(|port| format!("{} {port}", tr("port", "puerto"))));
+    parts.join(" · ")
+}
+/// The queue's entries by state, as `grun` names the states.
+pub fn gpu_queue(counts: &[(String, u64)]) -> String {
+    let counts: Vec<String> = counts
+        .iter()
+        .map(|(state, count)| format!("{state} {count}"))
+        .collect();
+    format!("{}: {}", tr("Queue", "Cola"), counts.join(", "))
+}
+pub fn gpu_warning(warning: &Warning) -> String {
+    let text = match warning.code.as_str() {
+        "status.dead_record" => tr(
+            "A record was left by a process that no longer runs",
+            "Queda un registro de un proceso que ya no corre",
+        ),
+        "status.port_repeated" => tr(
+            "A port is registered more than once",
+            "Un puerto está registrado más de una vez",
+        ),
+        "status.bad_resources" => tr(
+            "The resources configuration is not valid",
+            "La configuración de recursos no es válida",
+        ),
+        "status.bad_quotas" => tr(
+            "The quotas configuration is not valid",
+            "La configuración de cuotas no es válida",
+        ),
+        "status.quota_state_reset" => tr(
+            "The quota state was reset",
+            "Se reinició el estado de las cuotas",
+        ),
+        "status.slot_over_capacity" => tr(
+            "A slot beyond the capacity is in use",
+            "Hay un hueco en uso por encima de la capacidad",
+        ),
+        "status.ollama_without_gpu" => tr(
+            "Ollama has models loaded without holding the GPU",
+            "Ollama tiene modelos cargados sin tener la GPU",
+        ),
+        code => code,
+    };
+    let params: Vec<String> = warning
+        .params
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}"))
+        .collect();
+    if params.is_empty() {
+        text.to_owned()
+    } else {
+        format!("{text} ({})", params.join(", "))
+    }
+}
+/// Why the report of `grun` could not be read.
+pub fn gpu_unreadable(reason: &GpuUnreadable) -> String {
+    let why = match reason {
+        GpuUnreadable::Exit { code, stderr } => {
+            let mut why = match code {
+                Some(code) => format!("{} {code}", tr("exit code", "código de salida")),
+                None => tr("ended by a signal", "terminado por una señal").to_owned(),
+            };
+            if let Some(stderr) = stderr {
+                why = format!("{why}: {stderr}");
+            }
+            why
+        }
+        GpuUnreadable::TimedOut => {
+            tr("it took too long to answer", "tardó demasiado en responder").to_owned()
+        }
+        GpuUnreadable::TooLarge => tr(
+            "the response is too large",
+            "la respuesta es demasiado grande",
+        )
+        .to_owned(),
+        GpuUnreadable::Malformed => tr("unexpected response", "respuesta inesperada").to_owned(),
+        GpuUnreadable::Schema(schema) => format!(
+            "{} {}",
+            tr("unknown schema", "esquema desconocido"),
+            schema.as_deref().unwrap_or("-")
+        ),
+        GpuUnreadable::Io(kind) => kind.to_string(),
+    };
+    format!("{}: {why}", tr("Could not be read", "No se pudo leer"))
 }
 
 /// The header's button of the local providers view.

@@ -296,7 +296,7 @@ fn rgb(token: tokens::Rgba) -> [u8; 3] {
 fn tab_to_ring(runner: &mut TestingRunner, x: f32, y: f32) {
     let accent = rgb(tokens::OSCURO.acento_texto);
     assert_ne!(pixel(runner, x, y), accent, "ringed without focus");
-    for _ in 0..20 {
+    for _ in 0..30 {
         key(runner, NamedKey::Tab);
         if pixel(runner, x, y) == accent {
             return;
