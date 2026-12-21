@@ -804,10 +804,7 @@ fn file_row(
     let path = file.path.to_string_lossy().into_owned();
     let counts = counts(file);
     let chosen = picked.as_ref() == Some(&pick);
-    let mut name = format!("{} {path}, {counts}", strings::change_word(file.status));
-    if chosen {
-        name.push_str(", selected");
-    }
+    let name = strings::file_row_spoken(strings::change_word(file.status), &path, &counts, chosen);
     let line = rect()
         .width(Size::fill())
         .horizontal()
@@ -899,7 +896,7 @@ impl ShowAnyway {
             mut whole,
             mut loading,
         } = self;
-        let name = format!("{} {}", strings::SHOW_ANYWAY(), path.to_string_lossy());
+        let name = strings::show_anyway_of(&path.to_string_lossy());
         action(strings::SHOW_ANYWAY(), move || {
             if !loading.write().insert(pick.clone()) {
                 return;

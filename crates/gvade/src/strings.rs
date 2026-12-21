@@ -3112,3 +3112,46 @@ pub fn agent_not_started(error: &dyn std::fmt::Display) -> String {
         Lang::Es => format!("el agente no arrancó: {error}"),
     }
 }
+
+/// What the person sent, as the transcript shows it.
+pub fn user_prompt(words: &str) -> String {
+    format!("> {words}")
+}
+
+/// A thought's row: one line while folded, marked as something that unfolds, then what the agent thought.
+pub fn thought_row(words: Option<&str>) -> String {
+    match words {
+        Some(words) => format!("\u{25be} {words}"),
+        None => format!("\u{25b8} {}", THOUGHT()),
+    }
+}
+
+/// A thought's row for assistive technology: what pressing it does, or what it holds once unfolded.
+pub fn thought_spoken(words: Option<&str>) -> String {
+    match (lang::current(), words) {
+        (Lang::En, None) => "thinking, folded: press to unfold".to_owned(),
+        (Lang::Es, None) => "pensando, plegado: pulsa para desplegar".to_owned(),
+        (Lang::En, Some(words)) => format!("thinking, unfolded: {words}"),
+        (Lang::Es, Some(words)) => format!("pensando, desplegado: {words}"),
+    }
+}
+
+/// A tool call's line for assistive technology.
+pub fn tool_spoken(kind: &str, title: &str, state: &str) -> String {
+    format!("{kind} {title}, {state}")
+}
+
+/// A changed file's row for assistive technology; `chosen` is the one the diff shows.
+pub fn file_row_spoken(word: &str, path: &str, counts: &str, chosen: bool) -> String {
+    let selected = if chosen {
+        tr(", selected", ", seleccionado")
+    } else {
+        ""
+    };
+    format!("{word} {path}, {counts}{selected}")
+}
+
+/// The "Show anyway" button of one file, for assistive technology.
+pub fn show_anyway_of(path: &str) -> String {
+    format!("{} {path}", SHOW_ANYWAY())
+}
