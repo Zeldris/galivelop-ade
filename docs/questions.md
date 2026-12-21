@@ -2992,10 +2992,12 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-333
 - Refs: T20
-- Status: open
+- Status: answered
 - Asked: 2026-12-21
 - Question: Siguiente tarea de 0.2: (a) T20, salud de Ollama/llama-server, y pedir el modo ACP para T17; (b) T19, traza de llamadas al modelo; (c) T44, escrituras fuera del hilo de interfaz
 - Recommendation: a: T20 ahora y enviar ya la Petición de modo ACP a galivelop-developer para T17
+- Answer: a
+- Answered: 2026-12-21
 
 ## Q-334
 - Refs: T32
