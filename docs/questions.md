@@ -3010,10 +3010,12 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-335
 - Refs: T18
-- Status: open
+- Status: answered
 - Asked: 2026-12-21
 - Question: Siguiente tarea de 0.2: (a) T18, vista del bloqueo de GPU (grun status --json); (b) T19, traza de llamadas al modelo; (c) T44, escrituras de estado y stdin fuera del hilo de interfaz
 - Recommendation: a: grun ya responde en esta máquina; T17 sigue esperando a que galivelop-developer acepte P-053t31
+- Answer: a
+- Answered: 2026-12-21
 
 ## Q-336
 - Refs:
