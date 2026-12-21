@@ -2971,3 +2971,21 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: la RAM en reposo (límite 180 MB) se mide en la Steam Deck con tools/measure; en CI solo el tamaño del binario (límite 50 MB) falla la build
 - Answer: a
 - Answered: 2026-12-20
+
+## Q-331
+- Refs: T48
+- Status: answered
+- Asked: 2026-12-21
+- Question: Retro T48 P1: set roadmapFiles to docs/roadmap.md in .claude/gw.json, so 'roadmap.py show <id>' works (it fails today and the roadmap is read by sed, ~138k tokens dragged)? It also turns on the in-place edit guard on that file.
+- Recommendation: Yes
+- Answer: ok
+- Answered: 2026-12-21
+
+## Q-332
+- Refs: T48
+- Status: answered
+- Asked: 2026-12-21
+- Question: Retro T48 P2: for a pre-PR diff under 300 changed code lines, tell gw-reviewer to review it itself instead of calling /code-review (T48: a nested second opus context, 407k of 5.2M tokens)? The next retro compares the accepted findings.
+- Recommendation: Yes
+- Answer: ok
+- Answered: 2026-12-21

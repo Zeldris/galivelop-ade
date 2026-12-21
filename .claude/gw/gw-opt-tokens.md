@@ -77,3 +77,6 @@ the workflow once; from then on it belongs to the project.
   calls, one opus reviewer 4). In line with T15.
 - 2026-12-20, T49 (`f287932b`, whole sweep): main 45 calls, 3.08M input, average context 68.5k, ceiling 81k, no
   compaction; fixed startup 24.5k per call (36 %); one sonnet worker 12 calls, 0.30M. Below T15/T16.
+- 2026-12-21, T48 (closing stretch of `73384d4a`, from 07:02 UTC): main 33 calls, 2.57M input, average context 77.9k,
+  ceiling 98k, no compaction; subagents 54 calls, 2.65M (one sonnet worker 27 calls, 1.47M; two opus review contexts
+  27 calls, 1.18M); total 5.22M. Retro `docs/records/retro-2026-12-21-t48.md`.

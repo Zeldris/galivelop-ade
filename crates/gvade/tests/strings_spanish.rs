@@ -32,6 +32,10 @@ const SAME_TEXT: &[&str] = &[
     "one_line",
     "window_title",
     "session_cost",
+    "user_prompt",
+    "thought_row",
+    "tool_spoken",
+    "show_anyway_of",
     "permission_option",
     "file_action_name",
     // Built from other functions of the module, which carry the Spanish text.
@@ -181,6 +185,11 @@ fn samples() -> Vec<String> {
         strings::first_prompt_not_sent(&"e"),
         strings::prompt_not_sent(&"e"),
         strings::turn_not_cancelled(&"e"),
+        strings::worktree_not_locked("e"),
+        strings::agent_not_started(&"e"),
+        strings::thought_spoken(None),
+        strings::thought_spoken(Some("w")),
+        strings::file_row_spoken("w", "p", "c", true),
     ]
 }
 

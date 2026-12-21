@@ -410,7 +410,9 @@ impl Component for PermissionBox {
 /// One entry, as plain text.
 pub(super) fn entry(entry: &Entry) -> Element {
     let body = match entry {
-        Entry::User(words) => text(format!("> {words}"), LETRA_85, OSCURO.tinta_2).into_element(),
+        Entry::User(words) => {
+            text(strings::user_prompt(words), LETRA_85, OSCURO.tinta_2).into_element()
+        }
         Entry::Agent(words) => text(words.clone(), LETRA_85, OSCURO.tinta).into_element(),
         Entry::Thought(words) => Thought(words.clone()).into_element(),
         Entry::Tool(tool) => tool_line(tool),
@@ -445,10 +447,10 @@ fn tool_line(tool: &ToolEntry) -> Element {
         .width(Size::fill())
         .horizontal()
         .spacing(ESPACIO_8)
-        .a11y_alt(format!(
-            "{} {}, {word}",
+        .a11y_alt(strings::tool_spoken(
             strings::tool_kind(tool.kind),
-            tool.title
+            &tool.title,
+            word,
         ))
         .child(
             rect()
@@ -483,13 +485,13 @@ struct Thought(String);
 impl Component for Thought {
     fn render(&self) -> impl IntoElement {
         let mut open = use_state(|| false);
-        let shown = if *open.read() {
-            self.0.clone()
-        } else {
-            strings::THOUGHT().to_owned()
-        };
+        let words = open.read().then_some(self.0.as_str());
+        let shown = strings::thought_row(words);
         rect()
             .width(Size::fill())
+            .a11y_focusable(true)
+            .a11y_role(AccessibilityRole::Button)
+            .a11y_alt(strings::thought_spoken(words))
             .on_press(move |_| {
                 let now = *open.peek();
                 open.set(!now);

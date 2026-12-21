@@ -293,3 +293,44 @@ fn git_out(at: &Path, args: &[&str]) -> String {
         .expect("git");
     String::from_utf8(out.stdout).expect("utf8")
 }
+
+/// Whether an element of the pane says `name` to assistive technology.
+fn spoken(runner: &freya_testing::prelude::TestingRunner, name: &str) -> bool {
+    runner
+        .find(|_, element| (element.accessibility().builder.label()? == name).then_some(()))
+        .is_some()
+}
+
+#[test]
+fn a_folded_thought_says_that_it_unfolds() {
+    use freya::prelude::*;
+    let (mut model, events, _heard, _dir) = with_session();
+    events
+        .send(AgentEvent::Update(Box::new(
+            gvade_core::agent::acp::SessionUpdate::AgentThoughtChunk(
+                gvade_core::agent::acp::ContentChunk::new("hmm".to_owned().into()),
+            ),
+        )))
+        .expect("sent");
+    model.pump_sessions();
+    model.open_session("one");
+    settle(&mut model);
+    let model = std::cell::RefCell::new(Some(model));
+    let (mut runner, ()) = freya_testing::prelude::TestingRunner::new(
+        move || {
+            let taken = model.borrow_mut().take();
+            let shared = use_state(|| taken.expect("the model is taken once"));
+            use_provide_context(move || shared);
+            rect()
+                .expanded()
+                .child(gvade::views::session_pane::SessionPane)
+                .into_element()
+        },
+        (800., 600.).into(),
+        |_| {},
+        1.,
+    );
+    runner.sync_and_update();
+    runner.sync_and_update();
+    assert!(spoken(&runner, "thinking, folded: press to unfold"));
+}

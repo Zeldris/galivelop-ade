@@ -1701,14 +1701,17 @@ pub fn cleanup_forget_locked(name: &str, reason: Option<&str>, stale: bool) -> S
     }
 }
 
-/// One stale lock: the worktree and the pid that is no longer running.
+/// One stale lock: the worktree and the pid of which no gvade is seen running here (another pid namespace, such as a
+/// container, is not seen).
 pub fn cleanup_stale(worktree: &std::path::Path, pid: u32) -> String {
     let worktree = worktree.display();
     match lang::current() {
-        Lang::En => format!("{worktree} \u{2014} locked by gvade pid {pid}, which is not running"),
-        Lang::Es => {
-            format!("{worktree} \u{2014} bloqueado por gvade pid {pid}, que no se está ejecutando")
-        }
+        Lang::En => format!(
+            "{worktree} \u{2014} locked by gvade pid {pid}; no gvade with that pid is seen running here"
+        ),
+        Lang::Es => format!(
+            "{worktree} \u{2014} bloqueado por gvade pid {pid}; aquí no se ve en ejecución ningún gvade con ese pid"
+        ),
     }
 }
 
@@ -1884,13 +1887,15 @@ pub fn cleanup_confirm(name: &str, reasons: &[gvade_core::session::cleanup::Refu
     match lang::current() {
         Lang::En => format!(
             "Removing {name} would lose: {told}. Before removing, git keeps them as refs/gvade/removed/{name} (the \
-             branch), {name}-wip (uncommitted changes) and {name}-head (a detached HEAD); if that name is taken, \
-             {name}-2, {name}-3 and so on."
+             branch), {name}-wip (uncommitted changes) and {name}-head (what the worktree has checked out, when it is \
+             not the branch tip); if any of those names is taken, they are {name}-2, {name}-2-wip and {name}-2-head, \
+             then -3 and so on."
         ),
         Lang::Es => format!(
             "Quitar {name} perdería: {told}. Antes de quitarlo, git los conserva como refs/gvade/removed/{name} (la \
-             rama), {name}-wip (cambios sin commit) y {name}-head (un HEAD desacoplado); si ese nombre está \
-             ocupado, {name}-2, {name}-3 y así sucesivamente."
+             rama), {name}-wip (cambios sin commit) y {name}-head (lo que el worktree tiene activo, cuando no es la \
+             punta de la rama); si alguno de esos nombres está ocupado, son {name}-2, {name}-2-wip y {name}-2-head, \
+             luego -3 y así sucesivamente."
         ),
     }
 }
@@ -2038,7 +2043,24 @@ pub fn session_agent(name: &str) -> String {
 /// The running cost of a session in the header, or that the agent did not say.
 pub fn session_cost(cost: Option<(f64, &str)>) -> String {
     match cost {
-        Some((amount, currency)) => format!("{amount:.2} {currency}"),
+        Some((amount, currency)) => {
+            let amount = if amount > 0. && amount < 0.000_05 {
+                "<0.0001".to_owned()
+            } else if amount > 0. && amount < 0.01 {
+                format!("{amount:.4}")
+            } else {
+                format!("{amount:.2}")
+            };
+            // An ISO 4217 code is written in capitals; anything else is the agent's own word.
+            let unit = currency.trim();
+            if unit.len() == 3 && unit.chars().all(|c| c.is_ascii_alphabetic()) {
+                format!("{amount} {}", unit.to_ascii_uppercase())
+            } else if unit.is_empty() {
+                amount
+            } else {
+                format!("{amount} {unit}")
+            }
+        }
         None => COST_UNKNOWN().to_owned(),
     }
 }
@@ -2076,7 +2098,9 @@ pub fn PLAN() -> &'static str {
 /// The line that stands for the oldest entries of a long transcript, dropped to keep it bounded.
 pub fn history_trimmed(count: usize) -> String {
     match lang::current() {
+        Lang::En if count == 1 => "1 older entry dropped".to_owned(),
         Lang::En => format!("{count} older entries dropped"),
+        Lang::Es if count == 1 => "1 entrada anterior descartada".to_owned(),
         Lang::Es => format!("{count} entradas anteriores descartadas"),
     }
 }
@@ -2573,7 +2597,9 @@ pub fn history_tokens(n: u64) -> String {
 }
 pub fn history_lines_skipped(count: usize) -> String {
     match lang::current() {
+        Lang::En if count == 1 => "1 line could not be read".to_owned(),
         Lang::En => format!("{count} lines could not be read"),
+        Lang::Es if count == 1 => "No se pudo leer 1 línea".to_owned(),
         Lang::Es => format!("No se pudieron leer {count} líneas"),
     }
 }
@@ -3043,24 +3069,24 @@ pub fn detached(hash: impl std::fmt::Display) -> String {
     }
 }
 
-pub fn first_prompt_not_sent(error: &dyn std::fmt::Debug) -> String {
+pub fn first_prompt_not_sent(error: &dyn std::fmt::Display) -> String {
     match lang::current() {
-        Lang::En => format!("The first prompt was not sent: {error:?}"),
-        Lang::Es => format!("No se envió el primer prompt: {error:?}"),
+        Lang::En => format!("The first prompt was not sent: {error}"),
+        Lang::Es => format!("No se envió el primer prompt: {error}"),
     }
 }
 
-pub fn prompt_not_sent(error: &dyn std::fmt::Debug) -> String {
+pub fn prompt_not_sent(error: &dyn std::fmt::Display) -> String {
     match lang::current() {
-        Lang::En => format!("The prompt was not sent: {error:?}"),
-        Lang::Es => format!("No se envió el prompt: {error:?}"),
+        Lang::En => format!("The prompt was not sent: {error}"),
+        Lang::Es => format!("No se envió el prompt: {error}"),
     }
 }
 
-pub fn turn_not_cancelled(error: &dyn std::fmt::Debug) -> String {
+pub fn turn_not_cancelled(error: &dyn std::fmt::Display) -> String {
     match lang::current() {
-        Lang::En => format!("The turn was not cancelled: {error:?}"),
-        Lang::Es => format!("No se canceló el turno: {error:?}"),
+        Lang::En => format!("The turn was not cancelled: {error}"),
+        Lang::Es => format!("No se canceló el turno: {error}"),
     }
 }
 
@@ -3069,4 +3095,63 @@ pub fn answer_not_delivered() -> &'static str {
         "The answer was not delivered: the agent no longer waits for it",
         "No se entregó la respuesta: el agente ya no la espera",
     )
+}
+
+/// A session whose worktree could not be locked.
+pub fn worktree_not_locked(reason: &str) -> String {
+    match lang::current() {
+        Lang::En => format!("the worktree could not be locked: {reason}"),
+        Lang::Es => format!("no se pudo bloquear el worktree: {reason}"),
+    }
+}
+
+/// A session whose agent did not start; `error` says why in the core's words.
+pub fn agent_not_started(error: &dyn std::fmt::Display) -> String {
+    match lang::current() {
+        Lang::En => format!("the agent did not start: {error}"),
+        Lang::Es => format!("el agente no arrancó: {error}"),
+    }
+}
+
+/// What the person sent, as the transcript shows it.
+pub fn user_prompt(words: &str) -> String {
+    format!("> {words}")
+}
+
+/// A thought's row: one line while folded, marked as something that unfolds, then what the agent thought.
+pub fn thought_row(words: Option<&str>) -> String {
+    match words {
+        Some(words) => format!("\u{25be} {words}"),
+        None => format!("\u{25b8} {}", THOUGHT()),
+    }
+}
+
+/// A thought's row for assistive technology: what pressing it does, or what it holds once unfolded.
+pub fn thought_spoken(words: Option<&str>) -> String {
+    match (lang::current(), words) {
+        (Lang::En, None) => "thinking, folded: press to unfold".to_owned(),
+        (Lang::Es, None) => "pensando, plegado: pulsa para desplegar".to_owned(),
+        (Lang::En, Some(words)) => format!("thinking, unfolded: {words}"),
+        (Lang::Es, Some(words)) => format!("pensando, desplegado: {words}"),
+    }
+}
+
+/// A tool call's line for assistive technology.
+pub fn tool_spoken(kind: &str, title: &str, state: &str) -> String {
+    format!("{kind} {title}, {state}")
+}
+
+/// A changed file's row for assistive technology; `chosen` is the one the diff shows.
+pub fn file_row_spoken(word: &str, path: &str, counts: &str, chosen: bool) -> String {
+    let selected = if chosen {
+        tr(", selected", ", seleccionado")
+    } else {
+        ""
+    };
+    format!("{word} {path}, {counts}{selected}")
+}
+
+/// The "Show anyway" button of one file, for assistive technology.
+pub fn show_anyway_of(path: &str) -> String {
+    format!("{} {path}", SHOW_ANYWAY())
 }
