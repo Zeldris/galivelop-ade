@@ -154,6 +154,24 @@ mod unix {
     }
 
     #[test]
+    fn the_state_answers_held_only_when_it_was_read() {
+        let held = printing(&report(r#"{"busy":true}"#, ""));
+        assert_eq!(held.held(), Hold::Held, "read, busy");
+        let free = printing(&report(r#"{"busy":false}"#, ""));
+        assert_eq!(free.held(), Hold::Free, "read, not busy");
+        let unknown = printing(&report("{}", ""));
+        assert_eq!(unknown.held(), Hold::Unknown, "read, busy unknown");
+        let dir = tempfile::tempdir().unwrap();
+        let missing = Grun::new(dir.path().join("grun")).probe();
+        assert_eq!(missing, GpuState::NotInstalled);
+        assert_eq!(missing.held(), Hold::Unknown, "not installed");
+        let failed = probe("exit 3");
+        assert!(matches!(failed, GpuState::Unreadable(_)), "{failed:?}");
+        assert_eq!(failed.held(), Hold::Unknown, "unreadable");
+        assert_eq!(GpuState::Unsupported.held(), Hold::Unknown, "unsupported");
+    }
+
+    #[test]
     fn an_unknown_busy_is_not_free() {
         for gpu in [r#"{"busy":null,"holder":null,"waits":null}"#, "{}"] {
             let status = read(printing(&report(gpu, "")));

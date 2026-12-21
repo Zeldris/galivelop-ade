@@ -167,6 +167,7 @@ pub fn run(
     if model.peek().new_session().is_some()
         || model.peek().cleanup().is_some()
         || model.peek().trust_dialog().is_some()
+        || model.peek().gpu().is_some()
         || overlay
     {
         return;

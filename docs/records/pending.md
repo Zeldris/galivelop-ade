@@ -475,5 +475,11 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T20: no smoke test against a real server. The person checks the view against a real Ollama and a real `llama-server`; neither is installed on this machine. Unverified there: `/api/ps` and `/props` shapes, `llama-server` with `--api-key` (would show HTTP 401) and in router mode.
 - T20: `Unreadable::Io` shows std's English text in the Spanish interface (`strings.rs`).
 - T20: GiB figures use a decimal point in Spanish (`strings.rs`).
-- T20: the keyboard modal guard (`views/keyboard.rs`) does not count the providers dialog: Esc also closes the session pane, other shortcuts act behind it, and it stacks with the GitHub dialog.
+- T20: the keyboard modal guard (`views/keyboard.rs`) does not count the providers dialog: Esc also closes the session pane, other shortcuts act behind it, and it stacks with the GitHub dialog. The GPU view (T18) can stack with it too and one Esc closes both.
 - T20: the providers dialog does not scroll; many loaded models run off the screen.
+
+## T18 (minor, from the review, 2026-12-21)
+
+- T18: `gpu.rs` runs `group.kill` after the leader was reaped on every clean probe (pid reuse; same class as the `job.rs` entry).
+- T18: `gpu.rs`: a `grun` whose shebang interpreter is missing is shown as not installed.
+- T18: the unreadable and not-installed states do not say "do not assume the GPU is free", and Ollama `reachable: false` is not shown.

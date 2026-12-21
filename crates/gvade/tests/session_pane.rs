@@ -258,6 +258,7 @@ fn keyed(model: Model) -> freya_testing::prelude::TestingRunner {
                     }
                 })
                 .child(label().text(line))
+                .child(label().text(format!("gpu {}", shared.read().gpu().is_some())))
                 .into_element()
         },
         (800., 600.).into(),
@@ -312,4 +313,23 @@ fn escape_without_a_menu_closes_the_pane() {
     runner.press_key(Key::Named(NamedKey::Escape));
     runner.sync_and_update();
     assert!(says(&runner, "pane false branch false git false"));
+}
+
+#[test]
+fn escape_with_the_gpu_view_open_leaves_the_pane() {
+    use freya::prelude::{Key, NamedKey};
+    let (mut model, _events, _dir) = with_session();
+    model.open_session("one");
+    settle(&mut model);
+    model.open_gpu();
+    let mut runner = keyed(model);
+    assert!(says(&runner, "pane true branch false git false"));
+    assert!(says(&runner, "gpu true"));
+    runner.press_key(Key::Named(NamedKey::Escape));
+    runner.sync_and_update();
+    // The view's own Escape is not wired in this harness: the window's key alone must not touch the pane.
+    assert!(
+        says(&runner, "pane true branch false git false"),
+        "Escape behind the GPU view closed the session pane"
+    );
 }

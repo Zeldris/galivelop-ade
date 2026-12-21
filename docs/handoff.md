@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell) **closed**: `version/0.1.0` merged into `main` 2026-12-21 (PR #22, CI green, on the person's "si"). T4-T16, T37 and T49 done. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `main` at `3192b62` (PR #22, `version/0.1.0` → `main`, 2026-12-21), CI green on Linux and Windows. Review mark `d8a114c`, retro `records/retro-2026-12-20-v010-close.md` approved. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T18 (GPU lock view, Q-335): chunks 1 (core `gpu.rs`) and 2 (model, view, header button, strings, UI test) built. Next: review of the diff since 2c7e716, then CI. Q-336 open: the person says `models` no longer works that way, re-reading found no change, they are asked what changed. `P-053t31` (`gvc` ACP, T17) open, not accepted. Still pending: the person's look at Spanish (T15), the providers view (T20) and the GPU view while another tool holds the GPU (T18), Node 24 actions (T16), P-tj55jk. |
+| **Next step** | T18 (GPU lock view, Q-335): built and reviewed, review fixes done (modal guard, GPU_BUTTON, GpuState::held). Next: CI on the push, then the person's check of the view while another tool holds the GPU. Q-336 open: the person says `models` no longer works that way, they are asked what changed. `P-053t31` (`gvc` ACP, T17) open, not accepted. Still pending: Spanish look (T15), providers view (T20), Node 24 actions (T16), P-tj55jk. |
 | **Check** | CI green on PR #23 (`3ed8bc6`, Linux and Windows), 2026-12-21 |
 
 ## For the next release

@@ -3347,6 +3347,11 @@ pub fn gpu_unreadable(reason: &GpuUnreadable) -> String {
     format!("{}: {why}", tr("Could not be read", "No se pudo leer"))
 }
 
+/// The header's button of the GPU view: the name is the same in both languages.
+pub fn GPU_BUTTON() -> &'static str {
+    tr("GPU", "GPU")
+}
+
 /// The header's button of the local providers view.
 pub fn PROVIDERS_BUTTON() -> &'static str {
     tr("Models", "Modelos")

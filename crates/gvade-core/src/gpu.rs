@@ -84,6 +84,16 @@ pub struct Status {
     pub warnings: Vec<Warning>,
 }
 
+impl GpuState {
+    /// [`Status::held`] when the report was read; `Unknown` for every other state: no answer is not a free GPU.
+    pub fn held(&self) -> Hold {
+        match self {
+            GpuState::Read(status) => status.held(),
+            _ => Hold::Unknown,
+        }
+    }
+}
+
 impl Status {
     /// The question to ask before starting heavy work, answered by `gpu.busy` alone.
     pub fn held(&self) -> Hold {

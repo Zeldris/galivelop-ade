@@ -101,7 +101,11 @@ impl Component for Header {
             .a11y_role(AccessibilityRole::Button)
             .a11y_alt(strings::GPU_TITLE())
             .on_press(move |_| model.write().open_gpu())
-            .child(line("GPU".to_string(), LETRA_85, OSCURO.tinta_2));
+            .child(line(
+                strings::GPU_BUTTON().to_string(),
+                LETRA_85,
+                OSCURO.tinta_2,
+            ));
         let reading = github.is_some_and(|github| github.reading());
         let first = rect()
             .width(Size::fill())
