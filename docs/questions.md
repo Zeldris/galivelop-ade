@@ -2999,7 +2999,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-334
 - Refs: T32
-- Status: open
+- Status: answered
 - Asked: 2026-12-21
 - Question: Petición P-enf5n8 de galivelop-social-manage (los AppImage viven en ~/Desktop/galivelop-apps/): ¿aceptar o rechazar?
 - Recommendation: aceptar: solo se anota la regla en la tarea T32
+- Answer: aceptar
+- Answered: 2026-12-21

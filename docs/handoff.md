@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell) **closed**: `version/0.1.0` merged into `main` 2026-12-21 (PR #22, CI green, on the person's "si"). T4-T16, T37 and T49 done. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `main` at `3192b62` (PR #22, `version/0.1.0` → `main`, 2026-12-21), CI green on Linux and Windows. Review mark `d8a114c`, retro `records/retro-2026-12-20-v010-close.md` approved. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T48 merged into `version/0.2.0` (PR #23, `41987b4`, CI green on Linux and Windows, on the person's "confirmo", 2026-12-21). Asked the person which 0.2 task comes next (Q-333, recommended T20 plus the gvc ACP request for T17) and whether to accept inbox request P-enf5n8, AppImages in one folder (Q-334); waiting for the answers. Still pending: the person's look at the Spanish interface (T15), Node 24 actions (T16), P-tj55jk. |
+| **Next step** | T48 merged into `version/0.2.0` (PR #23, `41987b4`, CI green on Linux and Windows, on the person's "confirmo", 2026-12-21). Asked the person which 0.2 task comes next (Q-333, recommended T20 plus the gvc ACP request for T17) Waiting for Q-333. Request P-enf5n8 (AppImages in one folder) accepted (Q-334) and noted in T32; deliver it with `gvsd deliver P-enf5n8 --commit <sha>` once pushed. Still pending: the person's look at the Spanish interface (T15), Node 24 actions (T16), P-tj55jk. |
 | **Check** | CI green on PR #23 (`3ed8bc6`, Linux and Windows), 2026-12-21 |
 
 ## For the next release

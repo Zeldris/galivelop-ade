@@ -127,7 +127,7 @@ Left out so `0.1` closes after T13-T16 (process study, `docs/records/study-proce
 
 | Id | Task | Status |
 |---|---|---|
-| T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md` | pending |
+| T32 | Installer, as galivelop-terminal has: a small desktop app for Linux and Windows that installs, updates and removes the ADE from its GitHub releases, shows the installed and the published version, and uses the brand of `docs/marca.md`. The AppImage lives in `~/Desktop/galivelop-apps/` (created if missing); the menu entry, icon and updates point there, and an update replaces the file in place (request `P-enf5n8`, Q-334) | pending |
 | T33 | Brand scan sweep: the five open minors of `crates/gvade/tests/brand.rs` in `docs/records/pending.md`, each with its must-flag and must-pass samples | pending |
 | T34 | `tools/tokens.py` sweep: tests first (one per `validate` message, the `compare` parsers), then the five open minors in `docs/records/pending.md` | pending |
 | T35 | Fuzzy quick open (Ctrl+P) over the active workspace's files (left out of T4, Q-96) | pending |
