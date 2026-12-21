@@ -466,3 +466,5 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T14 B review: `Recorder.tools` is never pruned after a trim, and `send_new` walks up to 2000 entries on every record.
 - T14 B review: the History tab has no MergeBox for an ended session.
 - T16 review: the no-telemetry deny list misses `curl-sys`, `hyper-util`/`hyper-rustls` without `hyper`, `surf`, `minreq`, `awc`; `segment*` also matches unrelated crates.
+- T48 review, minor (`crates/gvade/src/strings.rs`, `agent_not_started`, `first_prompt_not_sent`, `prompt_not_sent`, `turn_not_cancelled`): core's `AgentError` sentence is English inside the Spanish one. Fix: map the variants in `strings.rs`, keeping core's text only for `Protocol` and `Rejected`.
+- `tests/session_merge.rs` is flaky under load (2026-12-21, load average 54: 2-3 of 13 time out at the 60 s `Window::wait` for "Merge done"/"Merge failed"). Raise the wait or serialise the script tests.

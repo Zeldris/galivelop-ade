@@ -50,6 +50,8 @@ fn a_small_cost_is_not_zero_and_the_unit_is_tidied() {
 
 #[test]
 fn the_cleanup_texts_say_only_what_is_known() {
+    let _held = LANGUAGE.lock().unwrap_or_else(|error| error.into_inner());
+    lang::set(Lang::En);
     let stale = strings::cleanup_stale(std::path::Path::new("/w"), 7);
     assert!(
         stale.ends_with("no gvade with that pid is seen running here"),
