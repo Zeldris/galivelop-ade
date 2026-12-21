@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell) **closed**: `version/0.1.0` merged into `main` 2026-12-21 (PR #22, CI green, on the person's "si"). T4-T16, T37 and T49 done. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `main` at `3192b62` (PR #22, `version/0.1.0` → `main`, 2026-12-21), CI green on Linux and Windows. Review mark `d8a114c`, retro `records/retro-2026-12-20-v010-close.md` approved. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T48 reviewed and pushed (`7ea1a77`, check green): phase 2 (`gw-opt-tokens`, `retro`, presented to the person), then `reviewed.sh` and PR `claude/t48-sweep` → `version/0.2.0`. The person still owes a look at the Spanish interface (T15). Node 24 actions (T16 pending), T47 not started. Waiting: P-tj55jk. |
+| **Next step** | T48 reviewed (`7ea1a77`); phase 2 done: retro `records/retro-2026-12-21-t48.md` presented, **waiting for the person on Q-331 and Q-332**; then apply, set its Status, `reviewed.sh` and PR `claude/t48-sweep` → `version/0.2.0`. The person still owes a look at the Spanish interface (T15). Node 24 actions (T16 pending), T47 not started. Waiting: P-tj55jk. |
 | **Check** | CI green on PR #10 (`b401413`, Linux and Windows), the tree now in `version/0.1.0`, 2026-12-16 |
 
 ## For the next release
