@@ -3007,3 +3007,17 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: aceptar: solo se anota la regla en la tarea T32
 - Answer: aceptar
 - Answered: 2026-12-21
+
+## Q-335
+- Refs: T18
+- Status: open
+- Asked: 2026-12-21
+- Question: Siguiente tarea de 0.2: (a) T18, vista del bloqueo de GPU (grun status --json); (b) T19, traza de llamadas al modelo; (c) T44, escrituras de estado y stdin fuera del hilo de interfaz
+- Recommendation: a: grun ya responde en esta máquina; T17 sigue esperando a que galivelop-developer acepte P-053t31
+
+## Q-336
+- Refs:
+- Status: open
+- Asked: 2026-12-21
+- Question: Avisos de galivelop-models (A-9knfb0, A-g7qp4r): ¿será el ADE la pantalla de escritorio de gmod (inventario de modelos, gmod inventory --json)? (a) sí: se anota como tarea futura y se contesta en el hilo; (b) no por ahora: se anota y no se contesta
+- Recommendation: b: el inventario aún no está especificado (H23, gmod 0.12) y 0.2 ya tiene el selector de T17
