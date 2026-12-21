@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell) **closed**: `version/0.1.0` merged into `main` 2026-12-21 (PR #22, CI green, on the person's "si"). T4-T16, T37 and T49 done. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `main` at `3192b62` (PR #22, `version/0.1.0` → `main`, 2026-12-21), CI green on Linux and Windows. Review mark `d8a114c`, retro `records/retro-2026-12-20-v010-close.md` approved. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T18 (GPU lock view, Q-335) designed in `docs/tasks/T18.md`, not built. Next: when the full check on `981b8ac` is green, deal chunk 1 (core `gpu.rs`, `sonnet`). Q-336 open: the person says `models` no longer works that way, re-reading found no change, they are asked what changed. `P-053t31` (`gvc` ACP, T17) open, not accepted. Still pending: the person's look at Spanish (T15) and the providers view (T20), Node 24 actions (T16), P-tj55jk. |
+| **Next step** | T18 (GPU lock view, Q-335) designed in `docs/tasks/T18.md`; chunk 1 (core `gpu.rs` and its tests) built. Next: chunk 2 (model, view, header button, strings, UI test; `sonnet`). Q-336 open: the person says `models` no longer works that way, re-reading found no change, they are asked what changed. `P-053t31` (`gvc` ACP, T17) open, not accepted. Still pending: the person's look at Spanish (T15) and the providers view (T20), Node 24 actions (T16), P-tj55jk. |
 | **Check** | CI green on PR #23 (`3ed8bc6`, Linux and Windows), 2026-12-21 |
 
 ## For the next release
