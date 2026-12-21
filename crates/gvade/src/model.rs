@@ -6,6 +6,7 @@
 //! newer question or a close has overtaken is dropped.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -29,6 +30,9 @@ use gvade_core::git::session_merge::{
 use gvade_core::git::status::{Mark, Status as RepoStatus, status as repo_status};
 use gvade_core::git::sync::{BringIn, Confirmation, bring_in_protected, bring_in_upstream, fetch};
 use gvade_core::github::Cancel;
+use gvade_core::providers::{
+    ProviderState, llama_server_address, ollama_address, probe_llama_server, probe_ollama,
+};
 use gvade_core::session::cleanup::{
     CleanupStatus, ForgetOutcome, Merged, PullRemoval, Refusal, RemoveOutcome, Unrecorded, forget,
     forget_refusal, list_unrecorded, removal_refusals, remove, remove_forced, remove_with_pulls,
@@ -480,6 +484,21 @@ fn output_tail(output: String) -> String {
     format!("{}{}", strings::OUTPUT_CUT(), &output[from..])
 }
 
+/// The local model servers the view asks about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    Ollama,
+    LlamaServer,
+}
+
+/// What the local providers view shows (T20): `None` while a probe runs.
+pub struct Providers {
+    /// The refresh whose answers count.
+    ticket: u64,
+    pub ollama: Option<ProviderState>,
+    pub llama_server: Option<ProviderState>,
+}
+
 /// Slow work to run off the UI thread.
 #[must_use]
 pub struct Job {
@@ -503,6 +522,12 @@ impl Job {
 }
 
 enum Work {
+    /// Asks one local model server how it is.
+    Probe {
+        provider: Provider,
+        address: SocketAddr,
+        ticket: u64,
+    },
     /// Looks again at one workspace: whether it is there, its head, its tree and its open file.
     Scan {
         root: PathBuf,
@@ -686,6 +711,11 @@ pub struct Cleanup {
 pub struct Outcome(Answer);
 
 enum Answer {
+    Probed {
+        provider: Provider,
+        ticket: u64,
+        state: ProviderState,
+    },
     /// How a login ended, for the login of `ticket`.
     GithubLogin {
         ticket: u64,
@@ -838,6 +868,18 @@ impl Job {
     pub fn run(self) -> Outcome {
         let git: &dyn Git = &*self.git;
         Outcome(match self.work {
+            Work::Probe {
+                provider,
+                address,
+                ticket,
+            } => Answer::Probed {
+                provider,
+                ticket,
+                state: match provider {
+                    Provider::Ollama => probe_ollama(address),
+                    Provider::LlamaServer => probe_llama_server(address),
+                },
+            },
             Work::GitRun {
                 root,
                 ticket,
@@ -1448,6 +1490,10 @@ pub struct Model {
     create: CreateModel,
     /// The GitHub dialog (state of the workspace, login), when open (T12 B2).
     github_dialog: Option<Dialog>,
+    /// The local providers view, when open (T20).
+    providers: Option<Providers>,
+    /// Where Ollama and `llama-server` are asked.
+    provider_addresses: (SocketAddr, SocketAddr),
     login_tickets: u64,
     /// The ticket of the held-back start the exit takes back: the window closes once it is gone.
     exit_discard: Option<u64>,
@@ -1669,6 +1715,8 @@ impl Model {
             pulls: PullsModel::default(),
             create: CreateModel::default(),
             github_dialog: None,
+            providers: None,
+            provider_addresses: (ollama_address(), llama_server_address()),
             login_tickets: 0,
             exit_discard: None,
             sessions: BTreeMap::new(),
@@ -1791,6 +1839,19 @@ impl Model {
     /// Takes in the answer of a job.
     pub fn apply(&mut self, outcome: Outcome) {
         match outcome.0 {
+            Answer::Probed {
+                provider,
+                ticket,
+                state,
+            } => {
+                // An older refresh, or a view closed meanwhile, takes nothing.
+                if let Some(view) = self.providers.as_mut().filter(|view| view.ticket == ticket) {
+                    match provider {
+                        Provider::Ollama => view.ollama = Some(state),
+                        Provider::LlamaServer => view.llama_server = Some(state),
+                    }
+                }
+            }
             Answer::Github {
                 root,
                 ticket,
@@ -2517,6 +2578,55 @@ impl Model {
         {
             self.pulls_closed_start(root);
         }
+    }
+
+    /// The local providers view, when open.
+    pub fn providers(&self) -> Option<&Providers> {
+        self.providers.as_ref()
+    }
+
+    /// Asks Ollama and `llama-server` somewhere else than their default ports.
+    pub fn set_provider_addresses(&mut self, ollama: SocketAddr, llama_server: SocketAddr) {
+        self.provider_addresses = (ollama, llama_server);
+    }
+
+    /// Opens the local providers view and asks both servers.
+    pub fn open_providers(&mut self) {
+        if self.providers.is_none() {
+            self.refresh_providers_as_new();
+        }
+    }
+
+    /// Asks both servers again; the answers still on their way no longer count.
+    pub fn refresh_providers(&mut self) {
+        if self.providers.is_some() {
+            self.refresh_providers_as_new();
+        }
+    }
+
+    fn refresh_providers_as_new(&mut self) {
+        self.tickets += 1;
+        let ticket = self.tickets;
+        self.providers = Some(Providers {
+            ticket,
+            ollama: None,
+            llama_server: None,
+        });
+        let (ollama, llama_server) = self.provider_addresses;
+        for (provider, address) in [
+            (Provider::Ollama, ollama),
+            (Provider::LlamaServer, llama_server),
+        ] {
+            self.queue(Work::Probe {
+                provider,
+                address,
+                ticket,
+            });
+        }
+    }
+
+    pub fn close_providers(&mut self) {
+        self.providers = None;
     }
 
     /// The GitHub dialog, when open.

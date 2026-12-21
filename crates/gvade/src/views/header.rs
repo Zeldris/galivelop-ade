@@ -85,6 +85,17 @@ impl Component for Header {
             .map(|(short, name)| {
                 action(short, move || model.write().open_github_dialog()).named(name.to_owned())
             });
+        // Plain text like the CI mark: a button's height would push the path out of the header.
+        let providers = rect()
+            .a11y_focusable(true)
+            .a11y_role(AccessibilityRole::Button)
+            .a11y_alt(strings::PROVIDERS_TITLE())
+            .on_press(move |_| model.write().open_providers())
+            .child(line(
+                strings::PROVIDERS_BUTTON().to_string(),
+                LETRA_85,
+                OSCURO.tinta_2,
+            ));
         let reading = github.is_some_and(|github| github.reading());
         let first = rect()
             .width(Size::fill())
@@ -95,7 +106,8 @@ impl Component for Header {
             .child(head)
             .maybe_child(mark)
             .maybe_child(ci)
-            .maybe_child(chip);
+            .maybe_child(chip)
+            .child(providers);
         let words = rect()
             .width(Size::flex(1.))
             .overflow(Overflow::Clip)
