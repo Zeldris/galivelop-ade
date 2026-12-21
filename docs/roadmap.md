@@ -46,10 +46,10 @@ the basics of GitHub.
 | T11 | Git basics: status, branches, commit, push and merge through the workflow's scripts ([ADR 0007](adr/0007-git-through-the-workflow.md), [record](tasks/T11.md)) | done (2026-12-14) |
 | T12 | GitHub through the person's `gh`: login, pull requests (list, create, view) and CI status ([ADR 0008](adr/0008-github-through-gh.md), [record](tasks/T12.md)) | done (2026-12-17) |
 | T13 | Secrets: API keys in the system keyring, a warned `0600` file where there is none | done 2026-12-19 |
-| T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | pending |
-| T15 | Interface in Spanish and English, following the system language ([record](tasks/T15.md)) | in progress |
-| T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit; the size and idle RAM measurement saved under `tools/` with a pointer in `docs/build.md`, from `docs/records/measure-draft-T16.md` (Q-138) | pending |
-| T46 | Opening or adding a folder that is not a repository but holds some adds it as a repos folder(asked by the person 2026-12-19) | in progress |
+| T14 | Session transcripts in the app data folder (`gvade.session/1`); spend per session and per task from the ledger | done |
+| T15 | Interface in Spanish and English, following the system language ([record](tasks/T15.md)) | done |
+| T16 | Releases on GitHub for Linux and Windows; no telemetry; idle RAM checked against the 180 MB limit; the size and idle RAM measurement saved under `tools/` with a pointer in `docs/build.md`, from `docs/records/measure-draft-T16.md` (Q-138) | done |
+| T46 | Opening or adding a folder that is not a repository but holds some adds it as a repos folder(asked by the person 2026-12-19) | done |
 
 ## `0.2` — Local models
 
@@ -67,6 +67,7 @@ Local models through `gvc` as the harness, with the GPU shared fairly between to
 | T40 | Session model sweep: the ten open T7 minors of `crates/gvade/src/model.rs` in `docs/records/pending.md` (worktree tree never refreshed, prompt echoed twice, `request_close` on a root not open, unreadable removal offered «Remove anyway», a panicking Remove job, the ticket races of Unlock and Forget, the folder that comes back before Forget answers), and the misplaced doc comment of `unlocking` (T10); the stdin writes went to T44; the T4 ones stay (Q-204); and the T8 minors of `model.rs` (Q-248: `Model::trust` and the test builders default to `TrustGate::Off`, D2b leftovers, E2a) | pending |
 | T41 | Hook guard sweep: the T8 minors of `crates/gvade-core/src/guard.rs` and `crates/gvade/src/sessions.rs` in `docs/records/pending.md` (Q-248: hooks run one after another, the undated 60 s timeout, `regex` against JS RegExp, `continue`/`decision` outputs, missing stdin fields, user and local settings, unbounded output buffers, `try_wait` error, process tree kill, guard queue dropped late, production wiring test, a hanging hook blocking the session, Claude detected by string, NotChecked hiding the guard's message, hook scripts not re-hashed) | pending |
 | T44 | State writes and agent stdin off the UI thread: `REVIEW.md` forbids blocking I/O under `model.write()`, and `crates/gvade/src/model.rs` breaks it in the state file (every `self.save()`, `set_terminal_height` among them), the rules file (an Always press) and the agent's stdin (`send_prompt`, `cancel_turn`, `select`). Starts with design: a send queue for the agent, the order of state writes and what a failed one says (T10 retro P4) | pending |
+| T48 | Interface text sweep: the seven `strings.rs` minors of `docs/records/pending.md` chosen by the person on 2026-12-20 (singular arms of `history_trimmed` / `history_lines_skipped`, `session_cost` decimals and unit, the forced-remove "detached HEAD" text, the `cleanup_stale` wording, hardcoded text in `model.rs` and `StartError`, text built in `session_pane.rs` and `changes.rs`) (T15 retro P3) | in progress |
 
 ## `0.3` — GitHub
 
@@ -117,7 +118,6 @@ Several agents and sessions side by side.
 - macOS.
 - Steam Deck game mode and gamepad.
 - Installing the ADE also from the Galivelop marketplace installer (the ADE's own installer is T32).
-- T48, after `0.1` (sweep, T15 retro P3): clear the `strings.rs` minors of `docs/records/pending.md`: singular arm of `history_trimmed` / `history_lines_skipped`, `session_cost` decimals and unit, the forced-remove "detached HEAD" text, the `cleanup_stale` listing scope, hardcoded text in `model.rs` and `StartError`, and text built in views (`session_pane.rs`, `changes.rs`) instead of `strings.rs`. All seven chosen by the person (2026-12-20).
 - T49, after `0.1` (sweep, T16 retro P3): clear the T16 minors of `docs/records/pending.md`: `tools/measure.py` (`ProcessLookupError` in `finally` when the binary exits early; `--runs 0` must be a usage error), `release.yml` (`-rc` tags as `--prerelease`, a re-run when the draft exists), the release runner pinned to `ubuntu-24.04` (glibc ≤ SteamOS 2.43) and `#![windows_subsystem = "windows"]` for release builds
 - T47, before `1.0.0`: a version for accessibility and a clearer, more visual-friendly interface; the person found the session pane hard to follow (2026-12-19). Not started: the interface stays as it is until then.
 
