@@ -3019,7 +3019,16 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-336
 - Refs:
-- Status: open
+- Status: answered
 - Asked: 2026-12-21
 - Question: Avisos de galivelop-models (A-9knfb0, A-g7qp4r): ¿será el ADE la pantalla de escritorio de gmod (inventario de modelos, gmod inventory --json)? (a) sí: se anota como tarea futura y se contesta en el hilo; (b) no por ahora: se anota y no se contesta
 - Recommendation: b: el inventario aún no está especificado (H23, gmod 0.12) y 0.2 ya tiene el selector de T17
+- Answer: b
+- Answered: 2026-12-21
+
+## Q-337
+- Refs: T19
+- Status: open
+- Asked: 2026-12-21
+- Question: T19 pide prompt renderizado, tokens y muestreo por llamada, pero (trace.jsonl, en vivo, por tarea) solo trae modelo, hora, turno, acciones, diff, check y fin; los tokens van en la línea gdev.worker/0 del benchlog y el muestreo no se guarda. ¿Qué hacemos? (a) pedir a galivelop-developer que añada prompt, tokens y muestreo al evento (gdev.event/2); (b) leer también la línea gdev.worker/0 para los tokens y dejar prompt y muestreo fuera; (c) construir ya la vista de traza con los campos que hay (acciones y resultados por turno) y marcar lo demás como pendiente de developer
+- Recommendation: c: lo que ya trae se muestra hoy y el resto se pide a developer cuando T17 tenga ACP
