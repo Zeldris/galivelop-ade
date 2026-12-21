@@ -109,7 +109,6 @@ What is still open; the log only points here. Add and remove items in this file.
 ## T7 C1 (minor, from the review)
 
 - `end_unfinished` runs in `Model::load` on the UI thread: one `git worktree list` per unfinished session (plus `tasklist` or PowerShell per kept one on Windows); list the locks once per workspace root or run it as a job.
-- User-visible text hardcoded in `model.rs` ("The first prompt was not sent: {error:?}") and in `StartError`'s Display (`{error:?}` of `AgentError`); move to `strings.rs` with a readable message.
 - A start job that panics or whose answer is dropped leaves `starts[ticket]` at Starting for good, and a panic after `lock_worktree` leaves a worktree locked by our live pid; catch the panic in the job, answer Failed and unlock. `starts` also grows without bound: remove entries once the dialog has read them.
 - `started()` adds the session even if its workspace was closed while the job ran, and the agent is unreachable; close the live session at once and report Failed.
 - A start that fails at `lock_worktree` or at the agent leaves branch and worktree unrecorded and the name taken, and the message does not name the leftover; `lock_worktree`'s `AlreadyLocked` is ignored (a foreign lock then runs unowned and is never released): treat it as `StartError::Lock`.
@@ -128,7 +127,6 @@ What is still open; the log only points here. Add and remove items in this file.
 - T7 chunk C3, `views/session_pane.rs`: only a wheel with `delta_y > 0` stops following (sign unverified against Freya), not scrollbar drags, touch or keys; the scroll-to-End on each render runs before the new rows are laid out; confirm the sign in a test and read the position from the scroll controller.
 - T7 chunk C3, `views/session_pane.rs`: user-visible text built in the view (`format!("> {words}")`, the a11y `format!`); thought rows have no a11y or role and the folded "thinking" gives no hint it unfolds; move to `strings.rs`.
 - T7 chunk C3, `model.rs`: `note_user` after `prompt` and the `UserMessageChunk` arm both push User entries, so an adapter that echoes the prompt (ACP replay) shows it twice; check the adapters and keep one path.
-- T7 chunk C3, `strings.rs` `session_cost`: `{amount:.2} {currency}` shows 0.00 for under half a cent and uses the agent's unit raw; show more decimals for small amounts.
 - Observations (T7 C3): no rendered UI test for the pane (follow-the-end and Esc untested in a window); Windows: tree names use `file_name()` so `\` is fine, the pending Windows clippy item still applies; theme: no hard-coded colours.
 
 ## T7 C4a (minor, from the review)
@@ -163,13 +161,11 @@ What is still open; the log only points here. Add and remove items in this file.
 
 - `crates/gvade/src/model.rs` (removal refused): a `Refusal::Unreadable` offers «Remove anyway», but core's forced remove always fails for an unreadable worktree; treat it like `Locked` (shown under refused, no force) and test it.
 - `crates/gvade/src/model.rs` (Remove job): a panic in the job leaves `removing` set and every Remove button disabled until restart; catch it in `Job::run` and answer `Removal { result: Err(..) }`.
-- `crates/gvade/src/strings.rs` (forced-remove confirmation): says «{name}-head (a detached HEAD)», but core writes `-head` whenever HEAD is not the branch tip, and with the name taken the number goes before the suffix (`{name}-2-wip`); reword.
 - `crates/gvade/tests/session_cleanup_view.rs`: no tests for switching workspace or reopening the view with a removal or confirmation pending, nor for the Err path (text under refused and re-read; notice when the view is closed).
 
 ## T7 D2b (minor, from the review)
 
 - `crates/gvade/src/model.rs` (`unlocked`): it filters by `view.ticket`, but any `load_cleanup` with the Unlock in flight changes the ticket (Forget in `forget_session`, the end of a Removal), so with the view open on the same root the Unlock's `HeldByOther`/`Err` is lost silently. Fix: filter by root (and by the view still being open) instead of by the read's ticket, or give the Unlock its own ticket; test: Forget while the Unlock is in flight with the lock already changed => `refused` is still shown.
-- `crates/gvade/src/strings.rs` (`cleanup_stale`): the stale-lock listing is not limited to this state's recorded sessions. A live gvade in another pid namespace (a container, flatpak, the `gvade-build` box) looks dead and its Unlock is offered; never done on its own, as criterion 5 asks, but the text claims "which is not running"; reword it to what is known (the pid is not running here).
 
 ## T7 D2c (minor, from the review)
 
@@ -470,5 +466,4 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T14 B review: `ReadOnlyView` renders every row of a stored session with no cap on the rows (a very long session builds them all).
 - T14 B review: `Recorder.tools` is never pruned after a trim, and `send_new` walks up to 2000 entries on every record.
 - T14 B review: the History tab has no MergeBox for an ended session.
-- T15 review: `history_trimmed` and `history_lines_skipped` in `strings.rs` have no singular arm: count 1 reads "1 older entries dropped" / "1 entradas anteriores descartadas" (an English defect from before T15, now in two languages).
 - T16 review: the no-telemetry deny list misses `curl-sys`, `hyper-util`/`hyper-rustls` without `hyper`, `surf`, `minreq`, `awc`; `segment*` also matches unrelated crates.

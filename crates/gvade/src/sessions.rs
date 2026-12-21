@@ -79,8 +79,8 @@ impl fmt::Display for StartError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Session(error) => write!(out, "{error}"),
-            Self::Lock(reason) => write!(out, "the worktree could not be locked: {reason}"),
-            Self::Agent(error) => write!(out, "the agent did not start: {error:?}"),
+            Self::Lock(reason) => out.write_str(&crate::strings::worktree_not_locked(reason)),
+            Self::Agent(error) => out.write_str(&crate::strings::agent_not_started(error)),
         }
     }
 }

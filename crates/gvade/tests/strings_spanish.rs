@@ -181,6 +181,8 @@ fn samples() -> Vec<String> {
         strings::first_prompt_not_sent(&"e"),
         strings::prompt_not_sent(&"e"),
         strings::turn_not_cancelled(&"e"),
+        strings::worktree_not_locked("e"),
+        strings::agent_not_started(&"e"),
     ]
 }
 
