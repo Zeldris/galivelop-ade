@@ -9,7 +9,9 @@ Read by the `gw-orchestrate-dealer` skill before dealing work. Belongs to the pr
   line once the workflow ships Q-111 (T5 retro, Q-125). **Every review goes to `gw-reviewer`, never `general-purpose`**
   (T11: two opus `general-purpose` reviews, startup 23.6k against 13k, 4.9M).
 - **Review brief, copied whole** (T10 retro P2: without it three reviews paid a second context, 2.35M). On trial: the
-  next task's retro compares the accepted findings with T10's. The review before the PR keeps `/code-review`.
+  next task's retro compares the accepted findings with T10's. It also serves the review before the PR when the diff
+  changes under 300 code lines; above that, that review keeps `/code-review` (T48 retro, Q-332: a nested second context,
+  407k).
 
   ```text
   Review `git diff <base>..<head>` (chunk <id> of <task>): <what it does, one sentence>.

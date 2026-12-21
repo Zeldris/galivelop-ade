@@ -25,7 +25,7 @@ class CargoWrapper(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             tools = Path(root)
             # A PATH without cargo, so the wrapper has to go to the box.
-            for name in ("bash", "git", "grep"):
+            for name in ("bash", "git", "grep", "sleep"):
                 (tools / name).symlink_to(shutil.which(name))
             fake = tools / "distrobox"
             fake.write_text(DISTROBOX)

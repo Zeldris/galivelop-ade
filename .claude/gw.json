@@ -75,6 +75,7 @@
     "python3 .claude/gw/scripts/generated-check.py",
     "python3 .claude/gw/scripts/tests-after-main.py",
     "python3 .claude/gw/scripts/handoff.py preflight",
+    "python3 -m unittest discover -s tools -p 'test_*.py'",
     "bash tools/cargo.sh fmt --all --check",
     "bash tools/cargo.sh clippy --workspace --all-targets --locked -- -D warnings",
     "bash tools/cargo.sh test --workspace --locked"
@@ -358,7 +359,7 @@
     "^\\.agents/skills/.*\\.md$"
   ],
   "roadmap": false,
-  "roadmapFiles": [],
+  "roadmapFiles": [{"path": "docs/roadmap.md", "done": "done", "open": ["pending", "in progress", "to ask"]}],
   "selector": {
     "cases": []
   },
