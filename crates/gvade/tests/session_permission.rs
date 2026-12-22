@@ -306,6 +306,7 @@ fn the_queue_of_an_ended_session_is_forgotten() {
             status: None,
             killed: true,
             stderr_tail: String::new(),
+            write_failed: None,
         }))
         .expect("sent");
     model.pump_sessions();
@@ -324,6 +325,7 @@ fn a_dead_agent_fails_closed_as_cancelled() {
             status: None,
             killed: true,
             stderr_tail: String::new(),
+            write_failed: None,
         }))
         .expect("sent");
     model.pump_sessions();

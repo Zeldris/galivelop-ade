@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use agent_client_protocol_schema::ProtocolVersion;
 use serde::Serialize;
@@ -131,6 +131,12 @@ impl Agent for AcpAgent {
 
     fn permission_desk(&self) -> Option<PermissionDesk> {
         self.session.as_ref().map(|session| session.desk.clone())
+    }
+
+    fn waiting_since(&self) -> Option<Instant> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.connection.peer().waiting_since())
     }
 
     fn prompt(&mut self, text: &str) -> Result<(), AgentError> {

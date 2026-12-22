@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use crate::agent::permission::PermissionDesk;
 use crate::agent::{Agent, AgentError, AgentEvent};
@@ -28,6 +28,8 @@ pub struct LiveSession {
     transcript: Transcript,
     recorder: Option<Recorder>,
     closed: bool,
+    /// Why a write to the agent failed, read from its end and not yet taken.
+    write_failure: Option<String>,
     desk: Option<PermissionDesk>,
     owner: Option<(GitCli, u32)>,
     unlock: Option<Result<UnlockOutcome, String>>,
@@ -76,6 +78,7 @@ impl LiveSession {
             transcript: Transcript::new(),
             recorder: None,
             closed: false,
+            write_failure: None,
             desk,
             owner: None,
             unlock: None,
@@ -169,6 +172,23 @@ impl LiveSession {
         &self.transcript
     }
 
+    /// Since when the oldest line not yet written to the agent waits ([`Agent::waiting_since`]); `None` once closed.
+    pub fn waiting_since(&self) -> Option<Instant> {
+        if self.closed {
+            return None;
+        }
+        self.agent.waiting_since()
+    }
+
+    /// Why writing to the agent failed, once: known when a pump reads the end of its process. `None` for a session
+    /// that was closed, whose broken writes are expected.
+    pub fn take_write_failure(&mut self) -> Option<String> {
+        if self.closed {
+            return None;
+        }
+        self.write_failure.take()
+    }
+
     /// Records what the person sent in the transcript.
     pub fn note_user(&mut self, text: &str) {
         self.transcript.push_user(text);
@@ -192,6 +212,9 @@ impl LiveSession {
         let mut changed_any = false;
         while let Ok(event) = self.events.try_recv() {
             changed_any = true;
+            if let AgentEvent::Ended(end) = &event {
+                self.write_failure.clone_from(&end.write_failed);
+            }
             self.transcript.apply(&event);
             let changed = self.tracker.event(&event);
             self.record(app, now, changed);

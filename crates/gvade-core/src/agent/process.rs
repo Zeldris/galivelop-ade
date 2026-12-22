@@ -30,6 +30,8 @@ pub struct ProcessEnd {
     pub killed: bool,
     /// The last lines of its stderr, at most [`STDERR_TAIL_BYTES`].
     pub stderr_tail: String,
+    /// Why a write to its stdin failed, so that a line never reached it; `None` if none did.
+    pub write_failed: Option<String>,
 }
 
 impl fmt::Display for ProcessEnd {
@@ -40,6 +42,9 @@ impl fmt::Display for ProcessEnd {
         }
         if let Some(status) = self.status {
             write!(f, " ({status})")?;
+        }
+        if let Some(why) = &self.write_failed {
+            write!(f, "; writing to it failed: {why}")?;
         }
         let tail = self.stderr_tail.trim_end();
         if !tail.is_empty() {
@@ -126,10 +131,13 @@ impl ProcessInput {
     }
 
     /// Gives up on the lines a stuck write holds back, once nothing can free it: nothing waits any more, and the
-    /// writer, should its write return, finds no line left and closes stdin.
+    /// writer, should its write return, finds no line left and closes stdin. The lines lost count as a failed write.
     fn abandon(&self) {
         let mut queue = lock(&self.0.queue);
         queue.close_requested = true;
+        if queue.failed.is_none() && (queue.writing.is_some() || !queue.lines.is_empty()) {
+            queue.failed = Some("a process it left behind holds its input".to_owned());
+        }
         queue.lines.clear();
         queue.writing = None;
     }
@@ -422,7 +430,10 @@ impl Supervisor {
         for stream in [stdout_closed, stderr_closed] {
             let _ = stream.recv_timeout(drained_by.saturating_duration_since(Instant::now()));
         }
+        // The writer records a failure before it lets go of stdin, which was waited for above.
+        let write_failed = lock(&self.input.0.queue).failed.clone();
         let end = ProcessEnd {
+            write_failed,
             status,
             killed,
             stderr_tail: lock(&self.tail).text(),

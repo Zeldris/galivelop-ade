@@ -8,7 +8,7 @@ use std::io;
 use std::process::Command;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -177,6 +177,11 @@ impl RpcPeer {
         outcome: Result<Value, acp::Error>,
     ) -> Result<(), RpcError> {
         self.write(Response::new(id, outcome))
+    }
+
+    /// See [`ProcessInput::waiting_since`].
+    pub fn waiting_since(&self) -> Option<Instant> {
+        self.input.waiting_since()
     }
 
     /// Asks for the connection to end, without waiting (see [`ProcessInput::request_close`]).

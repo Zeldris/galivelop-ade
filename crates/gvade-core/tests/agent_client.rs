@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use gvade_core::agent::acp::{
     ContentBlock, PermissionOptionKind, RequestPermissionRequest, SessionUpdate, StopReason,
@@ -47,6 +48,7 @@ fn main() {
             the_mode_session_new_gives_arrives_as_a_mode_update,
             the_start_mode_is_set_after_session_new,
             a_refused_start_mode_fails_the_start_with_the_agents_message,
+            an_agent_that_does_not_read_leaves_the_prompt_waiting,
         ],
     );
 }
@@ -300,6 +302,11 @@ fn fake_agent(mode: &str) {
             }));
             let id = client.prompt("second");
             end_turn(id, "refusal");
+        }
+        "deaf" => {
+            client.initialize(1);
+            client.new_session();
+            thread::sleep(Duration::from_secs(60));
         }
         "silent" => {
             client.prompt("go");
@@ -713,4 +720,21 @@ fn a_refused_start_mode_fails_the_start_with_the_agents_message() {
         Ok(_) => panic!("a refused mode must fail the start"),
     }
     assert!(agent.session_id().is_none());
+}
+
+fn an_agent_that_does_not_read_leaves_the_prompt_waiting() {
+    assert_eq!(agent("deaf").waiting_since(), None, "not started");
+    let mut session = start("deaf");
+    // The last line of the handshake may still count as being written for a moment.
+    let deadline = Instant::now() + WAIT;
+    while session.agent.waiting_since().is_some() {
+        assert!(Instant::now() < deadline, "the handshake still waits");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let before = Instant::now();
+    // Longer than a pipe holds.
+    session.prompt(&"x".repeat(1 << 20));
+    let since = session.agent.waiting_since().expect("the prompt waits");
+    assert!(before <= since && since <= Instant::now());
+    session.agent.close().expect("closed");
 }

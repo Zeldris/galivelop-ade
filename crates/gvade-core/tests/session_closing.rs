@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::*;
 use gvade_core::agent::acp::{
@@ -30,6 +30,7 @@ struct Fake {
     fail_close: bool,
     session: Option<&'static str>,
     desk: Option<PermissionDesk>,
+    waiting: Option<Instant>,
 }
 
 impl Agent for Fake {
@@ -45,6 +46,9 @@ impl Agent for Fake {
     }
     fn permission_desk(&self) -> Option<PermissionDesk> {
         self.desk.clone()
+    }
+    fn waiting_since(&self) -> Option<Instant> {
+        self.waiting
     }
     fn prompt(&mut self, _: &str) -> Result<(), AgentError> {
         Ok(())
@@ -78,6 +82,7 @@ struct Options {
     session: Option<&'static str>,
     desk: Option<PermissionDesk>,
     owner: bool,
+    waiting: Option<Instant>,
 }
 
 fn open(
@@ -127,6 +132,7 @@ fn open_with(
         fail_close: options.fail_close,
         session: options.session,
         desk: options.desk,
+        waiting: options.waiting,
     };
     let mut live = LiveSession::new(id, root, &created.worktree, Box::new(agent), receiver);
     if options.owner {
@@ -308,6 +314,7 @@ fn ended_event() -> AgentEvent {
         status: None,
         killed: false,
         stderr_tail: String::new(),
+        write_failed: None,
     })
 }
 
@@ -460,4 +467,62 @@ fn a_lock_held_by_another_is_reported_not_hidden() {
         reports[0].unlock,
         Some(Ok(UnlockOutcome::HeldByOther { .. }))
     ));
+}
+
+fn failed_write_event() -> AgentEvent {
+    AgentEvent::Ended(gvade_core::agent::process::ProcessEnd {
+        status: None,
+        killed: false,
+        stderr_tail: String::new(),
+        write_failed: Some("broken pipe".to_owned()),
+    })
+}
+
+#[test]
+fn a_write_failure_is_given_once() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    let one = open(&root, "s1", &mut app, &mut sessions, false);
+    let session = sessions.get_mut("id-s1").expect("open");
+    assert_eq!(session.take_write_failure(), None);
+    one.events.send(failed_write_event()).expect("sent");
+    session.pump(&mut app, now());
+    assert_eq!(session.take_write_failure().as_deref(), Some("broken pipe"));
+    assert_eq!(session.take_write_failure(), None);
+}
+
+#[test]
+fn a_closed_session_gives_no_write_failure() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    // One end is read by the close itself, the other only after it.
+    let before = open(&root, "s1", &mut app, &mut sessions, false);
+    let after = open(&root, "s2", &mut app, &mut sessions, false);
+    before.events.send(failed_write_event()).expect("sent");
+    sessions.close_all(&GitCli::default(), 77, &mut app, now());
+    after.events.send(failed_write_event()).expect("sent");
+    sessions.pump(&mut app, now());
+    for id in ["id-s1", "id-s2"] {
+        let session = sessions.get_mut(id).expect("kept");
+        assert_eq!(session.take_write_failure(), None, "{id}");
+    }
+}
+
+#[test]
+fn waiting_since_is_the_agents_until_the_session_is_closed() {
+    let scratch = scratch();
+    let root = repo(scratch.path(), "p");
+    let (mut app, mut sessions) = (AppState::default(), OpenSessions::new());
+    let since = Instant::now();
+    let options = Options {
+        waiting: Some(since),
+        ..Options::default()
+    };
+    open_with(&root, "s1", &mut app, &mut sessions, options);
+    let session = sessions.get_mut("id-s1").expect("open");
+    assert_eq!(session.waiting_since(), Some(since));
+    session.close(&GitCli::default(), 77, &mut app, now());
+    assert_eq!(session.waiting_since(), None);
 }

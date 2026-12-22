@@ -8,6 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 pub use agent_client_protocol_schema::v1 as acp;
 
@@ -64,6 +65,12 @@ pub trait Agent: Send {
     /// The session's permission desk, once started (`None` before): its [`PermissionDesk::pending`] is how many
     /// requests wait, which is the truth for "needs input" since requests also stop waiting with no event.
     fn permission_desk(&self) -> Option<PermissionDesk> {
+        None
+    }
+    /// Since when the oldest line not yet written to the agent waits (see [`process::ProcessInput::waiting_since`]);
+    /// `None` with nothing waiting, and before the start. A line that fits in the pipe's buffer counts as written
+    /// even if the agent never reads it.
+    fn waiting_since(&self) -> Option<Instant> {
         None
     }
     /// Sends a prompt and returns without waiting: the turn ends with [`AgentEvent::TurnEnded`].
