@@ -208,6 +208,12 @@ impl Agent for ClaudeAgent {
         self.session.as_ref().map(|session| session.desk.clone())
     }
 
+    fn waiting_since(&self) -> Option<Instant> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.process.input().waiting_since())
+    }
+
     fn prompt(&mut self, text: &str) -> Result<(), AgentError> {
         let session = self.session()?;
         {

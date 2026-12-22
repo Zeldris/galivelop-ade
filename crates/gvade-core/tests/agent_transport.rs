@@ -37,6 +37,8 @@ fn main() {
         dropping_a_child_frees_a_write_to_it_that_is_stuck,
         the_end_arrives_when_a_grandchild_keeps_the_pipes_open,
         a_program_that_does_not_exist_is_not_spawned,
+        a_write_to_a_child_that_leaves_is_told_in_its_end,
+        an_end_with_no_failed_write_says_none,
         a_call_gets_the_response_with_its_id,
         responses_in_another_order_reach_their_own_requests,
         an_error_response_is_the_agent_error,
@@ -88,6 +90,10 @@ fn fake_child(mode: &str) {
         }
         "hang" => thread::sleep(Duration::from_secs(60)),
         "orphan" => orphan(),
+        "leave" => {
+            thread::sleep(Duration::from_millis(200));
+            process::exit(3);
+        }
         "linger" => thread::sleep(Duration::from_secs(8)),
         "family" => family(),
         "late" => {
@@ -525,6 +531,38 @@ fn a_holder_out_of_reach_leaves_nothing_waiting_after_the_end() {
     assert_eq!(input.waiting_since(), None);
     let error = input.write_line("more").expect_err("refused");
     assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+}
+
+fn a_write_to_a_child_that_leaves_is_told_in_its_end() {
+    // The line fills the pipe, so it is still being written, and another queued, when the child exits.
+    let (child, seen) = lines(harness::fake_child("leave"));
+    let input = child.input();
+    input.write_line(&huge_line()).expect("queued");
+    input.write_line("left behind").expect("queued");
+    let end = end_of(&seen);
+    let why = end.write_failed.as_deref().expect("a failed write");
+    let refused = input.write_line("more").expect_err("refused").to_string();
+    assert_eq!(
+        refused,
+        format!("the input of the process is closed after a failed write: {why}")
+    );
+    assert!(
+        end.to_string()
+            .contains(&format!("writing to it failed: {why}")),
+        "{end}"
+    );
+}
+
+fn an_end_with_no_failed_write_says_none() {
+    // One that exits by itself with nothing to write, and one closed after reading all it was sent.
+    let (_child, seen) = lines(harness::fake_child("noisy"));
+    let end = end_of(&seen);
+    assert_eq!(end.write_failed, None, "{end}");
+    assert!(!end.to_string().contains("writing to it failed"), "{end}");
+
+    let (child, _seen) = lines(harness::fake_child("echo"));
+    child.input().write_line("hello").expect("queued");
+    assert_eq!(child.close().write_failed, None);
 }
 
 fn the_end_arrives_when_a_grandchild_keeps_the_pipes_open() {

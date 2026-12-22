@@ -43,6 +43,7 @@ fn process_end(code: Option<i32>, killed: bool) -> AgentEvent {
         status,
         killed,
         stderr_tail: String::new(),
+        write_failed: None,
     })
 }
 

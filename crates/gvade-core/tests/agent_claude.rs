@@ -15,7 +15,7 @@ use std::process;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gvade_core::agent::acp::{
     ContentBlock, PermissionOptionKind, Plan, PlanEntryPriority, PlanEntryStatus,
@@ -127,6 +127,7 @@ fn main() {
             nothing_can_be_asked_before_the_session_starts,
             a_folder_that_is_relative_or_missing_is_refused,
             a_claude_that_does_not_exist_is_reported_as_not_found,
+            a_claude_that_does_not_read_leaves_the_prompt_waiting,
         ],
     );
 }
@@ -2069,4 +2070,19 @@ fn a_claude_that_does_not_exist_is_reported_as_not_found() {
         .expect_err("no program");
     assert!(error.to_string().contains("claude"), "{error}");
     assert!(error.to_string().contains("was not found"), "{error}");
+}
+
+fn a_claude_that_does_not_read_leaves_the_prompt_waiting() {
+    assert_eq!(ClaudeAgent::new().waiting_since(), None, "not started");
+    let mut session = Session::hand_made(vec![json!({"pause_ms": 60_000})]);
+    assert_eq!(session.agent.waiting_since(), None, "nothing sent");
+    let before = Instant::now();
+    // Longer than a pipe holds.
+    session
+        .agent
+        .prompt(&"x".repeat(1 << 20))
+        .expect("the prompt");
+    let since = session.agent.waiting_since().expect("the prompt waits");
+    assert!(before <= since && since <= Instant::now());
+    session.agent.close().expect("closed");
 }

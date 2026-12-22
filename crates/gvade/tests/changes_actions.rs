@@ -555,6 +555,7 @@ fn undo_is_gone_once_the_session_ends() {
             status: None,
             killed: false,
             stderr_tail: String::new(),
+            write_failed: None,
         }))
         .expect("sent");
     press(runner, "probe pump");
