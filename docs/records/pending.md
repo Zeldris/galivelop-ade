@@ -482,3 +482,16 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T18: `gpu.rs` runs `group.kill` after the leader was reaped on every clean probe (pid reuse; same class as the `job.rs` entry).
 - T18: `gpu.rs`: a `grun` whose shebang interpreter is missing is shown as not installed.
 - T18: the unreadable and not-installed states do not say "do not assume the GPU is free", and Ollama `reachable: false` is not shown.
+
+## T19 and T50 (minor, from the review, 2026-12-22)
+
+- T19: no test over the real app for the dialog's mount (`crates/gvade/src/lib.rs`), its keyboard guard (`views/keyboard.rs`) and Escape.
+- T19: `traces.rs` `O_NOFOLLOW` covers only the last component: a task or checkout folder swapped for a link between the list and the read is followed.
+- T19: a check shows the first 20 lines of its output, though a failure is usually explained at the end; ANSI codes are shown raw.
+- T19: worktrees `Foo` and `foo` on a case-insensitive disk list the same tasks twice.
+- T19: a task row's accessible name does not say how the task ended.
+- T19: galivelop-developer's aider path (`gdev/task.py`) writes a null `exit_code` without a reason for a check that could not start; it is shown as timed out.
+- T50: no test that the default probe is `gvrun` then `grun`, nor of a hanging `gvrun` with `grun` there (`crates/gvade-core/tests/gpu.rs`).
+- T50: `gpu.rs`: a PATH folder that cannot be searched gives EACCES with no `gvrun` installed, so `grun` is never tried.
+- T50: `gpu.rs`: a `gvrun` whose shebang interpreter is missing gives ENOENT and falls back to `grun` without saying so. A PATH lookup of our own fixes this and the entry above.
+- T50: when the fallback `grun` fails, the message does not say which program it was.

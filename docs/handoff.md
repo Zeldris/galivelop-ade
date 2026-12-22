@@ -12,7 +12,7 @@
 | **Phase / task** | `0.1` (shell) **closed**: `version/0.1.0` merged into `main` 2026-12-21 (PR #22, CI green, on the person's "si"). T4-T16, T37 and T49 done. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
 | **Last stable point** | `main` at `3192b62` (PR #22, `version/0.1.0` → `main`, 2026-12-21), CI green on Linux and Windows. Review mark `d8a114c`, retro `records/retro-2026-12-20-v010-close.md` approved. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T19 (model call trace view, `docs/tasks/T19.md`) and T50 (`gvrun` with `grun` as fallback, `docs/tasks/T50.md`): designed (Q-338 to Q-341, all a); deal their chunks: T19 1 and T50 first, then T19 2, 3, 4 and one final review. Pending: the person's look at the GPU view while another tool holds the GPU; `P-053t31` (`gvc` ACP, T17) open, not accepted; Spanish look (T15), providers view (T20), Node 24 actions (T16), P-tj55jk. |
+| **Next step** | T19 and T50 done: read the CI of the last push, then pick the next `0.2` task from the roadmap with the person. Pending: the person's look at the trace view with a real `gvc` trace, at the header in a narrow window and at the GPU view while another tool holds the GPU; `P-053t31` (`gvc` ACP, T17) open, not accepted; Spanish look (T15), providers view (T20), Node 24 actions (T16), P-tj55jk. |
 | **Check** | CI green on PR #23 (`3ed8bc6`, Linux and Windows), 2026-12-21 |
 
 ## For the next release
@@ -27,11 +27,11 @@ shared rules of the repos' `marca.md`, with a specific one for the ADE.
 
 ## Done (last 5)
 
-1. 2026-12-22 — T18: GPU lock view (Q-335), reviewed (Findings: 2), CI green on 4e1fe03; T11 merge test race fixed (4282886), CI green on 2f1b24c
-2. 2026-12-20 — T16 (2026-12-20): release.yml on v* tags (draft, Linux + Windows + SHA256SUMS), no-telemetry test, tools/measure.py; rc run green, idle PSS 41.60 MB, binary 34.31 MB; block review with no serious/medium findings
-3. 2026-12-08 — T8 merged into version/0.1.0 by PR #4 (6e65d95), CI green on Linux and Windows after three Windows fixes (displayed paths and 8.3 temp names, the Always rule keeps the call's case, a bare drive is the filesystem root)
-4. 2026-12-08 — T8 wave 2: chunk C (d2e8560), Q-237 (afc23b6), review fixes merged at d20d8bf (Findings: 2); Q-238 both opencode config forms merged at 86653d0 (real-agent check in pending). Workflow updated 0.10.1 → 0.10.2 on t8-approvals (Q-239..Q-242: upstream templates, duplicate review-before-main entry removed, core.hooksPath relative)
-5. 2026-12-07 — Chunk B2: guards wired into the gvade approval policy (off the reader, after the rules, not for Claude)
+1. 2026-12-22 — T19: model call trace view (Q-338 to Q-341) and T50: gvrun with grun as fallback, reviewed together (Findings: 6); CI green on 77699aa (T50 and T19 core), the UI chunks on the next push
+2. 2026-12-22 — T18: GPU lock view (Q-335), reviewed (Findings: 2), CI green on 4e1fe03; T11 merge test race fixed (4282886), CI green on 2f1b24c
+3. 2026-12-20 — T16 (2026-12-20): release.yml on v* tags (draft, Linux + Windows + SHA256SUMS), no-telemetry test, tools/measure.py; rc run green, idle PSS 41.60 MB, binary 34.31 MB; block review with no serious/medium findings
+4. 2026-12-08 — T8 merged into version/0.1.0 by PR #4 (6e65d95), CI green on Linux and Windows after three Windows fixes (displayed paths and 8.3 temp names, the Always rule keeps the call's case, a bare drive is the filesystem root)
+5. 2026-12-08 — T8 wave 2: chunk C (d2e8560), Q-237 (afc23b6), review fixes merged at d20d8bf (Findings: 2); Q-238 both opencode config forms merged at 86653d0 (real-agent check in pending). Workflow updated 0.10.1 → 0.10.2 on t8-approvals (Q-239..Q-242: upstream templates, duplicate review-before-main entry removed, core.hooksPath relative)
 
 ## Pending
 
