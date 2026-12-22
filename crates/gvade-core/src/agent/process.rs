@@ -125,6 +125,15 @@ impl ProcessInput {
         lock(&self.0.queue).close_requested
     }
 
+    /// Gives up on the lines a stuck write holds back, once nothing can free it: nothing waits any more, and the
+    /// writer, should its write return, finds no line left and closes stdin.
+    fn abandon(&self) {
+        let mut queue = lock(&self.0.queue);
+        queue.close_requested = true;
+        queue.lines.clear();
+        queue.writing = None;
+    }
+
     /// The next line to write, waiting for one; `None` once the close was requested and none is left.
     fn next_line(&self) -> Option<Vec<u8>> {
         let mut queue = lock(&self.0.queue);
@@ -236,8 +245,8 @@ impl ChildProcess {
         self.input.clone()
     }
 
-    /// Closes stdin once the queued lines are written, kills the process and its group if it is still running after [`CLOSE_GRACE`], and returns once
-    /// the handler has had its end. It must not be called from the handler.
+    /// Closes stdin once the queued lines are written, kills the process and its group if it is still running after
+    /// [`CLOSE_GRACE`], and returns once the handler has had its end. It must not be called from the handler.
     pub fn close(&self) -> ProcessEnd {
         self.input.request_close();
         let mut end = lock(&self.done.end);
@@ -399,8 +408,15 @@ impl Supervisor {
         self.input.request_close();
         // A process left behind may hold stdin without reading it: only its end frees a write that is stuck.
         if stdin_closed.recv_timeout(DRAIN_GRACE) == Err(RecvTimeoutError::Timeout) {
-            kill_group(self.child.id());
-            let _ = stdin_closed.recv_timeout(DRAIN_GRACE);
+            // A killed process had its group killed with it. One that exited by itself is reaped, so its id is pinned
+            // only while a member of the group lives, as the holder usually is. The gap left: a holder that left the
+            // group leaves it empty, and the id could by then name another group.
+            if !killed {
+                kill_group(self.child.id());
+            }
+            if stdin_closed.recv_timeout(DRAIN_GRACE) == Err(RecvTimeoutError::Timeout) {
+                self.input.abandon();
+            }
         }
         let drained_by = Instant::now() + DRAIN_GRACE;
         for stream in [stdout_closed, stderr_closed] {

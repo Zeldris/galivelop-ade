@@ -3,6 +3,8 @@
 
 mod harness;
 
+use std::env;
+use std::fs;
 use std::io::{self, BufRead, Read};
 use std::process::{self, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -54,6 +56,7 @@ fn main() {
         closing_kills_the_grandchildren_with_the_child,
         a_failed_write_ends_the_process_and_refuses_later_lines,
         a_write_stuck_on_a_left_behind_process_is_freed,
+        a_holder_out_of_reach_leaves_nothing_waiting_after_the_end,
     ]);
     harness::main(fake_child, &tests);
 }
@@ -93,7 +96,14 @@ fn fake_child(mode: &str) {
                 println!("{line}");
             }
         }
-        "heir" => heir(),
+        "heir" => heir(harness::fake_child("hang")),
+        #[cfg(unix)]
+        "escaper" => {
+            // In a group of its own, where the kill of its parent's group does not reach it.
+            let mut grandchild = harness::fake_child("hang");
+            std::os::unix::process::CommandExt::process_group(&mut grandchild, 0);
+            heir(grandchild);
+        }
         "rpc" => rpc_child(),
         "not-json" => {
             send(json!({"jsonrpc": "2.0", "method": "hello"}));
@@ -141,8 +151,8 @@ fn family() {
     clippy::zombie_processes,
     reason = "the grandchild must outlive its parent"
 )]
-fn heir() {
-    let grandchild = harness::fake_child("hang").spawn().expect("a grandchild");
+fn heir(mut grandchild: Command) {
+    let grandchild = grandchild.spawn().expect("a grandchild");
     println!("{}", grandchild.id());
     let mut first = [0; 1];
     io::stdin().read_exact(&mut first).expect("a byte");
@@ -419,7 +429,8 @@ fn a_line_after_the_close_was_requested_is_refused() {
 }
 
 fn waiting_since_follows_the_oldest_unwritten_line() {
-    let (child, _seen) = lines(harness::fake_child("late"));
+    // A child that never reads: the first line stays stuck for as long as the assertions take.
+    let (child, _seen) = lines(harness::fake_child("hang"));
     let input = child.input();
     assert_eq!(input.waiting_since(), None);
     let before = Instant::now();
@@ -429,9 +440,12 @@ fn waiting_since_follows_the_oldest_unwritten_line() {
     assert!(before <= since && since <= after);
     input.write_line("second").expect("queued");
     assert_eq!(input.waiting_since(), Some(since));
-    wait_until("the lines to be written", || {
-        input.waiting_since().is_none()
-    });
+    child.close();
+
+    let (child, _seen) = lines(harness::fake_child("echo"));
+    let input = child.input();
+    input.write_line(&huge_line()).expect("queued");
+    wait_until("the line to be written", || input.waiting_since().is_none());
     child.close();
 }
 
@@ -446,14 +460,23 @@ fn dropping_a_child_frees_a_write_to_it_that_is_stuck() {
 
 #[cfg(unix)]
 fn a_failed_write_ends_the_process_and_refuses_later_lines() {
+    // The child closes its stdin only once the flag exists, so that both lines are queued before the failure.
+    let flag = env::temp_dir().join(format!("gvade-close-stdin-{}", process::id()));
+    let _ = fs::remove_file(&flag);
     let mut command = Command::new("/bin/sh");
-    command.args(["-c", "exec 0<&-; echo ready; exec sleep 60"]);
+    let script =
+        r#"echo ready; while [ ! -e "$1" ]; do sleep 0.02; done; exec 0<&-; exec sleep 60"#;
+    command.args(["-c", script, "sh"]).arg(&flag);
     let (child, seen) = lines(command);
     assert!(matches!(next(&seen), Seen::Line(1, line) if line == "ready"));
     let input = child.input();
-    input.write_line("into nothing").expect("queued");
-    assert!(end_of(&seen).killed);
-    assert_eq!(input.waiting_since(), None);
+    input.write_line(&huge_line()).expect("queued");
+    input.write_line("left behind").expect("queued");
+    fs::write(&flag, "").expect("the flag");
+    let end = end_of(&seen);
+    fs::remove_file(&flag).expect("the flag removed");
+    assert!(end.killed);
+    assert_eq!(input.waiting_since(), None, "the queued line was kept");
     let error = input.write_line("more").expect_err("refused");
     assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
     assert!(error.to_string().contains("failed write"), "{error}");
@@ -472,6 +495,36 @@ fn a_write_stuck_on_a_left_behind_process_is_freed() {
     assert!(!end.killed, "{end}");
     assert_eq!(input.waiting_since(), None, "the writer is still stuck");
     wait_until("the grandchild to end", || !running(grandchild));
+}
+
+/// Kills the process when dropped, so that a failing test leaves none behind.
+#[cfg(unix)]
+struct KillOnDrop(u32);
+
+#[cfg(unix)]
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = Command::new("/bin/sh")
+            .args(["-c", r#"kill -s KILL "$1""#, "sh", &self.0.to_string()])
+            .status();
+    }
+}
+
+#[cfg(unix)]
+fn a_holder_out_of_reach_leaves_nothing_waiting_after_the_end() {
+    let (child, seen) = lines(harness::fake_child("escaper"));
+    let Seen::Line(1, line) = next(&seen) else {
+        panic!("the id of the grandchild");
+    };
+    let grandchild = KillOnDrop(line.parse().expect("a process id"));
+    let input = child.input();
+    input.write_line(&huge_line()).expect("queued");
+    input.write_line("never delivered").expect("queued");
+    end_of(&seen);
+    assert!(running(grandchild.0), "the grandchild was within reach");
+    assert_eq!(input.waiting_since(), None);
+    let error = input.write_line("more").expect_err("refused");
+    assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
 }
 
 fn the_end_arrives_when_a_grandchild_keeps_the_pipes_open() {
