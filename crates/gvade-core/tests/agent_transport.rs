@@ -3,7 +3,7 @@
 
 mod harness;
 
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, Read};
 use std::process::{self, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -27,6 +27,12 @@ fn main() {
         closing_closes_stdin_and_lets_the_child_exit_by_itself,
         closing_kills_a_child_that_ignores_the_end_of_its_input,
         closing_ends_a_child_while_a_write_to_it_is_blocked,
+        a_write_to_a_child_that_does_not_read_returns_at_once,
+        lines_reach_the_child_in_the_order_of_the_calls,
+        lines_queued_before_the_close_reach_the_child,
+        a_line_after_the_close_was_requested_is_refused,
+        waiting_since_follows_the_oldest_unwritten_line,
+        dropping_a_child_frees_a_write_to_it_that_is_stuck,
         the_end_arrives_when_a_grandchild_keeps_the_pipes_open,
         a_program_that_does_not_exist_is_not_spawned,
         a_call_gets_the_response_with_its_id,
@@ -44,7 +50,11 @@ fn main() {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut tests = tests.to_vec();
     #[cfg(unix)]
-    tests.extend_from_slice(tests![closing_kills_the_grandchildren_with_the_child]);
+    tests.extend_from_slice(tests![
+        closing_kills_the_grandchildren_with_the_child,
+        a_failed_write_ends_the_process_and_refuses_later_lines,
+        a_write_stuck_on_a_left_behind_process_is_freed,
+    ]);
     harness::main(fake_child, &tests);
 }
 
@@ -77,6 +87,13 @@ fn fake_child(mode: &str) {
         "orphan" => orphan(),
         "linger" => thread::sleep(Duration::from_secs(8)),
         "family" => family(),
+        "late" => {
+            thread::sleep(Duration::from_millis(500));
+            for line in read_lines() {
+                println!("{line}");
+            }
+        }
+        "heir" => heir(),
         "rpc" => rpc_child(),
         "not-json" => {
             send(json!({"jsonrpc": "2.0", "method": "hello"}));
@@ -117,6 +134,18 @@ fn family() {
     let grandchild = harness::fake_child("hang").spawn().expect("a grandchild");
     println!("{}", grandchild.id());
     thread::sleep(Duration::from_secs(60));
+}
+
+/// Leaves a child that holds its stdin without reading it, and exits once something arrives there.
+#[expect(
+    clippy::zombie_processes,
+    reason = "the grandchild must outlive its parent"
+)]
+fn heir() {
+    let grandchild = harness::fake_child("hang").spawn().expect("a grandchild");
+    println!("{}", grandchild.id());
+    let mut first = [0; 1];
+    io::stdin().read_exact(&mut first).expect("a byte");
 }
 
 fn rpc_child() {
@@ -313,18 +342,136 @@ fn closing_kills_a_child_that_ignores_the_end_of_its_input() {
     assert!(started.elapsed() < WAIT);
 }
 
+/// Far more than a pipe holds.
+fn huge_line() -> String {
+    "x".repeat(4 << 20)
+}
+
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WAIT;
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn closing_ends_a_child_while_a_write_to_it_is_blocked() {
     let (child, _seen) = lines(harness::fake_child("hang"));
     let input = child.input();
-    let writer = thread::spawn(move || input.write_line(&"x".repeat(16 << 20)));
-    thread::sleep(Duration::from_millis(300));
+    input.write_line(&"x".repeat(16 << 20)).expect("queued");
     let started = Instant::now();
     assert!(child.close().killed);
     assert!(started.elapsed() < WAIT);
-    writer
-        .join()
-        .expect("the writer")
-        .expect_err("the write was cut");
+    assert_eq!(input.waiting_since(), None, "the write was not cut");
+}
+
+fn a_write_to_a_child_that_does_not_read_returns_at_once() {
+    let (child, _seen) = lines(harness::fake_child("linger"));
+    let started = Instant::now();
+    child.input().write_line(&huge_line()).expect("queued");
+    child.input().write_line("and another").expect("queued");
+    assert!(started.elapsed() < Duration::from_secs(2));
+    child.close();
+}
+
+fn lines_reach_the_child_in_the_order_of_the_calls() {
+    let (child, seen) = lines(harness::fake_child("echo"));
+    let input = child.input();
+    let sent: Vec<String> = (0..500)
+        .map(|number| format!("{number} {}", "y".repeat(number % 7 * 1000)))
+        .collect();
+    let writers = [input.clone(), child.input()];
+    for (number, line) in sent.iter().enumerate() {
+        writers[number % 2].write_line(line).expect("queued");
+    }
+    for (index, expected) in sent.iter().enumerate() {
+        assert!(matches!(next(&seen), Seen::Line(n, line) if n == index + 1 && line == *expected));
+    }
+    child.close();
+}
+
+fn lines_queued_before_the_close_reach_the_child() {
+    let (child, seen) = lines(harness::fake_child("late"));
+    let input = child.input();
+    let sent = [huge_line(), "second".to_owned(), "last".to_owned()];
+    for line in &sent {
+        input.write_line(line).expect("queued");
+    }
+    let end = child.close();
+    assert!(!end.killed, "{end}");
+    for expected in &sent {
+        let Seen::Line(_, line) = next(&seen) else {
+            panic!("a line was lost");
+        };
+        assert!(line == *expected, "{} bytes", line.len());
+    }
+}
+
+fn a_line_after_the_close_was_requested_is_refused() {
+    let (child, _seen) = lines(harness::fake_child("late"));
+    let input = child.input();
+    input.write_line(&huge_line()).expect("queued");
+    input.request_close();
+    let error = input.write_line("more").expect_err("refused");
+    assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    assert!(error.to_string().contains("closed"), "{error}");
+    child.close();
+}
+
+fn waiting_since_follows_the_oldest_unwritten_line() {
+    let (child, _seen) = lines(harness::fake_child("late"));
+    let input = child.input();
+    assert_eq!(input.waiting_since(), None);
+    let before = Instant::now();
+    input.write_line(&huge_line()).expect("queued");
+    let after = Instant::now();
+    let since = input.waiting_since().expect("a line waits");
+    assert!(before <= since && since <= after);
+    input.write_line("second").expect("queued");
+    assert_eq!(input.waiting_since(), Some(since));
+    wait_until("the lines to be written", || {
+        input.waiting_since().is_none()
+    });
+    child.close();
+}
+
+fn dropping_a_child_frees_a_write_to_it_that_is_stuck() {
+    let (child, seen) = lines(harness::fake_child("hang"));
+    let input = child.input();
+    input.write_line(&huge_line()).expect("queued");
+    drop(child);
+    assert!(end_of(&seen).killed);
+    assert_eq!(input.waiting_since(), None);
+}
+
+#[cfg(unix)]
+fn a_failed_write_ends_the_process_and_refuses_later_lines() {
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "exec 0<&-; echo ready; exec sleep 60"]);
+    let (child, seen) = lines(command);
+    assert!(matches!(next(&seen), Seen::Line(1, line) if line == "ready"));
+    let input = child.input();
+    input.write_line("into nothing").expect("queued");
+    assert!(end_of(&seen).killed);
+    assert_eq!(input.waiting_since(), None);
+    let error = input.write_line("more").expect_err("refused");
+    assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    assert!(error.to_string().contains("failed write"), "{error}");
+}
+
+#[cfg(unix)]
+fn a_write_stuck_on_a_left_behind_process_is_freed() {
+    let (child, seen) = lines(harness::fake_child("heir"));
+    let Seen::Line(1, line) = next(&seen) else {
+        panic!("the id of the grandchild");
+    };
+    let grandchild: u32 = line.parse().expect("a process id");
+    let input = child.input();
+    input.write_line(&huge_line()).expect("queued");
+    let end = end_of(&seen);
+    assert!(!end.killed, "{end}");
+    assert_eq!(input.waiting_since(), None, "the writer is still stuck");
+    wait_until("the grandchild to end", || !running(grandchild));
 }
 
 fn the_end_arrives_when_a_grandchild_keeps_the_pipes_open() {
