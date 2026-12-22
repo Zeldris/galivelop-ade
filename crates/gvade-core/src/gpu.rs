@@ -1,10 +1,11 @@
-//! Who holds the GPU: `grun status --json` (`grun.status/0`, galivelop-runtime), read only (T18).
+//! Who holds the GPU: `gvrun status --json` (`gvrun.status/0`, galivelop-runtime), read only (T18).
 //!
-//! `grun` runs as a child process with a deadline and a capped output, and its group is killed when it ends or runs
+//! `gvrun` was named `grun` before galivelop-runtime 0.10, so `grun` is run when there is no `gvrun` (T50).
+//! The program runs as a child process with a deadline and a capped output, and its group is killed when it ends or runs
 //! past the deadline. A probe blocks for up to the deadline plus a second, so call it off the UI thread.
 
 use std::io::{self, ErrorKind, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
@@ -15,13 +16,16 @@ use serde_json::Value;
 use crate::job::platform;
 
 /// The program looked up on `PATH`.
-pub const PROGRAM: &str = "grun";
+pub const PROGRAM: &str = "gvrun";
 
-/// The longest a run takes before it is killed. A normal one takes about 0.3 s; `grun` gives Ollama 2 s.
+/// The former name of [`PROGRAM`], run only when that one is not found.
+pub const FALLBACK: &str = "grun";
+
+/// The longest a run takes before it is killed. A normal one takes about 0.3 s; `gvrun` gives Ollama 2 s.
 pub const DEADLINE: Duration = Duration::from_secs(5);
 
-/// The only report schema read.
-pub const SCHEMA: &str = "grun.status/0";
+/// The report schemas read, from either program: their contents are the same.
+pub const SCHEMAS: [&str; 2] = ["gvrun.status/0", "grun.status/0"];
 
 /// The largest report read.
 const MAX_STDOUT: u64 = 1 << 20;
@@ -34,11 +38,11 @@ const TICK: Duration = Duration::from_millis(10);
 /// What a probe found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuState {
-    /// There is no `grun` to run.
+    /// There is no `gvrun` or `grun` to run.
     NotInstalled,
-    /// Windows: `grun` needs `fcntl`, so nothing is run.
+    /// Windows: `gvrun` needs `fcntl`, so nothing is run.
     Unsupported,
-    /// `grun` is there and its report could not be read.
+    /// The program is there and its report could not be read.
     Unreadable(Unreadable),
     Read(Box<Status>),
 }
@@ -57,7 +61,7 @@ pub enum Unreadable {
     TooLarge,
     /// Not JSON, or without a `resources.gpu` object.
     Malformed,
-    /// A schema other than [`SCHEMA`]; `None` when the report names none.
+    /// A schema not in [`SCHEMAS`]; `None` when the report names none.
     Schema(Option<String>),
     /// It could not be started or waited for.
     Io(ErrorKind),
@@ -69,7 +73,7 @@ pub enum Unreadable {
 pub enum Hold {
     Held,
     Free,
-    /// `grun` could not tell (`busy` null or missing).
+    /// `gvrun` could not tell (`busy` null or missing).
     Unknown,
 }
 
@@ -113,7 +117,7 @@ pub struct Gpu {
     pub waits: Vec<Wait>,
 }
 
-/// Who holds a resource, as its record says: `grun` does not validate it.
+/// Who holds a resource, as its record says: `gvrun` does not validate it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Holder {
     pub app: Option<String>,
@@ -185,25 +189,36 @@ pub struct Warning {
     pub params: Vec<(String, String)>,
 }
 
-/// How `grun` is run.
+/// How `gvrun` is run.
 #[derive(Debug, Clone)]
 pub struct Grun {
     program: PathBuf,
+    /// Run when `program` is not found.
+    fallback: Option<PathBuf>,
     deadline: Duration,
 }
 
 impl Default for Grun {
     fn default() -> Self {
-        Grun::new(PROGRAM)
+        Grun::with_fallback(PROGRAM, FALLBACK)
     }
 }
 
 impl Grun {
-    /// `program` is a path, or a name looked up on `PATH`.
+    /// `program` is a path, or a name looked up on `PATH`. It has no fallback.
     pub fn new(program: impl Into<PathBuf>) -> Self {
         Grun {
             program: program.into(),
+            fallback: None,
             deadline: DEADLINE,
+        }
+    }
+
+    /// Like [`Grun::new`], but `fallback` is run when `program` is not found.
+    pub fn with_fallback(program: impl Into<PathBuf>, fallback: impl Into<PathBuf>) -> Self {
+        Grun {
+            fallback: Some(fallback.into()),
+            ..Grun::new(program)
         }
     }
 
@@ -212,12 +227,17 @@ impl Grun {
         self
     }
 
-    /// Runs `<program> status --json` and reads its report.
+    /// Runs `<program> status --json` and reads its report. The fallback is run only when the program is not found:
+    /// any other failure is reported as it is.
     pub fn probe(&self) -> GpuState {
         if cfg!(windows) {
             return GpuState::Unsupported;
         }
-        match self.run() {
+        let mut ran = self.run(&self.program);
+        if let (Err(GpuState::NotInstalled), Some(fallback)) = (&ran, &self.fallback) {
+            ran = self.run(fallback);
+        }
+        match ran {
             Ok(report) => match parse(&report) {
                 Ok(status) => GpuState::Read(Box::new(status)),
                 Err(reason) => GpuState::Unreadable(reason),
@@ -227,8 +247,8 @@ impl Grun {
     }
 
     /// The standard output of a run that exited with zero.
-    fn run(&self) -> Result<Vec<u8>, GpuState> {
-        let mut command = Command::new(&self.program);
+    fn run(&self, program: &Path) -> Result<Vec<u8>, GpuState> {
+        let mut command = Command::new(program);
         command
             .args(["status", "--json"])
             .stdin(Stdio::null())
@@ -321,7 +341,7 @@ fn parse(report: &[u8]) -> Result<Status, Unreadable> {
         return Err(Unreadable::Malformed);
     }
     let schema = report.get("schema").and_then(Value::as_str);
-    if schema != Some(SCHEMA) {
+    if !schema.is_some_and(|schema| SCHEMAS.contains(&schema)) {
         return Err(Unreadable::Schema(schema.map(str::to_owned)));
     }
     let resources = report

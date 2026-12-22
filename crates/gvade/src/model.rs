@@ -536,7 +536,7 @@ enum Work {
         address: SocketAddr,
         ticket: u64,
     },
-    /// Asks `grun` who holds the GPU.
+    /// Asks `gvrun` who holds the GPU.
     Gpu {
         grun: Grun,
         ticket: u64,
@@ -1515,7 +1515,7 @@ pub struct Model {
     providers: Option<Providers>,
     /// The GPU view, when open (T18).
     gpu: Option<GpuView>,
-    /// How `grun` is run.
+    /// How `gvrun` is run.
     grun: Grun,
     /// Where Ollama and `llama-server` are asked.
     provider_addresses: (SocketAddr, SocketAddr),
@@ -2666,19 +2666,19 @@ impl Model {
         self.gpu.as_ref()
     }
 
-    /// Runs another program than the `grun` on `PATH`.
+    /// Runs another program than the `gvrun` on `PATH`.
     pub fn set_gpu_program(&mut self, program: impl Into<PathBuf>) {
         self.grun = Grun::new(program);
     }
 
-    /// Opens the GPU view and asks `grun`.
+    /// Opens the GPU view and asks `gvrun`.
     pub fn open_gpu(&mut self) {
         if self.gpu.is_none() {
             self.refresh_gpu_as_new();
         }
     }
 
-    /// Asks `grun` again; an answer still on its way no longer counts.
+    /// Asks `gvrun` again; an answer still on its way no longer counts.
     pub fn refresh_gpu(&mut self) {
         if self.gpu.is_some() {
             self.refresh_gpu_as_new();

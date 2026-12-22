@@ -1,4 +1,4 @@
-//! The GPU lock probe (T18) against a fake `grun` script.
+//! The GPU lock probe (T18, T50) against fake `gvrun` and `grun` scripts.
 
 use gvade_core::gpu::{GpuState, Grun};
 
@@ -13,6 +13,7 @@ mod unix {
     use std::fs;
     use std::io::ErrorKind;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
     use std::time::{Duration, Instant};
 
     use gvade_core::gpu::{Hold, Holder, Status, Unreadable, Wait, Warning};
@@ -23,9 +24,16 @@ mod unix {
     fn probe_with(script: &str, deadline: Duration) -> GpuState {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("grun");
-        fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let grun = Grun::new(&program).with_deadline(deadline);
+        write_script(&program, script);
+        settled(&Grun::new(&program).with_deadline(deadline))
+    }
+
+    fn write_script(program: &Path, script: &str) {
+        fs::write(program, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn settled(grun: &Grun) -> GpuState {
         loop {
             // A test forking at the same time may still hold the script open for writing.
             match grun.probe() {
@@ -71,6 +79,73 @@ mod unix {
         let dir = tempfile::tempdir().unwrap();
         let grun = Grun::new(dir.path().join("grun"));
         assert_eq!(grun.probe(), GpuState::NotInstalled);
+    }
+
+    /// Probes with the scripts given as `gvrun`, falling back to `grun`; `None` leaves that program missing.
+    fn probe_both(gvrun: Option<&str>, grun: Option<&str>) -> GpuState {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second) = (dir.path().join("gvrun"), dir.path().join("grun"));
+        for (program, script) in [(&first, gvrun), (&second, grun)] {
+            if let Some(script) = script {
+                write_script(program, script);
+            }
+        }
+        settled(&Grun::with_fallback(first, second))
+    }
+
+    /// A script that reports a GPU with this `busy`.
+    fn answering(schema: &str, busy: bool) -> String {
+        format!(r#"echo '{{"schema":"{schema}","resources":{{"gpu":{{"busy":{busy}}}}}}}'"#)
+    }
+
+    #[test]
+    fn only_grun_there_is_run() {
+        let grun = answering("grun.status/0", true);
+        assert_eq!(read(probe_both(None, Some(&grun))).held(), Hold::Held);
+    }
+
+    #[test]
+    fn only_gvrun_there_is_run() {
+        let gvrun = answering("gvrun.status/0", true);
+        assert_eq!(read(probe_both(Some(&gvrun), None)).held(), Hold::Held);
+    }
+
+    #[test]
+    fn gvrun_wins_over_grun() {
+        let gvrun = answering("gvrun.status/0", true);
+        let grun = answering("grun.status/0", false);
+        let state = probe_both(Some(&gvrun), Some(&grun));
+        assert_eq!(read(state).held(), Hold::Held);
+    }
+
+    #[test]
+    fn neither_there_is_not_installed() {
+        assert_eq!(probe_both(None, None), GpuState::NotInstalled);
+    }
+
+    #[test]
+    fn a_failing_gvrun_does_not_fall_back() {
+        let grun = answering("grun.status/0", false);
+        assert_eq!(
+            unreadable(probe_both(Some("exit 3"), Some(&grun))),
+            Unreadable::Exit {
+                code: Some(3),
+                stderr: None,
+            }
+        );
+    }
+
+    #[test]
+    fn both_schemas_are_read_from_either_program() {
+        for schema in ["gvrun.status/0", "grun.status/0"] {
+            let script = answering(schema, false);
+            for state in [
+                probe_both(Some(&script), None),
+                probe_both(None, Some(&script)),
+            ] {
+                assert_eq!(state.held(), Hold::Free, "{schema}: {state:?}");
+            }
+        }
     }
 
     #[test]
@@ -215,6 +290,10 @@ mod unix {
             Unreadable::Schema(Some("grun.status/1".into()))
         );
         assert_eq!(unreadable(printing("{}")), Unreadable::Schema(None));
+        assert_eq!(
+            unreadable(printing(r#"{"schema":"other.status/0"}"#)),
+            Unreadable::Schema(Some("other.status/0".into()))
+        );
     }
 
     #[test]
