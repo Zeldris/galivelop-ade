@@ -495,3 +495,13 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T50: `gpu.rs`: a PATH folder that cannot be searched gives EACCES with no `gvrun` installed, so `grun` is never tried.
 - T50: `gpu.rs`: a `gvrun` whose shebang interpreter is missing gives ENOENT and falls back to `grun` without saying so. A PATH lookup of our own fixes this and the entry above.
 - T50: when the fallback `grun` fails, the message does not say which program it was.
+
+## T44 (minor, from the reviews of chunks 1 and 2, 2026-12-22)
+
+- T44: `agent/process.rs`: the send queue has no size limit.
+- T44: `agent/process.rs`: why a write failed is not in `ProcessEnd` (chunk 3 of `docs/tasks/T44.md` hands it over).
+- T44: `agent/process.rs`: `close()` takes up to about 8 s when a process out of reach holds stdin (T51).
+- T44: `agent/process.rs`: a process that exited by itself is reaped before the late `kill_group`, so an empty group's id could name another group; closing the gap needs `waitid` with `WNOWAIT`.
+- T44: on Windows a writer thread stuck on a process left behind stays until that process exits; not tried on a machine.
+- T44: `git_check.rs:153`: `another_check_holding_the_lock_is_named_and_keeps_the_last_report` failed once under load (60 s waiting for "started") and passed when run again.
+- Workflow: the worker call cap (`tools/worker-call-cap.py`) counts a resumed subagent's calls across both of its tasks.
