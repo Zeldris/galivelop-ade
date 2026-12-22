@@ -137,6 +137,9 @@ fn start_scaled(place: &Place, first: &str, size: (f32, f32), scale: f32) -> Win
     window
 }
 
+/// The longest wait for the interface. At a load average of 71 a merge took over a minute (2026-12-22).
+const PATIENCE: Duration = Duration::from_secs(300);
+
 impl Window {
     /// The first label that holds `part`.
     fn holding(&self, part: &str) -> Option<String> {
@@ -150,7 +153,7 @@ impl Window {
             .next()
     }
 
-    /// Runs the interface until a label holds `part`, for at most a minute (a merge runs the project check, and the tests share the machine).
+    /// Runs the interface until a label holds `part`, for at most five minutes (a merge runs the project check, and the tests share the machine with other sessions).
     fn wait(&mut self, part: &str) -> String {
         let started = Instant::now();
         loop {
@@ -159,7 +162,7 @@ impl Window {
                 return found;
             }
             assert!(
-                started.elapsed() < Duration::from_secs(60),
+                started.elapsed() < PATIENCE,
                 "timed out waiting for {part:?}: {:?}",
                 self.runner
                     .find_many(|_, element| Label::try_downcast(element)
@@ -523,7 +526,7 @@ mod script {
         // The list is read again once the job is over.
         let started = Instant::now();
         while present(&window, &strings::merge_row_named("s1")) {
-            assert!(started.elapsed() < Duration::from_secs(60), "still listed");
+            assert!(started.elapsed() < PATIENCE, "still listed");
             window.settle();
         }
         assert!(place.root.join("session.txt").exists());
@@ -604,8 +607,12 @@ mod script {
             let place = project_ledger();
             place.trust();
             let mut window = pane_alone(&place, (960., 600.), scale);
-            // The workspace's git state is read in the background.
-            for _ in 0..40 {
+            // The workspace's git state is read in the background; until then Merge is disabled and a click is lost.
+            let started = Instant::now();
+            while !present(&window, &strings::merge_now_named("s1"))
+                || count(&window, strings::TRUST_FIRST()) > 0
+            {
+                assert!(started.elapsed() < PATIENCE, "Merge is still disabled");
                 window.settle();
             }
             window.press(&strings::merge_now_named("s1"));
