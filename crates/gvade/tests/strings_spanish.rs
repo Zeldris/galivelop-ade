@@ -11,6 +11,8 @@ const SAME_TEXT: &[&str] = &[
     // Symbols and glyphs only.
     "CLOSE_SIGN",
     "GPU_BUTTON",
+    "traces_task",
+    "traces_permission",
     "FOLDER_OPEN_MARK",
     "FOLDER_CLOSED_MARK",
     "mark_glyph",

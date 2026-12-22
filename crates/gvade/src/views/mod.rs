@@ -22,6 +22,7 @@ pub mod pulls;
 pub mod session_pane;
 pub mod sidebar;
 pub mod terminal_panel;
+pub mod traces_dialog;
 pub mod tree_handle;
 pub mod tree_pane;
 pub mod trust;

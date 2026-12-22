@@ -1,8 +1,11 @@
 //! The wording of the 0.2 text sweep (T48).
 use gvade::lang::{self, Lang};
+use gvade::model::TracesError;
 use gvade::sessions::StartError;
 use gvade::strings;
 use gvade_core::agent::AgentError;
+use gvade_core::traces::{End, ListError, ReadError};
+use std::io::ErrorKind;
 use std::sync::Mutex;
 
 /// The language is the process's: one test at a time changes it.
@@ -86,5 +89,71 @@ fn an_agent_error_is_read_as_a_sentence() {
     assert!(
         prompt.ends_with("the agent has no session yet: start one first"),
         "{prompt}"
+    );
+}
+
+#[test]
+fn a_check_without_exit_code_timed_out_only_without_a_reason() {
+    in_each(
+        || {
+            assert_eq!(strings::traces_check(Some(1), true), "Check: exit code 1");
+            assert_eq!(strings::traces_check(None, true), "Check: not run");
+            assert_eq!(strings::traces_check(None, false), "Check: timed out");
+        },
+        || {
+            assert_eq!(
+                strings::traces_check(Some(1), false),
+                "Comprobación: código de salida 1"
+            );
+            assert_eq!(
+                strings::traces_check(None, true),
+                "Comprobación: no se ejecutó"
+            );
+            assert_eq!(
+                strings::traces_check(None, false),
+                "Comprobación: agotó el tiempo"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_trace_that_cannot_be_read_says_why_in_the_interface_language() {
+    let error = || {
+        TracesError::List(ListError {
+            path: "data".into(),
+            kind: ErrorKind::PermissionDenied,
+        })
+    };
+    let gone = ReadError::Io(ErrorKind::NotFound);
+    in_each(
+        || {
+            assert_eq!(
+                strings::traces_error(&error()),
+                "data could not be read: permission denied"
+            );
+            assert_eq!(
+                strings::traces_read_error(gone),
+                "The trace could not be read: not found"
+            );
+            assert_eq!(
+                strings::traces_listed(&End::Unreadable),
+                "How it ended could not be read"
+            );
+        },
+        || {
+            assert_eq!(
+                strings::traces_error(&error()),
+                "No se pudo leer data: permiso denegado"
+            );
+            assert_eq!(
+                strings::traces_read_error(gone),
+                "No se pudo leer la traza: no encontrado"
+            );
+            assert_eq!(
+                strings::traces_listed(&End::Unreadable),
+                "No se pudo leer cómo terminó"
+            );
+        },
     );
 }

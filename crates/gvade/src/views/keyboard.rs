@@ -168,6 +168,7 @@ pub fn run(
         || model.peek().cleanup().is_some()
         || model.peek().trust_dialog().is_some()
         || model.peek().gpu().is_some()
+        || model.peek().traces().is_some()
         || overlay
     {
         return;

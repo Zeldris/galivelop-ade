@@ -44,8 +44,18 @@ pub struct Task {
     /// Its `trace.jsonl`.
     pub path: PathBuf,
     pub modified: SystemTime,
-    /// The last `end` event of the last [`TAIL_BYTES`]; `None` for a task running or cut, or a trace not read.
-    pub end: Option<Ending>,
+    pub end: End,
+}
+
+/// What the end of a trace says about its task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    /// No `end` event in the last [`TAIL_BYTES`]: the task is running or cut.
+    Missing,
+    /// The last one of them.
+    Said(Ending),
+    /// The trace could not be read.
+    Unreadable,
 }
 
 /// How a task ended.
@@ -127,7 +137,7 @@ pub fn list(data: &Path, checkouts: &[String]) -> Result<Tasks, ListError> {
         };
         for entry in entries {
             let entry = entry.map_err(|error| failed(&folder, error.kind()))?;
-            tasks.extend(task(checkout, &entry));
+            tasks.extend(task(checkout, &entry)?);
         }
     }
     tasks.sort_by(|a, b| {
@@ -150,51 +160,82 @@ fn plain_name(name: &str) -> bool {
 }
 
 /// The task of one entry of a checkout folder, without its ending; `None` when it is not a folder with a trace.
-fn task(checkout: &str, entry: &fs::DirEntry) -> Option<Task> {
-    // Neither call follows a link.
-    if !entry.file_type().ok()?.is_dir() {
-        return None;
-    }
+fn task(checkout: &str, entry: &fs::DirEntry) -> Result<Option<Task>, ListError> {
     let path = entry.path().join("trace.jsonl");
-    let metadata = fs::symlink_metadata(&path).ok()?;
-    if !metadata.is_file() {
-        return None;
+    // Neither call follows a link.
+    let Some(kind) = found(&entry.path(), entry.file_type())? else {
+        return Ok(None);
+    };
+    if !kind.is_dir() {
+        return Ok(None);
     }
-    Some(Task {
+    let Some(metadata) = found(&path, fs::symlink_metadata(&path))? else {
+        return Ok(None);
+    };
+    if !metadata.is_file() {
+        return Ok(None);
+    }
+    let Some(modified) = found(&path, metadata.modified())? else {
+        return Ok(None);
+    };
+    Ok(Some(Task {
         checkout: checkout.to_owned(),
         name: entry.file_name().to_string_lossy().into_owned(),
-        modified: metadata.modified().ok()?,
+        modified,
         path,
-        end: None,
-    })
+        end: End::Missing,
+    }))
+}
+
+/// `None` for what is not there; any other error names `path`.
+fn found<T>(path: &Path, result: io::Result<T>) -> Result<Option<T>, ListError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(ListError {
+            path: path.to_owned(),
+            kind: error.kind(),
+        }),
+    }
+}
+
+/// How the trace at `path` says its task ended; a trace gone since it was listed says nothing.
+fn ending(path: &Path) -> End {
+    match last_end(path) {
+        Ok(Some(ending)) => End::Said(ending),
+        Err(error) if error.kind() != ErrorKind::NotFound => End::Unreadable,
+        _ => End::Missing,
+    }
 }
 
 /// The last `end` event of the tail of a trace.
-fn ending(path: &Path) -> Option<Ending> {
-    if !fs::symlink_metadata(path).ok()?.is_file() {
-        return None;
+fn last_end(path: &Path) -> io::Result<Option<Ending>> {
+    if !fs::symlink_metadata(path)?.is_file() {
+        return Ok(None);
     }
-    let mut file = open(path).ok()?;
-    let metadata = file.metadata().ok()?;
+    let mut file = open(path)?;
+    let metadata = file.metadata()?;
     if !metadata.is_file() {
-        return None;
+        return Ok(None);
     }
     // One byte before the tail tells whether its first line is whole.
     let start = metadata.len().saturating_sub(TAIL_BYTES + 1);
-    file.seek(SeekFrom::Start(start)).ok()?;
+    file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
-    file.take(TAIL_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    file.take(TAIL_BYTES + 1).read_to_end(&mut bytes)?;
     let mut tail = &bytes[..];
     if start > 0 {
-        let cut = tail.iter().position(|&byte| byte == b'\n')?;
+        let Some(cut) = tail.iter().position(|&byte| byte == b'\n') else {
+            return Ok(None);
+        };
         tail = &tail[cut + 1..];
     }
-    tail.rsplit(|&byte| byte == b'\n').find_map(|line| {
+    Ok(tail.rsplit(|&byte| byte == b'\n').find_map(|line| {
         match event(serde_json::from_slice(line).ok()?)?.1.kind {
             Kind::End { passed, reason, .. } => Some(Ending { passed, reason }),
             _ => None,
         }
-    })
+    }))
 }
 
 /// The folder names of the workspace at `root` and of its worktrees, `root` first, without repeats. A bare
@@ -301,7 +342,7 @@ pub enum Kind {
         paths: Option<Vec<String>>,
     },
     Check {
-        /// `None` on a timeout.
+        /// `None` when there is none: a timeout without `reason`, else the check was not run.
         exit_code: Option<i64>,
         output: Option<String>,
         reason: Option<String>,
@@ -321,8 +362,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// One line for an action: its name and, when it has one, its path. `None` for another kind or an action that
-    /// names neither.
+    /// One line for an action: its name and its target, the first it has of `path`, `pattern` and `dir`. `None` for
+    /// another kind or an action with none of these.
     pub fn action_summary(&self) -> Option<String> {
         let Kind::Action {
             action: Some(action),
@@ -331,9 +372,13 @@ impl Kind {
         else {
             return None;
         };
-        let words: Vec<&str> = ["action", "path"]
-            .iter()
-            .filter_map(|key| action.get(*key)?.as_str())
+        let field = |key| action.get(key).and_then(Value::as_str);
+        let target = field("path")
+            .or_else(|| field("pattern"))
+            .or_else(|| field("dir"));
+        let words: Vec<&str> = [field("action"), target]
+            .into_iter()
+            .flatten()
             .flat_map(str::split_whitespace)
             .collect();
         (!words.is_empty()).then(|| words.join(" "))

@@ -106,6 +106,16 @@ impl Component for Header {
                 LETRA_85,
                 OSCURO.tinta_2,
             ));
+        let traces = rect()
+            .a11y_focusable(true)
+            .a11y_role(AccessibilityRole::Button)
+            .a11y_alt(strings::TRACES_TITLE())
+            .on_press(move |_| model.write().open_traces())
+            .child(line(
+                strings::TRACES_BUTTON().to_string(),
+                LETRA_85,
+                OSCURO.tinta_2,
+            ));
         let reading = github.is_some_and(|github| github.reading());
         let first = rect()
             .width(Size::fill())
@@ -118,7 +128,8 @@ impl Component for Header {
             .maybe_child(ci)
             .maybe_child(chip)
             .child(providers)
-            .child(gpu);
+            .child(gpu)
+            .child(traces);
         let words = rect()
             .width(Size::flex(1.))
             .overflow(Overflow::Clip)
