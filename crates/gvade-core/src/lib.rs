@@ -64,6 +64,9 @@ pub mod time;
 /// The file tree of a workspace and its keyboard moves.
 pub mod tree;
 
+/// Reading the `gdev.event/1` trace of a local model task (T19).
+pub mod traces;
+
 /// The trust gate: the repo files each agent loads, their hashes, and what the person trusted.
 pub mod trust;
 
