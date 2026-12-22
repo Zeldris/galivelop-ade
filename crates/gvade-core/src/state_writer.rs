@@ -20,8 +20,12 @@ pub type WriteResult = Result<Option<SetAside>, StateError>;
 ///
 /// Dropping it still writes the last waiting state: the drop waits for the thread up to five seconds and then
 /// returns, leaving the thread writing on its own, so a stuck disk does not hang it. If the process ends before that
-/// write does, the old file stays whole, since `save` renames a temporary file over it. Results not taken by then are
-/// lost, set-aside notices included: call [`flush`](Self::flush) and [`take_results`](Self::take_results) first.
+/// write does, no half-written file is left, since `save` renames a temporary file into place. Results not taken by
+/// then are lost, set-aside notices included: call [`flush`](Self::flush) and [`take_results`](Self::take_results)
+/// first.
+///
+/// Use one writer per file and process: after a drop that timed out, the old thread can still write its state over
+/// that of a second writer.
 #[derive(Debug)]
 pub struct StateWriter {
     shared: Arc<Shared>,
