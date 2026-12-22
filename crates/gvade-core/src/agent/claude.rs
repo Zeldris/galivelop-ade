@@ -227,7 +227,7 @@ impl Agent for ClaudeAgent {
             "message": {"role": "user", "content": text},
             "parent_tool_use_id": null
         });
-        // Not under the lock: the reading thread must go on while a write waits for `claude`.
+        // Only a refused line fails here: a write that fails later ends the process, and its end closes the turn.
         session
             .process
             .input()

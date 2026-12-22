@@ -1,12 +1,12 @@
 //! A child process that talks in lines on its stdin and stdout, with no protocol of its own: one thread reads the
-//! lines, writes go under a lock, stderr is kept only as a short tail, and closing ends the process.
+//! lines, one writes the queued ones, stderr is kept only as a short tail, and closing ends the process.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -57,10 +57,22 @@ pub trait LineHandler: Send + 'static {
     fn ended(self: Box<Self>, end: ProcessEnd);
 }
 
+/// The lines on their way to stdin.
+#[derive(Default)]
+struct Queue {
+    /// Each with the moment it was queued; the one being written is no longer here.
+    lines: VecDeque<(Instant, Vec<u8>)>,
+    /// Since when the line being written waits.
+    writing: Option<Instant>,
+    close_requested: bool,
+    /// Why a write failed.
+    failed: Option<String>,
+}
+
 #[derive(Default)]
 struct InputState {
-    stdin: Mutex<Option<ChildStdin>>,
-    close_requested: AtomicBool,
+    queue: Mutex<Queue>,
+    changed: Condvar,
 }
 
 /// Writes to a process and asks for its end. Clones share it.
@@ -68,7 +80,9 @@ struct InputState {
 pub struct ProcessInput(Arc<InputState>);
 
 impl ProcessInput {
-    /// Writes `line` and a line ending to the process's stdin.
+    /// Queues `line` and a line ending for the process's stdin, without waiting for the process to read it. Lines
+    /// reach it in the order of the calls. It fails once the close was requested or an earlier write failed; a write
+    /// that fails later asks for the end of the process.
     pub fn write_line(&self, line: &str) -> io::Result<()> {
         if line.contains('\n') {
             return Err(io::Error::new(
@@ -76,37 +90,81 @@ impl ProcessInput {
                 "a line to the process cannot contain a newline",
             ));
         }
-        let closed = || {
-            io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "the input of the process is closed",
-            )
-        };
-        let mut stdin = lock(&self.0.stdin);
-        if self.0.close_requested.load(Ordering::SeqCst) {
-            return Err(closed());
+        let mut bytes = Vec::with_capacity(line.len() + 1);
+        bytes.extend_from_slice(line.as_bytes());
+        bytes.push(b'\n');
+        let mut queue = lock(&self.0.queue);
+        if queue.close_requested {
+            let mut message = "the input of the process is closed".to_owned();
+            if let Some(error) = &queue.failed {
+                message = format!("{message} after a failed write: {error}");
+            }
+            return Err(io::Error::new(io::ErrorKind::BrokenPipe, message));
         }
-        let stdin = stdin.as_mut().ok_or_else(closed)?;
-        stdin.write_all(line.as_bytes())?;
-        stdin.write_all(b"\n")?;
-        stdin.flush()
+        queue.lines.push_back((Instant::now(), bytes));
+        self.0.changed.notify_all();
+        Ok(())
     }
 
-    /// Asks for the process to end, without waiting: stdin is closed, and its group is killed after [`CLOSE_GRACE`].
+    /// Since when the oldest line not yet written waits, the one being written included; `None` with nothing waiting.
+    pub fn waiting_since(&self) -> Option<Instant> {
+        let queue = lock(&self.0.queue);
+        queue
+            .writing
+            .or_else(|| queue.lines.front().map(|&(since, _)| since))
+    }
+
+    /// Asks for the process to end, without waiting: no more lines are accepted, stdin is closed once the queued ones
+    /// are written, and its group is killed after [`CLOSE_GRACE`].
     pub fn request_close(&self) {
-        self.0.close_requested.store(true, Ordering::SeqCst);
+        lock(&self.0.queue).close_requested = true;
+        self.0.changed.notify_all();
     }
 
     fn close_requested(&self) -> bool {
-        self.0.close_requested.load(Ordering::SeqCst)
+        lock(&self.0.queue).close_requested
     }
 
-    /// Closes stdin unless a write holds it; killing the process frees such a write.
-    fn try_close_stdin(&self) {
-        match self.0.stdin.try_lock() {
-            Ok(mut stdin) => drop(stdin.take()),
-            Err(TryLockError::Poisoned(stdin)) => drop(stdin.into_inner().take()),
-            Err(TryLockError::WouldBlock) => {}
+    /// Gives up on the lines a stuck write holds back, once nothing can free it: nothing waits any more, and the
+    /// writer, should its write return, finds no line left and closes stdin.
+    fn abandon(&self) {
+        let mut queue = lock(&self.0.queue);
+        queue.close_requested = true;
+        queue.lines.clear();
+        queue.writing = None;
+    }
+
+    /// The next line to write, waiting for one; `None` once the close was requested and none is left.
+    fn next_line(&self) -> Option<Vec<u8>> {
+        let mut queue = lock(&self.0.queue);
+        loop {
+            if let Some((since, line)) = queue.lines.pop_front() {
+                queue.writing = Some(since);
+                return Some(line);
+            }
+            if queue.close_requested {
+                return None;
+            }
+            queue = self
+                .0
+                .changed
+                .wait(queue)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+}
+
+/// Writes the queued lines and closes stdin when it returns. A failed write drops the lines left and asks for the end.
+fn write_lines(mut stdin: impl Write, input: &ProcessInput, _open: Sender<()>) {
+    while let Some(line) = input.next_line() {
+        let written = stdin.write_all(&line).and_then(|()| stdin.flush());
+        let mut queue = lock(&input.0.queue);
+        queue.writing = None;
+        if let Err(error) = written {
+            queue.failed = Some(error.to_string());
+            queue.lines.clear();
+            queue.close_requested = true;
+            break;
         }
     }
 }
@@ -151,16 +209,18 @@ impl ChildProcess {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let input = ProcessInput(Arc::new(InputState {
-            stdin: Mutex::new(child.stdin.take()),
-            ..InputState::default()
-        }));
+        let input = ProcessInput(Arc::default());
         let handler: Handler = Arc::new(Mutex::new(Some(Box::new(handler))));
         let tail = Arc::new(Mutex::new(Tail::default()));
         let done = Arc::new(Done::default());
-        // Each reader drops its sender when its stream ends.
+        // Each thread of a stream drops its sender when it is done with it.
+        let (stdin_open, stdin_closed) = mpsc::channel();
         let (stdout_open, stdout_closed) = mpsc::channel();
         let (stderr_open, stderr_closed) = mpsc::channel();
+        if let Some(stdin) = child.stdin.take() {
+            let input = input.clone();
+            thread::spawn(move || write_lines(stdin, &input, stdin_open));
+        }
         if let Some(stdout) = child.stdout.take() {
             let (handler, input) = (handler.clone(), input.clone());
             thread::spawn(move || read_lines(stdout, &handler, &input, stdout_open));
@@ -176,7 +236,7 @@ impl ChildProcess {
             tail,
             done: done.clone(),
         };
-        thread::spawn(move || supervisor.run(stdout_closed, stderr_closed));
+        thread::spawn(move || supervisor.run(stdin_closed, stdout_closed, stderr_closed));
         Ok(Self { input, done })
     }
 
@@ -185,8 +245,8 @@ impl ChildProcess {
         self.input.clone()
     }
 
-    /// Closes stdin, kills the process and its group if it is still running after [`CLOSE_GRACE`], and returns once
-    /// the handler has had its end. It must not be called from the handler.
+    /// Closes stdin once the queued lines are written, kills the process and its group if it is still running after
+    /// [`CLOSE_GRACE`], and returns once the handler has had its end. It must not be called from the handler.
     pub fn close(&self) -> ProcessEnd {
         self.input.request_close();
         let mut end = lock(&self.done.end);
@@ -314,7 +374,12 @@ struct Supervisor {
 
 impl Supervisor {
     /// Waits for the process to exit, closing and killing it when asked, then gives the handler its end.
-    fn run(mut self, stdout_closed: Receiver<()>, stderr_closed: Receiver<()>) {
+    fn run(
+        mut self,
+        stdin_closed: Receiver<()>,
+        stdout_closed: Receiver<()>,
+        stderr_closed: Receiver<()>,
+    ) {
         let mut deadline = None;
         let mut killed = false;
         let status = loop {
@@ -324,7 +389,6 @@ impl Supervisor {
                 Err(_) => break None,
             }
             if self.input.close_requested() {
-                self.input.try_close_stdin();
                 let deadline = *deadline.get_or_insert_with(|| Instant::now() + CLOSE_GRACE);
                 if !killed && Instant::now() >= deadline {
                     // The group first, while the child is not reaped: its id cannot be another's yet.
@@ -342,7 +406,18 @@ impl Supervisor {
             }
         };
         self.input.request_close();
-        self.input.try_close_stdin();
+        // A process left behind may hold stdin without reading it: only its end frees a write that is stuck.
+        if stdin_closed.recv_timeout(DRAIN_GRACE) == Err(RecvTimeoutError::Timeout) {
+            // A killed process had its group killed with it. One that exited by itself is reaped, so its id is pinned
+            // only while a member of the group lives, as the holder usually is. The gap left: a holder that left the
+            // group leaves it empty, and the id could by then name another group.
+            if !killed {
+                kill_group(self.child.id());
+            }
+            if stdin_closed.recv_timeout(DRAIN_GRACE) == Err(RecvTimeoutError::Timeout) {
+                self.input.abandon();
+            }
+        }
         let drained_by = Instant::now() + DRAIN_GRACE;
         for stream in [stdout_closed, stderr_closed] {
             let _ = stream.recv_timeout(drained_by.saturating_duration_since(Instant::now()));
