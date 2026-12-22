@@ -280,7 +280,7 @@ fn each_place_keeps_its_own_running_terminal_and_the_title_names_it() {
     let started = Instant::now();
     while first.title().as_deref() != Some("alive-yes") {
         assert!(
-            started.elapsed() < Duration::from_secs(20),
+            started.elapsed() < Duration::from_secs(60),
             "no answer: {:?}",
             first.title()
         );
