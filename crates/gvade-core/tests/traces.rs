@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use gvade_core::git::GitCli;
 use gvade_core::traces::{
-    Ending, Event, Kind, MAX_BYTES, MAX_TASKS, ReadError, Round, TAIL_BYTES, Tasks, Trace,
+    End, Ending, Event, Kind, MAX_BYTES, MAX_TASKS, ReadError, Round, TAIL_BYTES, Tasks, Trace,
     checkout_names, data_dir_from, list, read,
 };
 use serde_json::json;
@@ -384,15 +384,75 @@ fn each_task_says_how_it_ended() {
     }
     let tasks = list(dir.path(), &checkouts(&["a"])).unwrap();
     let ends: Vec<_> = tasks.tasks.into_iter().map(|task| task.end).collect();
-    let not_found = Some(Ending {
+    let not_found = End::Said(Ending {
         passed: Some(false),
         reason: text("not_found"),
     });
-    let green = Some(Ending {
+    let green = End::Said(Ending {
         passed: Some(true),
         reason: None,
     });
-    assert_eq!(ends, [green, not_found.clone(), None, not_found, None]);
+    assert_eq!(
+        ends,
+        [
+            green,
+            not_found.clone(),
+            End::Missing,
+            not_found,
+            End::Missing
+        ]
+    );
+}
+
+#[test]
+fn an_action_is_summed_up_with_the_target_it_has() {
+    for (action, summary) in [
+        (r#"{"action":"read","path":"a.py","dir":"d"}"#, "read a.py"),
+        (
+            r#"{"action":"grep","pattern":"fn main","dir":"src"}"#,
+            "grep fn main",
+        ),
+        (r#"{"action":"ls","dir":"src"}"#, "ls src"),
+    ] {
+        let trace = read_lines(&[line("action", 1, &format!(r#","action":{action}"#))]);
+        assert_eq!(kinds(&trace)[0].action_summary().as_deref(), Some(summary));
+    }
+}
+
+/// Takes every permission from `path`, runs `ask` and gives them back.
+#[cfg(unix)]
+fn without_permissions<T>(path: &Path, ask: impl FnOnce() -> T) -> T {
+    use std::os::unix::fs::PermissionsExt;
+    let before = fs::metadata(path).unwrap().permissions();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o0)).unwrap();
+    let binds = fs::File::open(path).is_err();
+    let answer = binds.then(ask);
+    fs::set_permissions(path, before).unwrap();
+    answer.expect("run as a user that file modes bind, not as root")
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_folder_that_cannot_be_looked_into_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = trace_at(dir.path(), "a", "closed", 1, "");
+    let found = without_permissions(path.parent().unwrap(), || {
+        list(dir.path(), &checkouts(&["a"]))
+    });
+    let error = found.expect_err("the task is not dropped");
+    assert_eq!(
+        (error.path, error.kind),
+        (path, ErrorKind::PermissionDenied)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_trace_that_cannot_be_read_is_not_a_task_without_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = trace_at(dir.path(), "a", "closed", 1, &end(r#","passed":true"#));
+    let found = without_permissions(&path, || list(dir.path(), &checkouts(&["a"])));
+    assert_eq!(found.unwrap().tasks[0].end, End::Unreadable);
 }
 
 #[test]

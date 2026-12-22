@@ -5,6 +5,7 @@
 
 use crate::lang::{self, Lang};
 use crate::model::{GitAction, GitResult};
+use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::model::TracesError;
@@ -17,7 +18,7 @@ use gvade_core::questions::AnswerError;
 use gvade_core::repos::{BrokenRepo, ReposError};
 use gvade_core::state::{SetAside, StateError};
 use gvade_core::time::{RelativeTime, TimeUnit};
-use gvade_core::traces::ReadError as TraceReadError;
+use gvade_core::traces::{End, ReadError as TraceReadError};
 use gvade_core::workflow::{Notice, Problem, SOURCE_LIMIT, Source};
 use gvade_core::workspace::OpenError;
 
@@ -3401,6 +3402,18 @@ pub fn TRACES_NO_CHANGES() -> &'static str {
 pub fn traces_task(name: &str, checkout: &str) -> String {
     format!("{name} · {checkout}")
 }
+/// The ending the list shows of a task.
+pub fn traces_listed(end: &End) -> String {
+    match end {
+        End::Missing => traces_ending(None),
+        End::Said(end) => traces_ending(Some((end.passed, end.reason.as_deref()))),
+        End::Unreadable => tr(
+            "How it ended could not be read",
+            "No se pudo leer cómo terminó",
+        )
+        .to_owned(),
+    }
+}
 /// How a task ended, from its `passed` and reason; `None` when it has no end.
 pub fn traces_ending(end: Option<(Option<bool>, Option<&str>)>) -> String {
     let Some((passed, reason)) = end else {
@@ -3473,7 +3486,11 @@ pub fn traces_changes(paths: &[String]) -> String {
         .take(100)
         .fold(changes.to_owned(), |all, path| format!("{all}\n{path}"))
 }
-pub fn traces_check(exit_code: Option<i64>) -> String {
+/// `with_reason`: a check without an exit code timed out only when it gives none.
+pub fn traces_check(exit_code: Option<i64>, with_reason: bool) -> String {
+    if exit_code.is_none() && with_reason {
+        return tr("Check: not run", "Comprobación: no se ejecutó").to_owned();
+    }
     match (exit_code, lang::current()) {
         (Some(code), Lang::En) => format!("Check: exit code {code}"),
         (Some(code), Lang::Es) => format!("Comprobación: código de salida {code}"),
@@ -3504,7 +3521,7 @@ pub fn traces_error(error: &TracesError) -> String {
         .to_owned(),
         TracesError::Git(error) => git_error(error),
         TracesError::List(error) => {
-            let (path, kind) = (error.path.display(), error.kind);
+            let (path, kind) = (error.path.display(), io_kind(error.kind));
             match lang::current() {
                 Lang::En => format!("{path} could not be read: {kind}"),
                 Lang::Es => format!("No se pudo leer {path}: {kind}"),
@@ -3526,8 +3543,16 @@ pub fn traces_read_error(error: TraceReadError) -> String {
         .to_owned(),
         TraceReadError::Io(kind) => {
             let what = tr("The trace could not be read", "No se pudo leer la traza");
-            format!("{what}: {kind}")
+            format!("{what}: {}", io_kind(kind))
         }
+    }
+}
+/// The system's errors a person can act on, in the interface's language; the rest keep their own text.
+fn io_kind(kind: ErrorKind) -> String {
+    match kind {
+        ErrorKind::NotFound => tr("not found", "no encontrado").to_owned(),
+        ErrorKind::PermissionDenied => tr("permission denied", "permiso denegado").to_owned(),
+        other => other.to_string(),
     }
 }
 

@@ -133,13 +133,13 @@ fn a_task_shows_its_action_and_check_and_refresh_the_changed_file() {
     press(&mut runner, &row);
     let action = strings::traces_action(Some("read src/a.rs"));
     wait(&mut runner, &action);
-    assert_eq!(labels(&runner, &strings::traces_check(Some(1))), 1);
+    assert_eq!(labels(&runner, &strings::traces_check(Some(1), false)), 1);
     assert_eq!(labels(&runner, &strings::traces_ending(None)), 1);
 
     trace(&data, 0);
     press(&mut runner, strings::PROVIDERS_REFRESH());
-    wait(&mut runner, &strings::traces_check(Some(0)));
-    assert_eq!(labels(&runner, &strings::traces_check(Some(1))), 0);
+    wait(&mut runner, &strings::traces_check(Some(0), false));
+    assert_eq!(labels(&runner, &strings::traces_check(Some(1), false)), 0);
     let passed = strings::traces_ending(Some((Some(true), None)));
     assert_eq!(labels(&runner, &passed), 1, "the ending is the trace's own");
 

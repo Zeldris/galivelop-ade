@@ -99,7 +99,7 @@ fn event(event: &TraceEvent) -> Rect {
             output,
             reason,
         } => (
-            strings::traces_check(*exit_code),
+            strings::traces_check(*exit_code, reason.is_some()),
             reason.iter().chain(output).map(String::as_str).collect(),
         ),
         Kind::End {
@@ -228,11 +228,7 @@ impl Component for TaskRow {
 }
 
 fn row(index: usize, task: &Task, now: SystemTime) -> TaskRow {
-    let end = task
-        .end
-        .as_ref()
-        .map(|end| (end.passed, end.reason.as_deref()));
-    let ending = strings::traces_ending(end);
+    let ending = strings::traces_listed(&task.end);
     let (ending, was_cut) = cut(&ending);
     let more = if was_cut { "…" } else { "" };
     // A time before 1970 is as good as unknown.

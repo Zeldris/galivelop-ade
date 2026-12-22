@@ -223,3 +223,16 @@ fn the_view_belongs_to_one_workspace() {
     model.close(&alpha);
     assert!(model.traces().is_none(), "closed");
 }
+
+#[test]
+fn the_welcome_screen_leaves_no_dialog_open() {
+    let dir = scratch();
+    let mut model = start(dir.path());
+    model.open_traces();
+    model.show_welcome();
+    assert!(model.traces().is_none(), "the trace view");
+
+    model.open_gpu();
+    model.show_welcome();
+    assert!(model.gpu().is_none(), "the GPU view");
+}

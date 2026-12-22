@@ -3066,6 +3066,9 @@ impl Model {
     pub fn show_welcome(&mut self) {
         self.screen = Screen::Welcome;
         self.cleanup = None;
+        // Their dialogs show over a workspace only; left open, they would still take the keyboard.
+        self.gpu = None;
+        self.traces = None;
         self.round += 1;
         self.listings.clear();
         self.folder_errors.clear();
