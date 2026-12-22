@@ -24,7 +24,7 @@ pub mod git;
 /// GitHub through the person's `gh`, never through an HTTP client of our own (ADR 0008, T12).
 pub mod github;
 
-/// Who holds the GPU, as `grun status --json` reports it (T18).
+/// Who holds the GPU, as `gvrun status --json` reports it (T18).
 pub mod gpu;
 
 /// The health of the local model servers, Ollama and `llama-server` (T20).
