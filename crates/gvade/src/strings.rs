@@ -7,6 +7,7 @@ use crate::lang::{self, Lang};
 use crate::model::{GitAction, GitResult};
 use std::path::Path;
 
+use crate::model::TracesError;
 use gvade_core::content::ReadError;
 use gvade_core::git::status::Mark;
 use gvade_core::git::{GitError, Head};
@@ -16,6 +17,7 @@ use gvade_core::questions::AnswerError;
 use gvade_core::repos::{BrokenRepo, ReposError};
 use gvade_core::state::{SetAside, StateError};
 use gvade_core::time::{RelativeTime, TimeUnit};
+use gvade_core::traces::ReadError as TraceReadError;
 use gvade_core::workflow::{Notice, Problem, SOURCE_LIMIT, Source};
 use gvade_core::workspace::OpenError;
 
@@ -3345,6 +3347,188 @@ pub fn gpu_unreadable(reason: &GpuUnreadable) -> String {
         GpuUnreadable::Io(kind) => kind.to_string(),
     };
     format!("{}: {why}", tr("Could not be read", "No se pudo leer"))
+}
+
+/// The trace view (T19) and its header button.
+pub fn TRACES_TITLE() -> &'static str {
+    tr("Model call traces", "Trazas de llamadas al modelo")
+}
+pub fn TRACES_BUTTON() -> &'static str {
+    tr("Traces", "Trazas")
+}
+pub fn TRACES_BY_FOLDER() -> &'static str {
+    tr(
+        "Traces are matched by folder name: another repository with the same folder name shares this list.",
+        "Las trazas se emparejan por el nombre de la carpeta: otro repositorio con el mismo nombre comparte esta lista.",
+    )
+}
+pub fn TRACES_LOADING() -> &'static str {
+    tr("Reading...", "Leyendo...")
+}
+pub fn TRACES_EMPTY() -> &'static str {
+    tr(
+        "No traced tasks for this workspace.",
+        "No hay tareas con traza en este espacio de trabajo.",
+    )
+}
+pub fn TRACES_MORE() -> &'static str {
+    tr(
+        "Only the newest tasks are listed: older ones were left out.",
+        "Solo se listan las tareas más recientes: se han dejado fuera las anteriores.",
+    )
+}
+pub fn TRACES_BACK() -> &'static str {
+    tr("Back", "Volver")
+}
+pub fn TRACES_CUT() -> &'static str {
+    tr("(text cut)", "(texto recortado)")
+}
+pub fn TRACES_PARTIAL() -> &'static str {
+    tr(
+        "The last line is still being written.",
+        "La última línea aún se está escribiendo.",
+    )
+}
+pub fn TRACES_MESSAGE() -> &'static str {
+    tr("Message", "Mensaje")
+}
+pub fn TRACES_ERROR() -> &'static str {
+    tr("Error", "Error")
+}
+pub fn TRACES_NO_CHANGES() -> &'static str {
+    tr("No changes", "Sin cambios")
+}
+pub fn traces_task(name: &str, checkout: &str) -> String {
+    format!("{name} · {checkout}")
+}
+/// How a task ended, from its `passed` and reason; `None` when it has no end.
+pub fn traces_ending(end: Option<(Option<bool>, Option<&str>)>) -> String {
+    let Some((passed, reason)) = end else {
+        return tr("No end: running or cut", "Sin final: en curso o cortada").to_owned();
+    };
+    let result = match passed {
+        Some(true) => tr("Passed", "Superada"),
+        Some(false) => tr("Not passed", "No superada"),
+        None => tr("Ended, result not said", "Terminada, sin resultado"),
+    };
+    match reason {
+        Some(reason) if passed != Some(true) => format!("{result}: {reason}"),
+        _ => result.to_owned(),
+    }
+}
+pub fn traces_round(turn: u64) -> String {
+    if turn == 0 {
+        return tr("Outside a round", "Fuera de ronda").to_owned();
+    }
+    format!("{} {turn}", tr("Round", "Ronda"))
+}
+pub fn traces_earlier(count: usize) -> String {
+    match lang::current() {
+        Lang::En => format!("Earlier events not shown: {count}"),
+        Lang::Es => format!("Eventos anteriores sin mostrar: {count}"),
+    }
+}
+pub fn traces_action(summary: Option<&str>) -> String {
+    let action = tr("Action", "Acción");
+    match summary {
+        Some(summary) => format!("{action}: {summary}"),
+        None => action.to_owned(),
+    }
+}
+pub fn traces_denied(action: &str, kind: Option<&str>) -> String {
+    let denied = tr("denied", "denegada");
+    match kind {
+        Some(kind) => format!("{action} ({denied}: {kind})"),
+        None => format!("{action} ({denied})"),
+    }
+}
+fn traces_permission(what: &str, kind: Option<&str>, path: Option<&str>) -> String {
+    let of: Vec<&str> = kind.into_iter().chain(path).collect();
+    if of.is_empty() {
+        what.to_owned()
+    } else {
+        format!("{what}: {}", of.join(" "))
+    }
+}
+pub fn traces_permission_asked(kind: Option<&str>, path: Option<&str>) -> String {
+    traces_permission(tr("Permission asked", "Permiso pedido"), kind, path)
+}
+pub fn traces_permission_answered(
+    allowed: Option<bool>,
+    kind: Option<&str>,
+    path: Option<&str>,
+) -> String {
+    let what = match allowed {
+        Some(true) => tr("Permission granted", "Permiso concedido"),
+        Some(false) => tr("Permission refused", "Permiso rechazado"),
+        None => tr("Permission answered", "Permiso respondido"),
+    };
+    traces_permission(what, kind, path)
+}
+pub fn traces_changes(paths: &[String]) -> String {
+    let changes = tr("Changes", "Cambios");
+    // One path per line, so that the cut of the lines bounds them too.
+    paths
+        .iter()
+        .take(100)
+        .fold(changes.to_owned(), |all, path| format!("{all}\n{path}"))
+}
+pub fn traces_check(exit_code: Option<i64>) -> String {
+    match (exit_code, lang::current()) {
+        (Some(code), Lang::En) => format!("Check: exit code {code}"),
+        (Some(code), Lang::Es) => format!("Comprobación: código de salida {code}"),
+        (None, Lang::En) => "Check: timed out".to_owned(),
+        (None, Lang::Es) => "Comprobación: agotó el tiempo".to_owned(),
+    }
+}
+pub fn traces_end(passed: Option<bool>, rounds: Option<u64>) -> String {
+    let result = match passed {
+        Some(true) => tr("End: passed", "Final: superada"),
+        Some(false) => tr("End: not passed", "Final: no superada"),
+        None => tr("End", "Final"),
+    };
+    match rounds {
+        Some(rounds) => format!("{result} · {}: {rounds}", tr("rounds", "rondas")),
+        None => result.to_owned(),
+    }
+}
+pub fn traces_unknown(name: &str) -> String {
+    format!("{}: {name}", tr("Unknown event", "Evento desconocido"))
+}
+pub fn traces_error(error: &TracesError) -> String {
+    match error {
+        TracesError::NoData => tr(
+            "No data folder for the traces is known.",
+            "No se conoce la carpeta de datos de las trazas.",
+        )
+        .to_owned(),
+        TracesError::Git(error) => git_error(error),
+        TracesError::List(error) => {
+            let (path, kind) = (error.path.display(), error.kind);
+            match lang::current() {
+                Lang::En => format!("{path} could not be read: {kind}"),
+                Lang::Es => format!("No se pudo leer {path}: {kind}"),
+            }
+        }
+    }
+}
+pub fn traces_read_error(error: TraceReadError) -> String {
+    match error {
+        TraceReadError::TooLarge => tr(
+            "The trace is over 8 MiB and is not read.",
+            "La traza pasa de 8 MiB y no se lee.",
+        )
+        .to_owned(),
+        TraceReadError::NotRegularFile => tr(
+            "The trace is not a regular file.",
+            "La traza no es un fichero normal.",
+        )
+        .to_owned(),
+        TraceReadError::Io(kind) => {
+            let what = tr("The trace could not be read", "No se pudo leer la traza");
+            format!("{what}: {kind}")
+        }
+    }
 }
 
 /// The header's button of the GPU view: the name is the same in both languages.
