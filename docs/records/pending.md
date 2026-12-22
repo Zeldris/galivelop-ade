@@ -505,3 +505,4 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T44: on Windows a writer thread stuck on a process left behind stays until that process exits; not tried on a machine.
 - T44: `git_check.rs:153`: `another_check_holding_the_lock_is_named_and_keeps_the_last_report` failed once under load (60 s waiting for "started") and passed when run again.
 - Workflow: the worker call cap (`tools/worker-call-cap.py`) counts a resumed subagent's calls across both of its tasks.
+- T44 the send queue (`crates/gvade-core/src/agent/process.rs`) has not been built or run on Windows: `windows.yml` runs only on pull requests. Read it on the PR to `version/0.2.0`.
