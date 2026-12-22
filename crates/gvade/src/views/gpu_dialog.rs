@@ -1,4 +1,4 @@
-//! The GPU view (T18): who holds the GPU and the other resources, and who waits, as `grun` reports it.
+//! The GPU view (T18): who holds the GPU and the other resources, and who waits, as `gvrun` reports it.
 
 use freya::prelude::*;
 use gvade_core::gpu::{GpuState, Hold, Status};

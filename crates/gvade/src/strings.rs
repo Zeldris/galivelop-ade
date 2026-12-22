@@ -3178,12 +3178,12 @@ pub fn GPU_UNKNOWN() -> &'static str {
     )
 }
 pub fn GPU_NOT_INSTALLED() -> &'static str {
-    tr("grun is not installed.", "grun no está instalado.")
+    tr("gvrun is not installed.", "gvrun no está instalado.")
 }
 pub fn GPU_UNSUPPORTED() -> &'static str {
     tr(
-        "grun does not work on this system.",
-        "grun no funciona en este sistema.",
+        "gvrun does not work on this system.",
+        "gvrun no funciona en este sistema.",
     )
 }
 pub fn GPU_WAITING() -> &'static str {
@@ -3264,7 +3264,7 @@ pub fn gpu_app(app: Option<&str>, roles: &[String], port: Option<u64>) -> String
     parts.extend(port.map(|port| format!("{} {port}", tr("port", "puerto"))));
     parts.join(" · ")
 }
-/// The queue's entries by state, as `grun` names the states.
+/// The queue's entries by state, as `gvrun` names the states.
 pub fn gpu_queue(counts: &[(String, u64)]) -> String {
     let counts: Vec<String> = counts
         .iter()
@@ -3315,7 +3315,7 @@ pub fn gpu_warning(warning: &Warning) -> String {
         format!("{text} ({})", params.join(", "))
     }
 }
-/// Why the report of `grun` could not be read.
+/// Why the report of `gvrun` could not be read.
 pub fn gpu_unreadable(reason: &GpuUnreadable) -> String {
     let why = match reason {
         GpuUnreadable::Exit { code, stderr } => {
