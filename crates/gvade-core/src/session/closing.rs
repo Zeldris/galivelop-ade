@@ -172,7 +172,7 @@ impl LiveSession {
         &self.transcript
     }
 
-    /// Since when the oldest line the agent has not read waits ([`Agent::waiting_since`]); `None` once closed.
+    /// Since when the oldest line not yet written to the agent waits ([`Agent::waiting_since`]); `None` once closed.
     pub fn waiting_since(&self) -> Option<Instant> {
         if self.closed {
             return None;

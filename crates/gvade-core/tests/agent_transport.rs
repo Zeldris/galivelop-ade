@@ -526,8 +526,13 @@ fn a_holder_out_of_reach_leaves_nothing_waiting_after_the_end() {
     let input = child.input();
     input.write_line(&huge_line()).expect("queued");
     input.write_line("never delivered").expect("queued");
-    end_of(&seen);
+    let end = end_of(&seen);
     assert!(running(grandchild.0), "the grandchild was within reach");
+    assert_eq!(
+        end.write_failed.as_deref(),
+        Some("a process it left behind holds its input"),
+        "{end}"
+    );
     assert_eq!(input.waiting_since(), None);
     let error = input.write_line("more").expect_err("refused");
     assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);

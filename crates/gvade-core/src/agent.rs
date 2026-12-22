@@ -67,8 +67,9 @@ pub trait Agent: Send {
     fn permission_desk(&self) -> Option<PermissionDesk> {
         None
     }
-    /// Since when the oldest line not yet read by the agent waits (see [`process::ProcessInput::waiting_since`]);
-    /// `None` with nothing waiting, and before the start.
+    /// Since when the oldest line not yet written to the agent waits (see [`process::ProcessInput::waiting_since`]);
+    /// `None` with nothing waiting, and before the start. A line that fits in the pipe's buffer counts as written
+    /// even if the agent never reads it.
     fn waiting_since(&self) -> Option<Instant> {
         None
     }

@@ -131,10 +131,13 @@ impl ProcessInput {
     }
 
     /// Gives up on the lines a stuck write holds back, once nothing can free it: nothing waits any more, and the
-    /// writer, should its write return, finds no line left and closes stdin.
+    /// writer, should its write return, finds no line left and closes stdin. The lines lost count as a failed write.
     fn abandon(&self) {
         let mut queue = lock(&self.0.queue);
         queue.close_requested = true;
+        if queue.failed.is_none() && (queue.writing.is_some() || !queue.lines.is_empty()) {
+            queue.failed = Some("a process it left behind holds its input".to_owned());
+        }
         queue.lines.clear();
         queue.writing = None;
     }
