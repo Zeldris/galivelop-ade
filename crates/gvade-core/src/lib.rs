@@ -51,6 +51,9 @@ pub mod session;
 /// The app state file: recent list, repos folders and open workspaces.
 pub mod state;
 
+/// Writing the state file from its own thread (T44).
+pub mod state_writer;
+
 /// Brand tokens generated from `design/tokens.json` by `tools/tokens.py`; rustfmt leaves the file alone.
 #[rustfmt::skip]
 pub mod tokens;
