@@ -3127,7 +3127,9 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-348
 - Refs: T44
-- Status: open
+- Status: answered
 - Asked: 2026-12-22
 - Question: El aviso de los 10 s (Q-342) salta cuando un texto no se ha podido escribir en la entrada del agente. Un prompt corto cabe en el búfer del sistema (normalmente 64 KiB en Linux) y cuenta como escrito aunque el agente no lea, así que ahí normalmente no saltará. a) dejarlo así y anotar el límite; b) avisar también si el agente no da ninguna señal tras un prompt
 - Recommendation: a: dejarlo así y anotar el límite; saber si el agente lee de verdad exige una respuesta suya, que no todos dan
+- Answer: a
+- Answered: 2026-12-22
