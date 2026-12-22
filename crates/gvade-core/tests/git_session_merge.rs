@@ -546,9 +546,9 @@ mod script {
             },
         )
         .expect("a job");
-        // `../held` is beside the workspace.
+        // `../held` is beside the workspace. Up to 180 s: on a loaded machine the merge script took over 60 to get here.
         let held = dir.path().join("held");
-        for _ in 0..600 {
+        for _ in 0..1800 {
             if held.exists() {
                 break;
             }

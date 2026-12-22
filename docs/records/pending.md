@@ -504,7 +504,6 @@ CI of PR #7 (6e5cde2) ran the Windows tests for the first time and five of T11's
 - T44: on Windows a writer thread stuck on a process left behind stays until that process exits; not tried on a machine.
 - T44: `git_check.rs:153`: `another_check_holding_the_lock_is_named_and_keeps_the_last_report` failed once under load (60 s waiting for "started") and passed when run again.
 - T44: `waiting_since` only sees lines not yet written: a line that fits in the pipe's buffer (normally 64 KiB on Linux) counts as written even if the agent never reads it, so the 10 s notice of Q-342 does not fire for ordinary short prompts (question open).
-- T44: `git_session_merge.rs:557`: `a_cancelled_merge_keeps_the_session` failed once under load and passed when run again.
 - T44: `agent_transport.rs`: `a_write_to_a_child_that_leaves_is_told_in_its_end` depends on the child leaving mid-write; a flag file, as in `a_failed_write_ends_the_process_and_refuses_later_lines`, would make it sure.
 - Workflow: the worker call cap (`tools/worker-call-cap.py`) counts a resumed subagent's calls across both of its tasks.
 - T44 the send queue (`crates/gvade-core/src/agent/process.rs`) has not been built or run on Windows: `windows.yml` runs only on pull requests. Read it on the PR to `version/0.2.0`.
