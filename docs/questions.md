@@ -3037,28 +3037,36 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 
 ## Q-338
 - Refs: T19
-- Status: open
+- Status: answered
 - Asked: 2026-12-22
 - Question: ¿Dónde vive la vista de traza? (a) un diálogo que se abre con un botón «Trazas» de la cabecera, como Modelos y GPU: lista de tareas y, al elegir una, sus llamadas al modelo con acciones, diff y check; (b) una pestaña dentro del panel de sesión, que hoy solo tiene sesiones de Claude
 - Recommendation: a: igual que Modelos (T20) y GPU (T18); reutiliza el patrón y no ocupa sitio cuando no hay trazas
+- Answer: a
+- Answered: 2026-12-22
 
 ## Q-339
 - Refs: T19
-- Status: open
+- Status: answered
 - Asked: 2026-12-22
 - Question: ¿Qué trazas se listan? gvc las guarda en <datos>/tasks/<nombre de carpeta>/<tarea>/trace.jsonl. (a) solo las del workspace abierto y sus worktrees, por nombre de carpeta; (b) todas las de la máquina, agrupadas por repo
 - Recommendation: a: gvc guarda la traza por nombre de carpeta, sin ruta; se avisa en la vista de que otro repo con el mismo nombre comparte la lista
+- Answer: a
+- Answered: 2026-12-22
 
 ## Q-340
 - Refs: T19
-- Status: open
+- Status: answered
 - Asked: 2026-12-22
 - Question: ¿Cómo se actualiza la traza de una tarea en marcha? (a) botón Actualizar, como en GPU; (b) relectura automática cada pocos segundos mientras la vista está abierta
 - Recommendation: a: basta para ver una tarea en marcha y no gasta en reposo; el seguimiento en vivo llega con T17 por ACP
+- Answer: a
+- Answered: 2026-12-22
 
 ## Q-341
 - Refs: T19
-- Status: open
+- Status: answered
 - Asked: 2026-12-22
 - Question: Aviso A-3pqq8z: galivelop-runtime 0.10 renombra grun a gvrun, sin alias, y grun.status/0 a gvrun.status/0. ¿Qué hacemos con la vista de GPU (T18)? (a) tarea pequeña ahora: probar gvrun y, si no está, grun, y aceptar los dos esquemas; (b) cambiar solo a gvrun cuando se instale la 0.10; hasta entonces, nada
 - Recommendation: a: hoy solo está instalado grun y la 0.10 lo quita sin alias; así T18 no se rompe el día que se actualice
+- Answer: a
+- Answered: 2026-12-22
