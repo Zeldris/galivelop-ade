@@ -3070,3 +3070,45 @@ file (format: header of scripts/questions.py). Answer by number: `questions.py a
 - Recommendation: a: hoy solo está instalado grun y la 0.10 lo quita sin alias; así T18 no se rompe el día que se actualice
 - Answer: a
 - Answered: 2026-12-22
+
+## Q-342
+- Refs: T44
+- Status: open
+- Asked: 2026-12-22
+- Question: Cuando envías un prompt, el texto pasa a una cola y la interfaz no espera al agente. Si el agente está atascado y no lee, ¿qué ves? a) el prompt sale como enviado y a los 10 s un aviso dice que el agente no lee; b) sale como «enviando» hasta que el agente lo lee, y solo entonces se vacía la caja
+- Recommendation: a: se ve como enviado y, si a los 10 s el agente no lo ha leído, un aviso dice que el agente no lee; Detener y cerrar siguen funcionando. Si la escritura falla, un aviso lo dice y el texto sigue en la transcripción para copiarlo
+
+## Q-343
+- Refs: T44
+- Status: open
+- Asked: 2026-12-22
+- Question: Si pulsas Detener con el agente atascado, la interrupción queda en la cola detrás del prompt sin leer y no llega. ¿Qué hacemos? a) esperar 5 s y ofrecer terminar la sesión; b) terminarla solos pasados 5 s; c) solo avisar
+- Recommendation: a: esperar 5 s a que el agente lea la interrupción y, si no, ofrecer terminar la sesión en un aviso; nunca matarla sin preguntar
+
+## Q-344
+- Refs: T44
+- Status: open
+- Asked: 2026-12-22
+- Question: El archivo de estado (workspaces, sesiones, tamaños) se escribirá en segundo plano, en orden y guardando solo lo más nuevo. Si una escritura falla, hoy se avisa y no se reintenta hasta el siguiente cambio. ¿Y ahora? a) aviso y reintento automático; b) como hoy
+- Recommendation: a: aviso y reintento automático, a los 5, 15 y 60 s y luego cada 60 s, además de con el siguiente cambio; el aviso desaparece cuando se guarda
+
+## Q-345
+- Refs: T44
+- Status: open
+- Asked: 2026-12-22
+- Question: Al salir puede quedar una escritura del estado pendiente o fallida. ¿Qué hace la ventana? a) espera hasta 3 s y, si no se guardó, pregunta si reintentar o salir sin guardar; b) espera hasta 3 s y sale igualmente, perdiendo ese último cambio
+- Recommendation: a: esperar la última escritura hasta 3 s; si falla o no llega, la ventana sigue abierta y pregunta: reintentar o salir sin guardar
+
+## Q-346
+- Refs: T44
+- Status: open
+- Asked: 2026-12-22
+- Question: Con «Permitir siempre», hoy se contesta al agente y se escribe la regla en el mismo paso. ¿Orden nuevo? a) contestar al momento y guardar la regla después en segundo plano; b) guardar primero la regla y contestar al agente cuando esté guardada
+- Recommendation: a: el agente recibe el permiso al momento y la regla se escribe después, de una en una; si falla, el aviso de hoy
+
+## Q-347
+- Refs: T44
+- Status: open
+- Asked: 2026-12-22
+- Question: Cerrar una sesión, un workspace o la app también congela la ventana: espera a que cada agente termine, hasta 5 s por sesión y una tras otra. No es una escritura y T44 no lo nombra. a) entra en T44; b) tarea propia después de T44
+- Recommendation: b: fuera, como tarea propia de 0.2 justo después de T44; así T44 se queda en escrituras

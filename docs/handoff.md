@@ -9,10 +9,10 @@
 | Field | Value |
 |---|---|
 | **Branch** | `claude/v020-next`, cut from `version/0.2.0` at `41987b4` (PR #23) |
-| **Phase / task** | `0.1` (shell) **closed**: `version/0.1.0` merged into `main` 2026-12-21 (PR #22, CI green, on the person's "si"). T4-T16, T37 and T49 done. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. Compaction budget: 2 |
+| **Phase / task** | `0.1` (shell) **closed**: `version/0.1.0` merged into `main` 2026-12-21 (PR #22, CI green, on the person's "si"). T4-T16, T37 and T49 done. The person owes the "Pending outside the tests" checks of T4-T6, T37, T8-T12 and P4. **T44 in design** (state writes and agent stdin off the UI thread): Q-342 to Q-347 asked, no code written. Compaction budget: 2 |
 | **Last stable point** | `main` at `3192b62` (PR #22, `version/0.1.0` → `main`, 2026-12-21), CI green on Linux and Windows. Review mark `d8a114c`, retro `records/retro-2026-12-20-v010-close.md` approved. `spike/t1-footprint` and its worktree `../galivelop-ade-spike` kept until T16 |
 | **Agent language** | Spanish with the person (set in the user-level `~/.claude/gw.json`, `agentLanguage`); repo docs stay in English |
-| **Next step** | T19 and T50 done: read the CI of the last push, then pick the next `0.2` task from the roadmap with the person. Pending: the person's look at the trace view with a real `gvc` trace, at the header in a narrow window and at the GPU view while another tool holds the GPU; `P-053t31` (`gvc` ACP, T17) open, not accepted; Spanish look (T15), providers view (T20), Node 24 actions (T16), P-tj55jk. |
+| **Next step** | T44: record the answers to Q-342 to Q-347, then write `docs/tasks/T44.md` from them and deal the code out. CI of `019fbce` green. Pending: the person's look at the trace view with a real `gvc` trace, at the header in a narrow window and at the GPU view while another tool holds the GPU; `P-053t31` (`gvc` ACP, T17) open, not accepted; Spanish look (T15), providers view (T20), Node 24 actions (T16), P-tj55jk. |
 | **Check** | CI green on PR #23 (`3ed8bc6`, Linux and Windows), 2026-12-21 |
 
 ## For the next release
