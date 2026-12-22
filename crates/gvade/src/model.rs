@@ -48,13 +48,14 @@ use gvade_core::session::{
 };
 
 use gvade_core::content::{self, Content};
-use gvade_core::git::{Git, Head, Trust};
+use gvade_core::git::{Git, GitError, Head, Trust};
 use gvade_core::interpreters::Lookup;
 use gvade_core::job::{Job as GitJob, JobError, JobEvent, Jobs};
 use gvade_core::questions::{self, AnswerError, Date};
 use gvade_core::repos::{BrokenRepo, RepoListing, ReposError, list_repos};
 use gvade_core::state::{AppState, Presence, StateFile, Unopened, presence_of};
 use gvade_core::terminal::{self, Place};
+use gvade_core::traces::{self, ListError, ReadError, Task, Tasks, Trace};
 use gvade_core::tree::{self, Kind, Move, Tree, TreeState};
 use gvade_core::welcome::Welcome;
 use gvade_core::workflow::{WorkflowCard, read_card};
@@ -507,6 +508,35 @@ pub struct GpuView {
     pub state: Option<GpuState>,
 }
 
+/// What the trace view shows (T19): the tasks of one workspace and, when one is chosen, its trace.
+pub struct TracesView {
+    /// The read whose answer counts.
+    ticket: u64,
+    /// The workspace whose tasks these are.
+    root: PathBuf,
+    /// `None` while it is read.
+    pub list: Option<Result<Tasks, TracesError>>,
+    pub open: Option<OpenTrace>,
+}
+
+/// The chosen task of the trace view.
+pub struct OpenTrace {
+    /// As the list had it.
+    pub task: Task,
+    /// `None` while it is read.
+    pub trace: Option<Result<Trace, ReadError>>,
+}
+
+/// Why the tasks could not be listed.
+#[derive(Debug)]
+pub enum TracesError {
+    /// No data folder is known.
+    NoData,
+    /// The worktrees could not be listed.
+    Git(GitError),
+    List(ListError),
+}
+
 /// Slow work to run off the UI thread.
 #[must_use]
 pub struct Job {
@@ -539,6 +569,17 @@ enum Work {
     /// Asks `grun` who holds the GPU.
     Gpu {
         grun: Grun,
+        ticket: u64,
+    },
+    /// Lists the traced tasks of the workspace at `root`; `data` replaces the environment's folder.
+    Traces {
+        root: PathBuf,
+        data: Option<PathBuf>,
+        ticket: u64,
+    },
+    /// Reads the trace of one task.
+    Trace {
+        path: PathBuf,
         ticket: u64,
     },
     /// Looks again at one workspace: whether it is there, its head, its tree and its open file.
@@ -724,6 +765,14 @@ pub struct Cleanup {
 pub struct Outcome(Answer);
 
 enum Answer {
+    Traces {
+        ticket: u64,
+        list: Result<Tasks, TracesError>,
+    },
+    Trace {
+        ticket: u64,
+        trace: Result<Trace, ReadError>,
+    },
     Gpu {
         ticket: u64,
         state: GpuState,
@@ -885,6 +934,14 @@ impl Job {
     pub fn run(self) -> Outcome {
         let git: &dyn Git = &*self.git;
         Outcome(match self.work {
+            Work::Traces { root, data, ticket } => Answer::Traces {
+                ticket,
+                list: list_traces(&root, data),
+            },
+            Work::Trace { path, ticket } => Answer::Trace {
+                ticket,
+                trace: traces::read(&path),
+            },
             Work::Gpu { grun, ticket } => Answer::Gpu {
                 ticket,
                 state: grun.probe(),
@@ -1158,6 +1215,13 @@ impl Job {
             }
         })
     }
+}
+
+/// The tasks traced for the workspace at `root` and its worktrees.
+fn list_traces(root: &Path, data: Option<PathBuf>) -> Result<Tasks, TracesError> {
+    let data = data.or_else(traces::data_dir).ok_or(TracesError::NoData)?;
+    let names = traces::checkout_names(&GitCli::default(), root).map_err(TracesError::Git)?;
+    traces::list(&data, &names).map_err(TracesError::List)
 }
 
 /// The status and the branches of the checkout at `root`. A workspace the gate does not let through, or has no gate,
@@ -1517,6 +1581,10 @@ pub struct Model {
     gpu: Option<GpuView>,
     /// How `grun` is run.
     grun: Grun,
+    /// The trace view, when open (T19).
+    traces: Option<TracesView>,
+    /// Where the traces are, instead of the folder the environment says.
+    traces_data: Option<PathBuf>,
     /// Where Ollama and `llama-server` are asked.
     provider_addresses: (SocketAddr, SocketAddr),
     login_tickets: u64,
@@ -1743,6 +1811,8 @@ impl Model {
             providers: None,
             gpu: None,
             grun: Grun::default(),
+            traces: None,
+            traces_data: None,
             provider_addresses: (ollama_address(), llama_server_address()),
             login_tickets: 0,
             exit_discard: None,
@@ -1866,6 +1936,18 @@ impl Model {
     /// Takes in the answer of a job.
     pub fn apply(&mut self, outcome: Outcome) {
         match outcome.0 {
+            Answer::Traces { ticket, list } => {
+                if let Some(view) = self.traces.as_mut().filter(|view| view.ticket == ticket) {
+                    view.list = Some(list);
+                }
+            }
+            Answer::Trace { ticket, trace } => {
+                if let Some(view) = self.traces.as_mut().filter(|view| view.ticket == ticket)
+                    && let Some(open) = view.open.as_mut()
+                {
+                    open.trace = Some(trace);
+                }
+            }
             Answer::Gpu { ticket, state } => {
                 if let Some(view) = self.gpu.as_mut().filter(|view| view.ticket == ticket) {
                     view.state = Some(state);
@@ -2698,6 +2780,92 @@ impl Model {
 
     pub fn close_gpu(&mut self) {
         self.gpu = None;
+    }
+
+    /// The trace view, when open.
+    pub fn traces(&self) -> Option<&TracesView> {
+        self.traces.as_ref()
+    }
+
+    /// Reads the traces from `dir`, not from the folder the environment says.
+    pub fn set_traces_data(&mut self, dir: impl Into<PathBuf>) {
+        self.traces_data = Some(dir.into());
+    }
+
+    /// Opens the trace view on the active workspace's tasks.
+    pub fn open_traces(&mut self) {
+        if self.traces.is_none()
+            && let Some(root) = self.state.active_workspace().map(Path::to_path_buf)
+        {
+            self.list_traces_as_new(root);
+        }
+    }
+
+    /// Chooses the task at `index` of the list and reads its trace.
+    pub fn open_trace(&mut self, index: usize) {
+        let Some(view) = &self.traces else {
+            return;
+        };
+        let task = match &view.list {
+            Some(Ok(list)) => list.tasks.get(index).cloned(),
+            _ => None,
+        };
+        if let Some(task) = task {
+            self.read_trace_as_new(task);
+        }
+    }
+
+    /// Goes back to the list, as it was; a trace still on its way no longer counts.
+    pub fn back_to_traces(&mut self) {
+        if let Some(view) = self.traces.as_mut() {
+            view.open = None;
+        }
+    }
+
+    /// Reads again what is on screen, the open trace or else the list; an answer still on its way no longer counts.
+    pub fn refresh_traces(&mut self) {
+        let Some(view) = &self.traces else {
+            return;
+        };
+        match &view.open {
+            Some(open) => {
+                let task = open.task.clone();
+                self.read_trace_as_new(task);
+            }
+            None => {
+                let root = view.root.clone();
+                self.list_traces_as_new(root);
+            }
+        }
+    }
+
+    fn list_traces_as_new(&mut self, root: PathBuf) {
+        self.tickets += 1;
+        let ticket = self.tickets;
+        self.traces = Some(TracesView {
+            ticket,
+            root: root.clone(),
+            list: None,
+            open: None,
+        });
+        let data = self.traces_data.clone();
+        self.queue(Work::Traces { root, data, ticket });
+    }
+
+    fn read_trace_as_new(&mut self, task: Task) {
+        let Some(view) = self.traces.as_mut() else {
+            return;
+        };
+        self.tickets += 1;
+        let ticket = self.tickets;
+        let path = task.path.clone();
+        view.ticket = ticket;
+        view.open = Some(OpenTrace { task, trace: None });
+        self.queue(Work::Trace { path, ticket });
+    }
+
+    pub fn close_traces(&mut self) {
+        self.traces = None;
     }
 
     /// The GitHub dialog, when open.
@@ -4203,6 +4371,14 @@ impl Model {
             if shown != Some(root.as_path()) {
                 session.actions.diverged = None;
             }
+        }
+        // The traces of one workspace are never shown over another.
+        if self
+            .traces
+            .as_ref()
+            .is_some_and(|view| shown != Some(view.root.as_path()))
+        {
+            self.traces = None;
         }
         if self
             .cleanup
