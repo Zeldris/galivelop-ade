@@ -466,6 +466,42 @@ fn always_appends_to_the_personal_file_only() {
 }
 
 #[test]
+fn appends_at_once_keep_every_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    fs::create_dir_all(&root).unwrap();
+    // Several rounds, each with its own file, so that an unlocked read-modify-write does not get through by luck.
+    for round in 0..20 {
+        let config = dir.path().join(format!("config-{round}"));
+        let rules: Vec<String> = (0..8).map(|n| format!("Bash(tool{n} *)")).collect();
+        let start = std::sync::Barrier::new(rules.len());
+        let added: Vec<_> = std::thread::scope(|scope| {
+            let threads: Vec<_> = rules
+                .iter()
+                .map(|rule| {
+                    scope.spawn(|| {
+                        start.wait();
+                        append_allow(&config, &root, rule).map_err(|error| error.to_string())
+                    })
+                })
+                .collect();
+            threads.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert_eq!(added, vec![Ok(true); rules.len()], "round {round}");
+        let text = fs::read_to_string(personal_rules_path(&config, &root)).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut kept: Vec<&str> = saved["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|rule| rule.as_str())
+            .collect();
+        kept.sort_unstable();
+        assert_eq!(kept, rules, "round {round}");
+    }
+}
+
+#[test]
 fn the_workspace_key_is_stable_and_names_the_folder() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("My Repo!");

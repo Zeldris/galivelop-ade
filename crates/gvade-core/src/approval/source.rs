@@ -5,6 +5,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value};
 
@@ -141,7 +142,8 @@ pub(super) fn parse_lists(bytes: &[u8]) -> Result<Lists, String> {
 
 /// Adds `rule` to `permissions.allow` of the workspace's personal rules file, creating it, through a temporary file
 /// renamed over the old one; `Ok(false)` when it was already there. A rule the ADE does not understand, or a file it
-/// cannot read, is refused and the file left as it was.
+/// cannot read, is refused and the file left as it was. Calls of one process run one at a time, so that two at once
+/// keep both rules.
 pub fn append_allow(config_dir: &Path, root: &Path, rule_text: &str) -> io::Result<bool> {
     let rule_text = rule_text.trim();
     rule::parse(rule_text).map_err(|reason| {
@@ -150,6 +152,9 @@ pub fn append_allow(config_dir: &Path, root: &Path, rule_text: &str) -> io::Resu
             format!("`{rule_text}`: {reason}"),
         )
     })?;
+    // Held over the read, the change and the rename. It guards no data, so a poisoned lock is as good as new.
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let path = personal_rules_path(config_dir, root);
     let invalid = |reason: String| {
         io::Error::new(
