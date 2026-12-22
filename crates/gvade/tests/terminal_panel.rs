@@ -584,7 +584,7 @@ fn wait_for_focus(runner: &mut TestingRunner, focus: Memo<Focus>, why: &str) {
     let started = Instant::now();
     while !focus.peek().is_focused() {
         assert!(
-            started.elapsed() < Duration::from_secs(10),
+            started.elapsed() < Duration::from_secs(60),
             "no focus: {why}"
         );
         settle(runner);
@@ -710,8 +710,9 @@ fn click_into_terminal(runner: &mut TestingRunner) {
 
 #[cfg(unix)]
 fn wait_for_the_end(runner: &mut TestingRunner) {
+    // Generous: on a loaded machine the shell takes over 10 s to start and read its `exit`.
     let waited = Instant::now();
-    while !titled(runner, strings::SHELL_ENDED()) && waited.elapsed() < Duration::from_secs(10) {
+    while !titled(runner, strings::SHELL_ENDED()) && waited.elapsed() < Duration::from_secs(60) {
         settle(runner);
     }
     assert!(titled(runner, strings::SHELL_ENDED()), "ended line");
@@ -815,7 +816,7 @@ fn the_wheel_scrolls_the_scrollback() {
     let handle = shown_terminal(model).1;
     handle.write(b"seq 1 300\n").expect("written");
     let waited = Instant::now();
-    while handle.term().history_size() < 100 && waited.elapsed() < Duration::from_secs(10) {
+    while handle.term().history_size() < 100 && waited.elapsed() < Duration::from_secs(60) {
         settle(&mut runner);
     }
     let panel = bounds(&runner, strings::TERMINAL_PANEL()).expect("panel");
