@@ -1,9 +1,18 @@
-//! Reading a `gdev.event/1` trace (T19).
+//! Listing and reading `gdev.event/1` traces (T19).
 
+mod common;
+
+use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
-use gvade_core::traces::{Event, Kind, MAX_BYTES, ReadError, Round, Trace, read};
+use gvade_core::git::GitCli;
+use gvade_core::traces::{
+    Ending, Event, Kind, MAX_BYTES, MAX_TASKS, ReadError, Round, TAIL_BYTES, Tasks, Trace,
+    checkout_names, data_dir_from, list, read,
+};
 use serde_json::json;
 
 const TIME: &str = "2026-11-28T18:23:34.182+00:00";
@@ -263,4 +272,213 @@ fn a_link_is_refused() {
     std::os::unix::fs::symlink(&target, &link).unwrap();
     assert_eq!(read(&target).map(|trace| trace.rounds.len()), Ok(1));
     assert_eq!(read(&link), Err(ReadError::NotRegularFile));
+}
+
+/// Writes the trace of `checkout/task` under `data`, modified `seconds` after the epoch.
+fn trace_at(data: &Path, checkout: &str, task: &str, seconds: u64, content: &str) -> PathBuf {
+    let folder = data.join("tasks").join(checkout).join(task);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("trace.jsonl");
+    fs::write(&path, content).unwrap();
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
+        .unwrap();
+    path
+}
+
+fn names(tasks: &Tasks) -> Vec<String> {
+    tasks
+        .tasks
+        .iter()
+        .map(|task| format!("{}/{}", task.checkout, task.name))
+        .collect()
+}
+
+fn checkouts(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+fn end(rest: &str) -> String {
+    format!("{}\n", line("end", 1, rest))
+}
+
+#[test]
+fn the_data_folder_is_the_first_one_set() {
+    let base = std::env::temp_dir();
+    let xdg = base.join("xdg").into_os_string();
+    let home = base.join("home");
+    let from = |gvc: &str, gdev: &str, xdg: OsString| {
+        data_dir_from(
+            Some(gvc.into()),
+            Some(gdev.into()),
+            Some(xdg),
+            Some(home.clone()),
+        )
+    };
+    assert_eq!(from("a", "b", xdg.clone()), Some("a".into()));
+    assert_eq!(from("", "b", xdg.clone()), Some("b".into()));
+    assert_eq!(
+        from("", "", xdg),
+        Some(base.join("xdg").join("galivelop-code"))
+    );
+    let fallback = Some(home.join(".local/share/galivelop-code"));
+    assert_eq!(from("", "", "relative".into()), fallback);
+    assert_eq!(
+        data_dir_from(None, None, None, Some(home.clone())),
+        fallback
+    );
+    assert_eq!(data_dir_from(None, None, None, None), None);
+}
+
+#[test]
+fn only_the_given_checkouts_are_listed_newest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let path = trace_at(data, "a", "old", 100, "");
+    trace_at(data, "b", "new", 300, "");
+    trace_at(data, "a", "mid", 200, "");
+    trace_at(data, "b", "tie", 200, "");
+    trace_at(data, "other", "newest", 400, "");
+    fs::create_dir_all(data.join("tasks/a/empty")).unwrap();
+    let tasks = list(data, &checkouts(&["b", "a", "a", "gone"])).unwrap();
+    assert_eq!(names(&tasks), ["b/new", "a/mid", "b/tie", "a/old"]);
+    assert!(!tasks.more);
+    let old = &tasks.tasks[3];
+    assert_eq!(old.path, path);
+    assert_eq!(
+        old.modified,
+        SystemTime::UNIX_EPOCH + Duration::from_secs(100)
+    );
+}
+
+#[test]
+fn the_oldest_tasks_over_the_cap_are_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    for n in 0..MAX_TASKS as u64 {
+        trace_at(dir.path(), "a", &format!("t{n}"), 1000 + n, "");
+    }
+    let all = list(dir.path(), &checkouts(&["a"])).unwrap();
+    assert_eq!((all.tasks.len(), all.more), (200, false));
+    trace_at(dir.path(), "a", "older", 1, "");
+    let capped = list(dir.path(), &checkouts(&["a"])).unwrap();
+    assert_eq!((capped.tasks.len(), capped.more), (200, true));
+    assert_eq!(capped.tasks[0].name, "t199");
+    assert_eq!(capped.tasks[199].name, "t0");
+}
+
+#[test]
+fn each_task_says_how_it_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let message = format!("{}\n", line("message", 1, r#","text":"x""#));
+    let passed = end(r#","passed":true"#);
+    let failed = end(r#","passed":false,"reason":"not_found""#);
+    let long = message.repeat(TAIL_BYTES as usize / message.len() + 10);
+    for (seconds, task, content) in [
+        (6, "passed", passed.clone()),
+        (5, "failed", format!("{passed}{failed}{message}{{\"cut")),
+        (4, "none", message.clone()),
+        (3, "long", format!("{long}{failed}")),
+        (2, "early", format!("{failed}{long}")),
+    ] {
+        trace_at(dir.path(), "a", task, seconds, &content);
+    }
+    let tasks = list(dir.path(), &checkouts(&["a"])).unwrap();
+    let ends: Vec<_> = tasks.tasks.into_iter().map(|task| task.end).collect();
+    let not_found = Some(Ending {
+        passed: Some(false),
+        reason: text("not_found"),
+    });
+    let green = Some(Ending {
+        passed: Some(true),
+        reason: None,
+    });
+    assert_eq!(ends, [green, not_found.clone(), None, not_found, None]);
+}
+
+#[test]
+fn no_tasks_folder_is_an_empty_list_and_a_file_there_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(list(dir.path(), &checkouts(&["a"])), Ok(Tasks::default()));
+    fs::write(dir.path().join("tasks"), "").unwrap();
+    let error = list(dir.path(), &checkouts(&["a"])).unwrap_err();
+    assert_eq!(
+        (error.path, error.kind),
+        (dir.path().join("tasks"), ErrorKind::NotADirectory)
+    );
+}
+
+#[test]
+fn a_checkout_name_that_is_not_one_folder_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    trace_at(dir.path(), "a", "t", 1, "");
+    // What `..`, `.` and the empty name would reach.
+    for folder in ["x", "tasks/y", "tasks"] {
+        let folder = dir.path().join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("trace.jsonl"), "").unwrap();
+    }
+    let bad = checkouts(&["..", ".", "", "a/", "a/t"]);
+    assert_eq!(list(dir.path(), &bad), Ok(Tasks::default()));
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_not_followed() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let real = trace_at(data, "a", "real", 1, "");
+    let tasks = data.join("tasks");
+    symlink(tasks.join("a/real"), tasks.join("a/linked_task")).unwrap();
+    fs::create_dir(tasks.join("a/linked_file")).unwrap();
+    symlink(&real, tasks.join("a/linked_file/trace.jsonl")).unwrap();
+    symlink(tasks.join("a"), tasks.join("linked")).unwrap();
+    let found = list(data, &checkouts(&["a", "linked"])).unwrap();
+    assert_eq!(names(&found), ["a/real"]);
+}
+
+#[test]
+fn the_checkouts_are_the_root_and_its_worktrees() {
+    let dir = common::scratch();
+    let root = common::repo(dir.path(), "main-repo");
+    let other = dir.path().join("elsewhere/feature");
+    let again = dir.path().join("again/main-repo");
+    for (branch, path) in [("one", &other), ("two", &again)] {
+        common::git(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                branch,
+                path.to_str().unwrap(),
+            ],
+        );
+    }
+    let git = GitCli::default();
+    assert_eq!(
+        checkout_names(&git, &root).unwrap(),
+        ["main-repo", "feature"]
+    );
+    assert_eq!(
+        checkout_names(&git, &other).unwrap(),
+        ["feature", "main-repo"]
+    );
+}
+
+#[test]
+fn a_bare_entry_is_not_a_checkout() {
+    let dir = common::scratch();
+    let root = common::repo(dir.path(), "source");
+    common::git(
+        dir.path(),
+        &["clone", "-q", "--bare", root.to_str().unwrap(), "store.git"],
+    );
+    let tree = dir.path().join("tree");
+    common::git(
+        &dir.path().join("store.git"),
+        &["worktree", "add", "-q", "--detach", tree.to_str().unwrap()],
+    );
+    assert_eq!(checkout_names(&GitCli::default(), &tree).unwrap(), ["tree"]);
 }
