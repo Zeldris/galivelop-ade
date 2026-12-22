@@ -3088,6 +3088,21 @@ pub fn prompt_not_sent(error: &dyn std::fmt::Display) -> String {
     }
 }
 
+/// The notice of an agent that has not read what was sent to it.
+pub fn agent_not_reading(name: &str) -> String {
+    match lang::current() {
+        Lang::En => format!("`{name}`: the agent is not reading; what was sent to it still waits"),
+        Lang::Es => format!("`{name}`: el agente no está leyendo; lo enviado sigue esperando"),
+    }
+}
+
+pub fn write_failed(name: &str, why: &str) -> String {
+    match lang::current() {
+        Lang::En => format!("`{name}`: writing to the agent failed: {why}"),
+        Lang::Es => format!("`{name}`: falló la escritura al agente: {why}"),
+    }
+}
+
 pub fn turn_not_cancelled(error: &dyn std::fmt::Display) -> String {
     match lang::current() {
         Lang::En => format!("The turn was not cancelled: {error}"),

@@ -9,9 +9,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use freya::terminal::TerminalHandle;
+use gvade_core::agent::AgentError;
 use gvade_core::agent::offered::{Offered, offered, offered_with};
 use gvade_core::agent::permission::is_auto_approve;
 use gvade_core::changes::ActionError;
@@ -1523,6 +1524,8 @@ pub struct Model {
     listings: BTreeMap<PathBuf, RepoListing>,
     folder_errors: BTreeMap<PathBuf, String>,
     notices: Vec<String>,
+    /// The stall of each session whose agent has something still to read, by session id.
+    stalls: BTreeMap<String, Stall>,
     jobs: Vec<Job>,
     /// The number of the last scan asked for, of any workspace.
     tickets: u64,
@@ -1817,6 +1820,7 @@ impl Model {
             login_tickets: 0,
             exit_discard: None,
             sessions: BTreeMap::new(),
+            stalls: BTreeMap::new(),
             presences: BTreeMap::new(),
             listings: BTreeMap::new(),
             folder_errors: BTreeMap::new(),
@@ -1912,8 +1916,66 @@ impl Model {
 
     pub fn dismiss_notice(&mut self, index: usize) {
         if index < self.notices.len() {
-            self.notices.remove(index);
+            self.remove_notice(index);
         }
+    }
+
+    /// The only way a notice goes: the stalls find theirs by position, as two notices can read the same.
+    fn remove_notice(&mut self, index: usize) {
+        self.notices.remove(index);
+        for stall in self.stalls.values_mut() {
+            stall.notice = match stall.notice {
+                Some(at) if at == index => None,
+                Some(at) if at > index => Some(at - 1),
+                kept => kept,
+            };
+        }
+    }
+
+    /// Tells what did not reach an agent: a line that waits [`STALL_NOTICE_AFTER`] or a write that failed. Says
+    /// whether the notices changed.
+    ///
+    /// One stall is the wait for one line (Q-342): when the oldest unwritten line changes, or none is left, the agent
+    /// read, so the notice goes. A dismissed notice does not come back while the same line waits. The line next in
+    /// the queue may be old already: its wait counts from when the read was seen.
+    fn sync_prompt_notices(&mut self) -> bool {
+        let now = Instant::now();
+        let mut changed = false;
+        for id in self.live_ids.clone() {
+            let record = self.state.session(&id);
+            let running = record.is_some_and(|one| one.ended.is_none());
+            let name = record.map(|one| one.name.clone()).unwrap_or_default();
+            let Some(live) = self.live.get_mut(&id) else {
+                continue;
+            };
+            let waiting = live.waiting_since().filter(|_| running);
+            if let Some(why) = live.take_write_failure() {
+                self.notices.push(strings::write_failed(&name, &why));
+                changed = true;
+            }
+            let held = self.stalls.get(&id).map(|stall| stall.line);
+            if held.is_some() && held != waiting {
+                if let Some(at) = self.stalls.get(&id).and_then(|stall| stall.notice) {
+                    self.remove_notice(at);
+                    changed = true;
+                }
+                self.stalls.remove(&id);
+            }
+            let Some(line) = waiting else { continue };
+            let stall = self.stalls.entry(id).or_insert(Stall {
+                line,
+                since: if held.is_some() { now } else { line },
+                told: false,
+                notice: None,
+            });
+            if !stall.told && now.saturating_duration_since(stall.since) >= STALL_NOTICE_AFTER {
+                stall.told = true;
+                stall.notice = Some(self.notices.len());
+                self.notices.push(strings::agent_not_reading(&name));
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Whether there are jobs to take.
@@ -2318,6 +2380,7 @@ impl Model {
             &mut self.state,
             SystemTime::now(),
         );
+        self.sync_prompt_notices();
         self.requests.clear();
         self.end_terminals();
         // The login child runs in its own process group and GitHub reads in their own: they would outlive the window.
@@ -2366,6 +2429,7 @@ impl Model {
             &mut self.state,
             SystemTime::now(),
         );
+        self.sync_prompt_notices();
         for id in &ids {
             self.requests.remove(id);
         }
@@ -4645,7 +4709,8 @@ impl Model {
     ///
     /// Says whether anything changed: a tick that found nothing must not notify, or the pane redraws for nothing.
     pub fn pump_sessions(&mut self) -> bool {
-        let changed = self.pump_events();
+        let mut changed = self.pump_events();
+        changed |= self.sync_prompt_notices();
         // The dialog asked because something was in the way; when that ends (the turn finished, the request was
         // answered) there is nothing left to confirm: the workspace closes as the person asked.
         let waiting = self
@@ -4744,6 +4809,7 @@ impl Model {
         // The turn's last events first, so a turn that already ended does not make Send wait.
         live.pump(&mut self.state, now);
         if live.would_interrupt() {
+            self.sync_prompt_notices();
             return Sent::Busy;
         }
         // The agent's prompt call returns at once (the turn ends with an event), so it does not block the UI thread.
@@ -4756,10 +4822,15 @@ impl Model {
                 Sent::Sent
             }
             Err(error) => {
+                // This error says why the agent is gone, the failed write included: not told again.
+                if matches!(error, AgentError::Ended(_)) {
+                    live.take_write_failure();
+                }
                 self.notices.push(strings::prompt_not_sent(&error));
                 Sent::Failed
             }
         };
+        self.sync_prompt_notices();
         self.save();
         sent
     }
@@ -4772,6 +4843,7 @@ impl Model {
         };
         live.pump(&mut self.state, now);
         if !live.would_interrupt() {
+            self.sync_prompt_notices();
             return false;
         }
         let result = live.cancel(&mut self.state, now);
@@ -4845,6 +4917,21 @@ impl Model {
             self.notices.push(notice);
         }
     }
+}
+
+/// How long a line waits for the agent to read it before the person is told (Q-342).
+const STALL_NOTICE_AFTER: Duration = Duration::from_secs(10);
+
+/// The wait for one line an agent has not read.
+struct Stall {
+    /// The line, as [`LiveSession::waiting_since`] names it.
+    line: Instant,
+    /// From when its wait counts.
+    since: Instant,
+    /// Whether its notice was added, dismissed since or not.
+    told: bool,
+    /// Where its notice is in the notices, while there.
+    notice: Option<usize>,
 }
 
 /// The job's order when a worktree goes (T10 done-when 15): with a live terminal `pid`, `check` first, and what it
